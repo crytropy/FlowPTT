@@ -230,12 +230,9 @@ async fn serve(
     address_tx
         .send(listener.local_addr().expect("fake SSH server address"))
         .expect("send fake SSH server address");
-    // Like OpenSSH since 8.8, an RSA key signs with SHA-2 only.
+    let rsa_with_sha1 = Algorithm::Rsa { hash: None };
     let mut preferred = Preferred::default();
-    preferred
-        .key
-        .to_mut()
-        .retain(|kind| *kind != Algorithm::Rsa { hash: None });
+    preferred.key.to_mut().retain(|kind| *kind != rsa_with_sha1);
     let config = Arc::new(server::Config {
         preferred,
         keys,

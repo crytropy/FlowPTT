@@ -188,8 +188,7 @@ async fn wait_for_success(
 fn remembered_kinds_first(remembered: &[PublicKey]) -> Vec<Algorithm> {
     let is_remembered = |kind: &Algorithm| {
         remembered.iter().any(|key| match key.algorithm() {
-            // An RSA key signs with any of these hashes, and the remembered key names none.
-            Algorithm::Rsa { .. } => matches!(kind, Algorithm::Rsa { .. }),
+            Algorithm::Rsa { hash: _ } => matches!(kind, Algorithm::Rsa { hash: _ }),
             remembered_kind => remembered_kind == *kind,
         })
     };

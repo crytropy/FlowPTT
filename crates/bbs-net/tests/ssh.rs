@@ -526,10 +526,12 @@ fn a_changed_host_key_of_the_remembered_kind_is_refused_though_the_site_has_othe
         assert!(connection.established.blocking_recv().is_err(), "{kind}");
         let outcome = connection.worker.join().unwrap();
 
-        assert!(
-            matches!(&outcome, Err(NetError::HostKeyChanged { fingerprint }) if fingerprint.starts_with(shown)),
-            "{kind}: {outcome:?}"
-        );
+        match outcome {
+            Err(NetError::HostKeyChanged { fingerprint }) => {
+                assert!(fingerprint.starts_with(shown), "{kind}: {fingerprint}");
+            }
+            outcome => panic!("{kind}: {outcome:?}"),
+        }
         assert!(server.requests().is_empty(), "{:?}", server.requests());
         assert_eq!(std::fs::read_to_string(&known_hosts).unwrap(), remembered);
     }
