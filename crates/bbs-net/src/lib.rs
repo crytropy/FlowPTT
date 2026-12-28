@@ -14,4 +14,5 @@ mod worker;
 
 pub use connection::{ConnectOptions, Connection, NetError, Outgoing, SshStep, Target, connect};
 pub use endpoint::{Endpoint, EndpointError};
+pub use person_only::started_by_agent_or_ci;
 pub use ssh_endpoint::SshEndpoint;

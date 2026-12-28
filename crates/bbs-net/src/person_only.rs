@@ -2,7 +2,7 @@ use std::net::IpAddr;
 
 const SET_BY_AGENTS_AND_CI: [&str; 3] = ["CLAUDECODE", "AI_AGENT", "CI"];
 
-pub(crate) fn started_by_agent_or_ci() -> bool {
+pub fn started_by_agent_or_ci() -> bool {
     is_agent_or_ci(|name| std::env::var_os(name).is_some())
 }
 

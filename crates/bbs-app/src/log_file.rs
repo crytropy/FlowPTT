@@ -14,14 +14,18 @@ use tracing_subscriber::{
 const FOLDER: &str = "ptt-gpui";
 const FILE: &str = "bbs-app.log";
 
-pub fn start() {
+pub fn start() -> Option<PathBuf> {
     let Some(local_app_data) = std::env::var_os("LOCALAPPDATA") else {
         subscribe(io::stderr);
-        return;
+        return None;
     };
-    if let Err(error) = install(&Path::new(&local_app_data).join(FOLDER)) {
-        subscribe(io::stderr);
-        tracing::error!("could not open the log file: {error}");
+    match install(&Path::new(&local_app_data).join(FOLDER)) {
+        Ok(path) => Some(path),
+        Err(error) => {
+            subscribe(io::stderr);
+            tracing::error!("could not open the log file: {error}");
+            None
+        }
     }
 }
 

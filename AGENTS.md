@@ -16,6 +16,7 @@ Development happens on a Mac, where agents may run in a Linux Docker container; 
 - To try a build on Windows, download the `bbs-app-windows` artifact from the CI run: `gh run download <run-id> -n bbs-app-windows`.
 - Before adding a keyboard shortcut, pick a key from the reserved-key list in `README.md` (「保留鍵清單」) and update that list.
 - Only a person may connect to the real PTT. Start `bbs-app` as `bbs-app --fake-page`; `bbs_net::connect` refuses other machines when `CLAUDECODE`, `AI_AGENT` or `CI` is set.
+  - A test may start `bbs-app` without `--fake-page` when it sets `CI=1` and points `APPDATA` at a temporary folder whose settings list only a site on `127.0.0.1`, as `crates/bbs-app/tests/starting_twice_on_windows.rs` does.
 
 ## Working folders
 

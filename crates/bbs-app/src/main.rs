@@ -1,9 +1,10 @@
 #![cfg_attr(not(test), windows_subsystem = "windows")]
 
-use std::{io, ops::ControlFlow, process::ExitCode, sync::mpsc};
+use std::{io, ops::ControlFlow, path::PathBuf, process::ExitCode, sync::mpsc};
 
 use bbs_app::{
     app_data,
+    failure_notice::{self, Failure},
     fake_page::fake_page,
     following_settings::{grid_follows, next_connection_follows},
     grid_view::GridView,
@@ -37,7 +38,12 @@ fn open_window<V: Render>(
     titled_window::open(titled_window::options(cx), cx, build)
 }
 
-fn answer_the_doorbell_once_open(opening: Opening, doorbell: Option<Doorbell>, cx: &mut App) {
+fn answer_the_doorbell_once_open(
+    opening: Opening,
+    doorbell: Option<Doorbell>,
+    log: Option<PathBuf>,
+    cx: &mut App,
+) {
     cx.spawn(async move |cx| match opening.await {
         Ok(window) => {
             if let Some(doorbell) = doorbell {
@@ -46,6 +52,7 @@ fn answer_the_doorbell_once_open(opening: Opening, doorbell: Option<Doorbell>, c
         }
         Err(error) => {
             tracing::error!("could not open the window: {error:#}");
+            failure_notice::tell_the_person(Failure::WindowDidNotOpen, log.as_deref());
             std::process::exit(1);
         }
     })
@@ -125,14 +132,15 @@ fn main() -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
-    log_file::start();
+    let log = log_file::start();
+    failure_notice::tell_the_person_about_panics(log.clone());
     if let ControlFlow::Continue(doorbell) = claim_the_only_window(launch) {
-        run(launch, doorbell);
+        run(launch, doorbell, log);
     }
     ExitCode::SUCCESS
 }
 
-fn run(launch: Launch, doorbell: Option<Doorbell>) {
+fn run(launch: Launch, doorbell: Option<Doorbell>, log: Option<PathBuf>) {
     gpui_kit::application()
         .with_assets(gpui_kit::assets::Assets)
         .run(move |cx| {
@@ -172,7 +180,7 @@ fn run(launch: Launch, doorbell: Option<Doorbell>) {
                     live
                 }),
             };
-            answer_the_doorbell_once_open(opening, doorbell, cx);
+            answer_the_doorbell_once_open(opening, doorbell, log, cx);
         });
 }
 

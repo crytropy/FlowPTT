@@ -35,6 +35,7 @@ pub const SEND_PASSWORD_BUTTON: &str = "send-password";
 pub const PASSWORD_NOTICE: &str = "password-not-sent";
 pub const LOGIN_NOTICE: &str = "login-refused";
 pub const LOGIN_STAYS_ON_NOTICE: &str = "login-refused-but-not-saved";
+pub const SITE_NOT_SAVED_NOTICE: &str = "site-not-saved";
 pub const STOP_PASTING_BUTTON: &str = "stop-pasting";
 
 const LONGEST_HOST: f32 = 240.0;
@@ -56,6 +57,7 @@ pub struct LiveWindow {
     password_notice: Option<&'static str>,
     login: AutomaticLogin,
     refused_login: Option<RefusedLogin>,
+    site_still_in_the_file: Option<Site>,
     paste_prompt: Option<DialogId>,
     close_prompt: Option<DialogId>,
 }
@@ -98,6 +100,7 @@ impl LiveWindow {
             password_notice: None,
             login: AutomaticLogin::Over,
             refused_login: None,
+            site_still_in_the_file: None,
             paste_prompt: None,
             close_prompt: None,
         }
@@ -111,8 +114,11 @@ impl LiveWindow {
     ) {
         cx.observe(&passwords, |this, _, cx| this.look_for_the_password(cx))
             .detach();
-        cx.observe(&store, |this, _, cx| this.correct_the_refusal_notice(cx))
-            .detach();
+        cx.observe(&store, |this, _, cx| {
+            this.correct_the_refusal_notice(cx);
+            this.correct_the_site_notice(cx);
+        })
+        .detach();
         let this = cx.weak_entity();
         self.settings = Some(SettingsAccess {
             store,
@@ -137,9 +143,16 @@ impl LiveWindow {
 
     pub fn connect_to(&mut self, site: &Site, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(SettingsAccess { store, .. }) = &self.settings {
-            store.update(cx, |store, cx| {
+            let (before, problem) = store.update(cx, |store, cx| {
+                let before = store.settings().site();
                 store.change(|settings| settings.connect_first_to(site), cx);
+                (before, store.problem())
             });
+            if problem == Some(Problem::NotSaved) {
+                self.site_still_in_the_file.get_or_insert(before);
+            } else {
+                self.site_still_in_the_file = None;
+            }
         }
         window.close_all_dialogs(cx);
         self.password_notice = None;
@@ -288,6 +301,27 @@ impl LiveWindow {
         }
     }
 
+    fn correct_the_site_notice(&mut self, cx: &mut Context<Self>) {
+        let Some(settings) = &self.settings else {
+            return;
+        };
+        if self.site_still_in_the_file.is_some()
+            && settings.store.read(cx).problem() != Some(Problem::NotSaved)
+        {
+            self.site_still_in_the_file = None;
+            cx.notify();
+        }
+    }
+
+    fn starts_at_another_site_next_time(&self, cx: &App) -> bool {
+        match (&self.settings, &self.site_still_in_the_file) {
+            (Some(settings), Some(in_the_file)) => {
+                settings.store.read(cx).settings().site() != *in_the_file
+            }
+            _ => false,
+        }
+    }
+
     fn look_for_the_password(&mut self, cx: &mut Context<Self>) {
         let session = self.session.read(cx);
         self.saved_password = match &self.settings {
@@ -416,6 +450,13 @@ impl LiveWindow {
                     div()
                         .debug_selector(move || selector.to_owned())
                         .child(notice),
+                )
+            })
+            .when(self.starts_at_another_site_next_time(cx), |bar| {
+                bar.left(
+                    div()
+                        .debug_selector(|| SITE_NOT_SAVED_NOTICE.to_owned())
+                        .child("設定存不進檔案，下次開程式還是連原本的站台"),
                 )
             })
             .when_some(notice, |bar, notice| {

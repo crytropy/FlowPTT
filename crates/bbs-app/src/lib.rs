@@ -7,6 +7,7 @@ pub mod composition;
 pub mod credential_manager;
 pub mod destination;
 mod dialog_buttons;
+pub mod failure_notice;
 pub mod fake_page;
 pub mod following_settings;
 pub mod font_choices;
