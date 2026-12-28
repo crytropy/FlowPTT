@@ -1,15 +1,82 @@
+use std::borrow::Cow;
 use std::ops::Range;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Instant;
 
-use bbs_app::{bundled_font, font_choices};
-use gpui::{TextSystem, font};
+use bbs_app::bundled_font;
+use bbs_app::font_choices::{self, InstalledFonts};
+use gpui::{
+    Bounds, DevicePixels, Font, FontId, FontMetrics, FontRun, GlyphId, LineLayout, Pixels,
+    PlatformTextSystem, RenderGlyphParams, Size, TextRenderingMode, TextSystem, font,
+};
 use ttf_parser::{Face, Tag};
 
 const HEADLESS_HAS_NO_FONTS: bool = cfg!(windows);
 const A_HUNDREDTH_OF_AN_EM: u16 = 10;
 
+struct CountsListings {
+    platform: Arc<dyn PlatformTextSystem>,
+    listings: AtomicUsize,
+}
+
+impl PlatformTextSystem for CountsListings {
+    fn add_fonts(&self, fonts: Vec<Cow<'static, [u8]>>) -> gpui::Result<()> {
+        self.platform.add_fonts(fonts)
+    }
+
+    fn all_font_names(&self) -> Vec<String> {
+        self.listings.fetch_add(1, Ordering::SeqCst);
+        self.platform.all_font_names()
+    }
+
+    fn font_id(&self, descriptor: &Font) -> gpui::Result<FontId> {
+        self.platform.font_id(descriptor)
+    }
+
+    fn font_metrics(&self, font_id: FontId) -> FontMetrics {
+        self.platform.font_metrics(font_id)
+    }
+
+    fn typographic_bounds(&self, font_id: FontId, glyph_id: GlyphId) -> gpui::Result<Bounds<f32>> {
+        self.platform.typographic_bounds(font_id, glyph_id)
+    }
+
+    fn advance(&self, font_id: FontId, glyph_id: GlyphId) -> gpui::Result<Size<f32>> {
+        self.platform.advance(font_id, glyph_id)
+    }
+
+    fn glyph_for_char(&self, font_id: FontId, ch: char) -> Option<GlyphId> {
+        self.platform.glyph_for_char(font_id, ch)
+    }
+
+    fn glyph_raster_bounds(
+        &self,
+        params: &RenderGlyphParams,
+    ) -> gpui::Result<Bounds<DevicePixels>> {
+        self.platform.glyph_raster_bounds(params)
+    }
+
+    fn rasterize_glyph(
+        &self,
+        params: &RenderGlyphParams,
+        raster_bounds: Bounds<DevicePixels>,
+    ) -> gpui::Result<(Size<DevicePixels>, Vec<u8>)> {
+        self.platform.rasterize_glyph(params, raster_bounds)
+    }
+
+    fn layout_line(&self, text: &str, font_size: Pixels, runs: &[FontRun]) -> LineLayout {
+        self.platform.layout_line(text, font_size, runs)
+    }
+
+    fn recommended_rendering_mode(&self, font_id: FontId, font_size: Pixels) -> TextRenderingMode {
+        self.platform.recommended_rendering_mode(font_id, font_size)
+    }
+}
+
 fn main() {
     let platform = gpui_kit::platform::current_platform(!HEADLESS_HAS_NO_FONTS);
+    fonts_are_listed_once_however_often_one_is_looked_for(platform.text_system());
     let text_system = TextSystem::new(platform.text_system());
     text_system
         .add_fonts(vec![bundled_font::DATA.into()])
@@ -21,10 +88,30 @@ fn main() {
     a_font_with_one_character_too_wide_is_left_out(&text_system);
 }
 
+fn fonts_are_listed_once_however_often_one_is_looked_for(platform: Arc<dyn PlatformTextSystem>) {
+    let counting = Arc::new(CountsListings {
+        platform,
+        listings: AtomicUsize::new(0),
+    });
+    let text_system = TextSystem::new(counting.clone());
+    let used_when_missing = text_system.resolve_font(&font("No Such Font"));
+    let fallback = text_system.get_font_for_id(used_when_missing).unwrap();
+
+    let installed = InstalledFonts::listed_by(&text_system);
+    let listings_so_far = counting.listings.load(Ordering::SeqCst);
+    for _ in 0..3 {
+        assert!(installed.has("Arial", &text_system));
+        assert!(installed.has(fallback.family.as_ref(), &text_system));
+        assert!(!installed.has("No Such Font", &text_system));
+    }
+    assert_eq!(counting.listings.load(Ordering::SeqCst), listings_so_far);
+}
+
 fn only_aligned_fonts_are_offered_and_the_bundled_one_is_left_out(text_system: &TextSystem) {
     let installed = text_system.all_font_names();
     let started = Instant::now();
-    let offered = font_choices::aligned_besides_the_bundled_one(text_system);
+    let offered =
+        InstalledFonts::listed_by(text_system).aligned_besides_the_bundled_one(text_system);
     println!(
         "{} of {} fonts in {:?}: {offered:?}",
         offered.len(),
@@ -116,7 +203,8 @@ fn is_among(name: &str, families: &[String]) -> bool {
 fn another_aligned_font_is_offered(text_system: &TextSystem) {
     let font = bundled_font_renamed("Copy A");
     text_system.add_fonts(vec![font.into()]).unwrap();
-    let offered = font_choices::aligned_besides_the_bundled_one(text_system);
+    let offered =
+        InstalledFonts::listed_by(text_system).aligned_besides_the_bundled_one(text_system);
     assert!(is_among("Copy A", &offered), "{offered:?}");
 }
 
@@ -126,7 +214,8 @@ fn a_font_with_one_character_too_wide_is_left_out(text_system: &TextSystem) {
         widen(character, &mut font);
         text_system.add_fonts(vec![font.into()]).unwrap();
         assert!(is_among(name, &text_system.all_font_names()), "{name}");
-        let offered = font_choices::aligned_besides_the_bundled_one(text_system);
+        let offered =
+            InstalledFonts::listed_by(text_system).aligned_besides_the_bundled_one(text_system);
         assert!(!is_among(name, &offered), "{character} in {offered:?}");
     }
 }

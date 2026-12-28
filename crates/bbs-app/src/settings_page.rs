@@ -13,7 +13,8 @@ use gpui_kit::component::{
 };
 
 use crate::{
-    bundled_font, font_choices,
+    bundled_font,
+    font_choices::InstalledFonts,
     palette::Palette,
     passwords::Passwords,
     settings::{FontSettings, Settings},
@@ -77,6 +78,7 @@ impl SettingsAccess {
 
 struct SettingsPage {
     store: Entity<SettingsStore>,
+    installed_fonts: Option<InstalledFonts>,
     font_families: Vec<String>,
     sites: Entity<SiteList>,
     first_shown: FirstShown,
@@ -92,13 +94,16 @@ impl SettingsPage {
         } = access.clone();
         let text_system = cx.text_system().clone();
         cx.spawn(async move |this, cx| {
-            let families = cx
+            let (installed, aligned) = cx
                 .background_spawn(async move {
-                    font_choices::aligned_besides_the_bundled_one(&text_system)
+                    let installed = InstalledFonts::listed_by(&text_system);
+                    let aligned = installed.aligned_besides_the_bundled_one(&text_system);
+                    (installed, aligned)
                 })
                 .await;
             let _ = this.update(cx, |this, cx| {
-                this.font_families = families;
+                this.font_families = aligned;
+                this.installed_fonts = Some(installed);
                 cx.notify();
             });
         })
@@ -107,6 +112,7 @@ impl SettingsPage {
             sites: cx.new(|cx| SiteList::new(store.clone(), passwords, connect_to, cx)),
             _follows_the_settings: cx.observe(&store, |_, _, cx| cx.notify()),
             store,
+            installed_fonts: None,
             font_families: Vec::new(),
             first_shown,
         }
@@ -203,7 +209,7 @@ impl SettingsPage {
             if options.iter().all(|(listed, _)| listed != family) {
                 let name = if family == bundled_font::FAMILY {
                     "更紗等寬黑體 TC（內附）".into()
-                } else if !font_choices::is_installed(family, text_system) {
+                } else if self.is_known_to_be_missing(family, text_system) {
                     format!("{family}（沒有安裝，現在用內附的）").into()
                 } else {
                     SharedString::from(family.to_owned())
@@ -212,6 +218,12 @@ impl SettingsPage {
             }
         }
         options
+    }
+
+    fn is_known_to_be_missing(&self, family: &str, text_system: &TextSystem) -> bool {
+        self.installed_fonts
+            .as_ref()
+            .is_some_and(|installed| !installed.has(family, text_system))
     }
 
     fn connection(&self) -> SettingPage {

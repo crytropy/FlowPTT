@@ -201,9 +201,11 @@ cargo test-screenshots
 - [0007 - 每種開法只開一個視窗，用 Win32 的 mutex 和管道](docs/adr/0007-one-window-per-launch-mode-through-a-win32-mutex-and-pipe.md)
 - [0008 - UTF-8 裡寬度模糊的字一律佔 2 格](docs/adr/0008-ambiguous-width-characters-take-two-cells.md)
 - [0009 - 改設定前先重讀設定檔，不加鎖](docs/adr/0009-a-change-starts-from-the-settings-file-as-it-is-now.md)
+- [0010 - 開不起來或出錯時跳訊息框，只給桌面前的人看](docs/adr/0010-a-failure-is-told-in-a-message-box-to-a-person-only.md)
 
 ## 紀錄檔、字型與授權
 
 - **錯誤紀錄**：位於 `%LOCALAPPDATA%\ptt-gpui\bbs-app.log`，不含密碼、輸入文字與**頁面**內容；程式 panic 時僅記錄發生位置，不記錄訊息內容。
+- **開不起來或出錯時**：視窗開不起來、或程式 panic 時會跳一個訊息框，寫明記錄檔的位置（見 [ADR-0010](docs/adr/0010-a-failure-is-told-in-a-message-box-to-a-person-only.md)）。
 - **內附字型**：[更紗等寬黑體 TC](https://github.com/be5invis/Sarasa-Gothic) v1.0.44（SIL OFL 1.1），置於 [`crates/bbs-app/assets/fonts/sarasa-mono-tc/`](crates/bbs-app/assets/fonts/sarasa-mono-tc/)，編譯時打包進執行檔。
 - **專案授權**：本專案採 [MIT](LICENSE-MIT) 或 [Apache-2.0](LICENSE-APACHE) 雙授權。
