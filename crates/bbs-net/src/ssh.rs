@@ -4,8 +4,8 @@ use std::time::Duration;
 
 use russh::client::{self, KeyboardInteractiveAuthResponse, Msg};
 use russh::keys::known_hosts::{known_host_keys_path, learn_known_hosts_path};
-use russh::keys::{HashAlg, PublicKey, PublicKeyOrCertificate};
-use russh::{Channel, ChannelMsg, Disconnect};
+use russh::keys::{Algorithm, HashAlg, PublicKey, PublicKeyOrCertificate};
+use russh::{Channel, ChannelMsg, Disconnect, Preferred};
 
 use crate::connection::{
     ConnectOptions, Lines, NetError, SshStep, collect_until_hang_up, start_recording,
@@ -104,7 +104,13 @@ async fn open_shell(endpoint: &SshEndpoint, known_hosts: &Path) -> Result<Shell,
         port: endpoint.port(),
         known_hosts: known_hosts.to_owned(),
     };
-    let config = Arc::new(client::Config::default());
+    let config = Arc::new(client::Config {
+        preferred: Preferred {
+            key: remembered_kinds_first(&checker.remembered()?).into(),
+            ..Preferred::default()
+        },
+        ..client::Config::default()
+    });
     let mut session = client::connect(config, (endpoint.host(), endpoint.port()), checker).await?;
     log_in(&mut session, endpoint.user()).await?;
     let mut channel = session.channel_open_session().await?;
@@ -179,6 +185,23 @@ async fn wait_for_success(
     }
 }
 
+fn remembered_kinds_first(remembered: &[PublicKey]) -> Vec<Algorithm> {
+    let is_remembered = |kind: &Algorithm| {
+        remembered.iter().any(|key| match key.algorithm() {
+            // An RSA key signs with any of these hashes, and the remembered key names none.
+            Algorithm::Rsa { .. } => matches!(kind, Algorithm::Rsa { .. }),
+            remembered_kind => remembered_kind == *kind,
+        })
+    };
+    let (mut kinds, others): (Vec<_>, Vec<_>) = Preferred::default()
+        .key
+        .iter()
+        .cloned()
+        .partition(is_remembered);
+    kinds.extend(others);
+    kinds
+}
+
 struct Checker {
     host: String,
     port: u16,
@@ -186,12 +209,17 @@ struct Checker {
 }
 
 impl Checker {
+    fn remembered(&self) -> Result<Vec<PublicKey>, NetError> {
+        let lines = known_host_keys_path(&self.host, self.port, &self.known_hosts)
+            .map_err(NetError::KnownHosts)?;
+        Ok(lines.into_iter().map(|(_, key)| key).collect())
+    }
+
     fn trust(&self, key: &PublicKey) -> Result<(), NetError> {
         let path = &self.known_hosts;
         let fingerprint = key.fingerprint(HashAlg::Sha256).to_string();
-        let remembered =
-            known_host_keys_path(&self.host, self.port, path).map_err(NetError::KnownHosts)?;
-        if remembered.iter().any(|(_, remembered)| remembered == key) {
+        let remembered = self.remembered()?;
+        if remembered.contains(key) {
             return Ok(());
         }
         if !remembered.is_empty() {

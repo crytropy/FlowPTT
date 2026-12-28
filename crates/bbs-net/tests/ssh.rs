@@ -11,6 +11,10 @@ use bbs_net::{ConnectOptions, NetError, SshEndpoint, SshStep, connect};
 
 const TIMEOUT: Duration = Duration::from_secs(10);
 const ECDSA_KEY: &str = "ecdsa-sha2-nistp256 AAAAE2VjZHNhLXNoYTItbmlzdHAyNTYAAAAIbmlzdHAyNTYAAABBBKI0SkrojgaDgmi/9fdDH8jvcw12VxsCMIsV7gF7GPE8AnOj62/721SWW0ypQCULYAeet+2qn+gsQjp81F9ek+U=";
+const SITE_ECDSA_KEY: &str = "ecdsa-sha2-nistp256 AAAAE2VjZHNhLXNoYTItbmlzdHAyNTYAAAAIbmlzdHAyNTYAAABBBLJ7vhQfJSsBFNvfNceKuJIBsJujSdjjtKTnTI4lGzV8KnpCrAUKVZYXf2/hDbdZMnQd9RWa8SG/456xZEbc9Mc=";
+const SITE_ECDSA_FINGERPRINT: &str = "SHA256:sxDaq0DBRFgN9zSthtw07nykHByuNZtuTIhaNElH5gw";
+const SITE_RSA_KEY: &str = "ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABAQCz/DYza52xavnkSqnM49dTHZUdudjmL++E4BvoHFA79O96XcFkVc+Bzn97obUoQnqf9pnFBBQa/8lATIcnCaCK2jWfG1YfsDA36zvWHo1SPerJNyyK+HIgKNyXqTDp2YI67MPYGjLFGcgByp+sEvd/ZptoyweYeiwoBXSttD3b7kInvJXLd5/SOhEo0Jc5Q5gGQSzF5PLIGaJ1hgT7L+Zd1ExyGjc3nmm2nqDaTSq36EEfZ9SjW1CuSXtAM2D392au3ga/hKnKONpH30dN+jnPfaIc1XS0vgSQ40jGyFEa0hRIWVmM1bKWY3hcSBu70I2Aru4oE6Wk7fILlgeORrkt";
+const SECURITY_KEY: &str = "sk-ssh-ed25519@openssh.com AAAAGnNrLXNzaC1lZDI1NTE5QG9wZW5zc2guY29tAAAAIAABAgMEBQYHCAkKCwwNDg8QERITFBUWFxgZGhscHR4fAAAABHNzaDo=";
 
 fn scratch_file(name: &str, extension: &str) -> PathBuf {
     let dir = std::env::temp_dir().join("bbs-net-tests");
@@ -481,6 +485,72 @@ fn a_changed_host_key_of_another_kind_is_refused_and_not_remembered() {
     );
     assert!(server.requests().is_empty(), "{:?}", server.requests());
     assert_eq!(std::fs::read_to_string(&known_hosts).unwrap(), remembered);
+}
+
+#[test]
+fn a_site_that_added_a_host_key_is_asked_for_the_remembered_kind() {
+    for (kind, remembered_key) in [("ecdsa", SITE_ECDSA_KEY), ("rsa", SITE_RSA_KEY)] {
+        let known_hosts = known_hosts_file(&format!("added-key-{kind}"));
+        let server = FakeSshServer::start_with_host_keys(
+            &[HostKey::First, HostKey::Ecdsa, HostKey::Rsa],
+            b"welcome",
+        );
+        let remembered = format!("[127.0.0.1]:{} {remembered_key}\n", server.port());
+        std::fs::write(&known_hosts, &remembered).unwrap();
+
+        let connection =
+            connect(ConnectOptions::new(server.endpoint("bbsu")).known_hosts(&known_hosts));
+        let is_established = connection.established.blocking_recv().is_ok();
+        drop(connection.outgoing);
+        let outcome = connection.worker.join().unwrap();
+
+        assert!(is_established, "{kind}: {outcome:?}");
+        assert_eq!(std::fs::read_to_string(&known_hosts).unwrap(), remembered);
+    }
+}
+
+#[test]
+fn a_changed_host_key_of_the_remembered_kind_is_refused_though_the_site_has_others() {
+    for (kind, remembered_key, shown) in [
+        ("changed", ECDSA_KEY, SITE_ECDSA_FINGERPRINT),
+        ("not-offered", SECURITY_KEY, "SHA256:"),
+    ] {
+        let known_hosts = known_hosts_file(&format!("{kind}-among-several"));
+        let server =
+            FakeSshServer::start_with_host_keys(&[HostKey::First, HostKey::Ecdsa], b"never");
+        let remembered = format!("[127.0.0.1]:{} {remembered_key}\n", server.port());
+        std::fs::write(&known_hosts, &remembered).unwrap();
+
+        let connection =
+            connect(ConnectOptions::new(server.endpoint("bbsu")).known_hosts(&known_hosts));
+        assert!(connection.established.blocking_recv().is_err(), "{kind}");
+        let outcome = connection.worker.join().unwrap();
+
+        assert!(
+            matches!(&outcome, Err(NetError::HostKeyChanged { fingerprint }) if fingerprint.starts_with(shown)),
+            "{kind}: {outcome:?}"
+        );
+        assert!(server.requests().is_empty(), "{:?}", server.requests());
+        assert_eq!(std::fs::read_to_string(&known_hosts).unwrap(), remembered);
+    }
+}
+
+#[test]
+fn a_known_hosts_file_that_cannot_be_read_trusts_no_site() {
+    let known_hosts = known_hosts_file("a-folder");
+    std::fs::create_dir_all(&known_hosts).unwrap();
+    let server = FakeSshServer::start(HostKey::First, LogIn::WithNone, b"never");
+
+    let connection =
+        connect(ConnectOptions::new(server.endpoint("bbsu")).known_hosts(&known_hosts));
+    assert!(connection.established.blocking_recv().is_err());
+    let outcome = connection.worker.join().unwrap();
+
+    assert!(
+        matches!(outcome, Err(NetError::KnownHosts(_))),
+        "{outcome:?}"
+    );
+    assert!(server.requests().is_empty(), "{:?}", server.requests());
 }
 
 #[test]

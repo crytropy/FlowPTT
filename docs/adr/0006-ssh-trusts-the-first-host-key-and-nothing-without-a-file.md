@@ -3,7 +3,7 @@
 SSH 用 `russh`（crates.io，Apache-2.0，純 Rust，有 tokio 的 client 和 server）。加密用它的 `ring` 後端。主機金鑰的處理：
 
 - **第一次連**一個位址和埠：把金鑰記進 `%APPDATA%\ptt-gpui\known_hosts`（OpenSSH 的格式），並在記錄檔寫一行 `remembered its SSH host key SHA256:...`。
-- **之後連**：金鑰一樣才連。不一樣就拒絕，記錄檔寫新金鑰的 SHA256 指紋，不覆蓋舊的。
+- **之後連**：金鑰一樣才連。不一樣就拒絕，記錄檔寫新金鑰的 SHA256 指紋，不覆蓋舊的。連線前先讀 `known_hosts`，把這個位址和埠已經記得的那種金鑰排在偏好的最前面（跟 OpenSSH 一樣），站台多加一種金鑰時還是連得上；沒記過的照 `russh` 的預設順序。
 - **沒有 `%APPDATA%`**：不連任何 SSH **站台**（`NetError::NoKnownHostsFile`）。`bbs-net` 本身也一樣，沒有給 known_hosts 檔就拒絕，不會「沒地方記就全部相信」。
 - 登入：先試 `none`，被拒再用 keyboard-interactive，每個問題都回空字串。PTT 的帳號密碼是連上以後在**頁面**裡打的，不在 SSH 這一層。
 
