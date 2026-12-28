@@ -175,12 +175,13 @@ fn a_png_with_the_title_bar_is_as_large_as_the_whole_first_window() {
 
 type Table = (u32, &'static [u32], &'static [u32]);
 
-const TABLES: [Table; 5] = [
+const TABLES: [Table; 6] = [
     (0, &[0, 4, 8], &[5, 7, 9]),
     (14, &[0, 4, 8], &[5, 7, 9]),
     (28, &[0, 4, 8], &[5, 7, 9]),
     (42, &[0, 4, 8], &[5, 7, 9]),
     (56, &[0, 8], &[5, 9]),
+    (70, &[0, 4, 8], &[5, 7, 9]),
 ];
 const TABLE_WITH_SINGLE_LINES: Table = TABLES[0];
 

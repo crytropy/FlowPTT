@@ -10,7 +10,12 @@ use bbs_net::test_support::{FakeSshServer, HostKey, LogIn, receive_until};
 use bbs_net::{ConnectOptions, NetError, SshEndpoint, SshStep, connect};
 
 const TIMEOUT: Duration = Duration::from_secs(10);
-const ECDSA_KEY: &str = "ecdsa-sha2-nistp256 AAAAE2VjZHNhLXNoYTItbmlzdHAyNTYAAAAIbmlzdHAyNTYAAABBBKI0SkrojgaDgmi/9fdDH8jvcw12VxsCMIsV7gF7GPE8AnOj62/721SWW0ypQCULYAeet+2qn+gsQjp81F9ek+U=";
+const ECDSA_KEY_THE_SITE_DOES_NOT_HOLD: &str = "ecdsa-sha2-nistp256 AAAAE2VjZHNhLXNoYTItbmlzdHAyNTYAAAAIbmlzdHAyNTYAAABBBKI0SkrojgaDgmi/9fdDH8jvcw12VxsCMIsV7gF7GPE8AnOj62/721SWW0ypQCULYAeet+2qn+gsQjp81F9ek+U=";
+const SITE_ECDSA_KEY: &str = "ecdsa-sha2-nistp256 AAAAE2VjZHNhLXNoYTItbmlzdHAyNTYAAAAIbmlzdHAyNTYAAABBBLJ7vhQfJSsBFNvfNceKuJIBsJujSdjjtKTnTI4lGzV8KnpCrAUKVZYXf2/hDbdZMnQd9RWa8SG/456xZEbc9Mc=";
+const SITE_ECDSA_FINGERPRINT: &str = "SHA256:sxDaq0DBRFgN9zSthtw07nykHByuNZtuTIhaNElH5gw";
+const SITE_ED25519_FINGERPRINT: &str = "SHA256:srJXlNJK5XtRCNg8LCgEctS9K3wNLn4vWGS9GAP/alA";
+const SITE_RSA_KEY: &str = "ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABAQCz/DYza52xavnkSqnM49dTHZUdudjmL++E4BvoHFA79O96XcFkVc+Bzn97obUoQnqf9pnFBBQa/8lATIcnCaCK2jWfG1YfsDA36zvWHo1SPerJNyyK+HIgKNyXqTDp2YI67MPYGjLFGcgByp+sEvd/ZptoyweYeiwoBXSttD3b7kInvJXLd5/SOhEo0Jc5Q5gGQSzF5PLIGaJ1hgT7L+Zd1ExyGjc3nmm2nqDaTSq36EEfZ9SjW1CuSXtAM2D392au3ga/hKnKONpH30dN+jnPfaIc1XS0vgSQ40jGyFEa0hRIWVmM1bKWY3hcSBu70I2Aru4oE6Wk7fILlgeORrkt";
+const SECURITY_KEY: &str = "sk-ssh-ed25519@openssh.com AAAAGnNrLXNzaC1lZDI1NTE5QG9wZW5zc2guY29tAAAAIAABAgMEBQYHCAkKCwwNDg8QERITFBUWFxgZGhscHR4fAAAABHNzaDo=";
 
 fn scratch_file(name: &str, extension: &str) -> PathBuf {
     let dir = std::env::temp_dir().join("bbs-net-tests");
@@ -22,6 +27,13 @@ fn scratch_file(name: &str, extension: &str) -> PathBuf {
 
 fn known_hosts_file(name: &str) -> PathBuf {
     scratch_file(name, "known_hosts")
+}
+
+fn known_hosts_remembering(key: &str, server: &FakeSshServer, name: &str) -> (PathBuf, String) {
+    let known_hosts = known_hosts_file(name);
+    let remembered = format!("[127.0.0.1]:{} {key}\n", server.port());
+    std::fs::write(&known_hosts, &remembered).unwrap();
+    (known_hosts, remembered)
 }
 
 fn trusting_first_key(endpoint: SshEndpoint, name: &str) -> ConnectOptions {
@@ -462,10 +474,12 @@ fn the_first_host_key_is_remembered_and_a_changed_one_is_refused() {
 
 #[test]
 fn a_changed_host_key_of_another_kind_is_refused_and_not_remembered() {
-    let known_hosts = known_hosts_file("changed-kind-of-key");
     let server = FakeSshServer::start(HostKey::First, LogIn::WithNone, b"in the middle");
-    let remembered = format!("[127.0.0.1]:{} {ECDSA_KEY}\n", server.port());
-    std::fs::write(&known_hosts, &remembered).unwrap();
+    let (known_hosts, remembered) = known_hosts_remembering(
+        ECDSA_KEY_THE_SITE_DOES_NOT_HOLD,
+        &server,
+        "changed-kind-of-key",
+    );
 
     let connection =
         connect(ConnectOptions::new(server.endpoint("bbsu")).known_hosts(&known_hosts));
@@ -481,6 +495,63 @@ fn a_changed_host_key_of_another_kind_is_refused_and_not_remembered() {
     );
     assert!(server.requests().is_empty(), "{:?}", server.requests());
     assert_eq!(std::fs::read_to_string(&known_hosts).unwrap(), remembered);
+}
+
+#[test]
+fn a_site_that_added_a_host_key_is_asked_for_the_remembered_kind() {
+    for (kind, remembered_key) in [("ecdsa", SITE_ECDSA_KEY), ("rsa", SITE_RSA_KEY)] {
+        let server = FakeSshServer::start_with_host_keys(
+            &[HostKey::First, HostKey::Ecdsa, HostKey::Rsa],
+            b"welcome",
+        );
+        let (known_hosts, remembered) =
+            known_hosts_remembering(remembered_key, &server, &format!("added-key-{kind}"));
+
+        let connection =
+            connect(ConnectOptions::new(server.endpoint("bbsu")).known_hosts(&known_hosts));
+        let is_established = connection.established.blocking_recv().is_ok();
+        drop(connection.outgoing);
+        let outcome = connection.worker.join().unwrap();
+
+        assert!(is_established, "{kind}: {outcome:?}");
+        assert_eq!(std::fs::read_to_string(&known_hosts).unwrap(), remembered);
+    }
+}
+
+fn fingerprint_refused_from_a_site_with_two_kinds(name: &str, remembered_key: &str) -> String {
+    let server = FakeSshServer::start_with_host_keys(&[HostKey::First, HostKey::Ecdsa], b"never");
+    let (known_hosts, remembered) = known_hosts_remembering(remembered_key, &server, name);
+
+    let connection =
+        connect(ConnectOptions::new(server.endpoint("bbsu")).known_hosts(&known_hosts));
+    assert!(connection.established.blocking_recv().is_err());
+    let outcome = connection.worker.join().unwrap();
+
+    assert!(server.requests().is_empty(), "{:?}", server.requests());
+    assert_eq!(std::fs::read_to_string(&known_hosts).unwrap(), remembered);
+    match outcome {
+        Err(NetError::HostKeyChanged { fingerprint }) => fingerprint,
+        outcome => panic!("{outcome:?}"),
+    }
+}
+
+#[test]
+fn a_changed_host_key_of_the_remembered_kind_is_refused_though_the_site_has_others() {
+    assert_eq!(
+        fingerprint_refused_from_a_site_with_two_kinds(
+            "changed-among-several",
+            ECDSA_KEY_THE_SITE_DOES_NOT_HOLD
+        ),
+        SITE_ECDSA_FINGERPRINT
+    );
+}
+
+#[test]
+fn a_site_without_the_remembered_kind_of_host_key_is_refused() {
+    assert_eq!(
+        fingerprint_refused_from_a_site_with_two_kinds("kind-not-offered", SECURITY_KEY),
+        SITE_ED25519_FINGERPRINT
+    );
 }
 
 #[test]
@@ -509,7 +580,7 @@ fn a_site_with_several_remembered_host_keys_may_show_any_of_them() {
     );
     let learned = std::fs::read_to_string(&known_hosts).unwrap();
     let remembered = format!(
-        "[127.0.0.1]:{} {ECDSA_KEY}\n{}\n",
+        "[127.0.0.1]:{} {ECDSA_KEY_THE_SITE_DOES_NOT_HOLD}\n{}\n",
         server.port(),
         learned.trim()
     );

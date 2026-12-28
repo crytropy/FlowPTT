@@ -4,9 +4,9 @@ use std::sync::{Arc, Condvar, Mutex};
 use std::thread::JoinHandle;
 use std::time::Duration;
 
-use russh::keys::{PrivateKey, decode_secret_key};
+use russh::keys::{Algorithm, PrivateKey, decode_secret_key};
 use russh::server::{self, Auth, ChannelOpenHandle, Msg, Response, Server as _, Session};
-use russh::{Channel, ChannelId, Pty};
+use russh::{Channel, ChannelId, Preferred, Pty};
 use tokio::net::TcpListener;
 
 use super::Answer;
@@ -32,10 +32,52 @@ GC7QyNFSKPRndY5sBvVXAAAAD2Zha2Utc3NoLXNlcnZlcgECAwQFBg==
 -----END OPENSSH PRIVATE KEY-----
 ";
 
+const ECDSA_KEY: &str = "-----BEGIN OPENSSH PRIVATE KEY-----
+b3BlbnNzaC1rZXktdjEAAAAABG5vbmUAAAAEbm9uZQAAAAAAAAABAAAAaAAAABNlY2RzYS
+1zaGEyLW5pc3RwMjU2AAAACG5pc3RwMjU2AAAAQQSye74UHyUrARTb3zXHiriSAbCbo0nY
+47Sk50yOJRs1fCp6QqwFClWWF39v4Q23WTJ0HfUVmvEhv+OesWRG3PTHAAAAqA+H3IoPh9
+yKAAAAE2VjZHNhLXNoYTItbmlzdHAyNTYAAAAIbmlzdHAyNTYAAABBBLJ7vhQfJSsBFNvf
+NceKuJIBsJujSdjjtKTnTI4lGzV8KnpCrAUKVZYXf2/hDbdZMnQd9RWa8SG/456xZEbc9M
+cAAAAhAJQSPjYxcvI+56yhHph+tYNsf21CfhoLDjxyK+kdV8ZyAAAAD2Zha2Utc3NoLXNl
+cnZlcg==
+-----END OPENSSH PRIVATE KEY-----
+";
+
+const RSA_KEY: &str = "-----BEGIN OPENSSH PRIVATE KEY-----
+b3BlbnNzaC1rZXktdjEAAAAABG5vbmUAAAAEbm9uZQAAAAAAAAABAAABFwAAAAdzc2gtcn
+NhAAAAAwEAAQAAAQEAs/w2M2udsWr55EqpzOPXUx2VHbnY5i/vhOAb6BxQO/Tvel3BZFXP
+gc5/e6G1KEJ6n/aZxQQUGv/JQEyHJwmgito1nxtWH7AwN+s71h6NUj3qyTcsivhyICjcl6
+kw6dmCOuzD2BoyxRnIAcqfrBL3f2abaMsHmHosKAV0rbQ92+5CJ7yVy3ef0joRKNCXOUOY
+BkEsxeTyyBmidYYE+y/mXdRMcho3N55ptp6g2k0qt+hBH2fUo1tQrkl7QDNg9/dmrt4Gv4
+SpyjjaR99HTfo5z32iHNV0tL4EkONIxshRGtIUSFlZjNWylmN4XEgbu9CNgK7uKBOlpO3y
+C5YHjka5LQAAA8gVcA8pFXAPKQAAAAdzc2gtcnNhAAABAQCz/DYza52xavnkSqnM49dTHZ
+UdudjmL++E4BvoHFA79O96XcFkVc+Bzn97obUoQnqf9pnFBBQa/8lATIcnCaCK2jWfG1Yf
+sDA36zvWHo1SPerJNyyK+HIgKNyXqTDp2YI67MPYGjLFGcgByp+sEvd/ZptoyweYeiwoBX
+SttD3b7kInvJXLd5/SOhEo0Jc5Q5gGQSzF5PLIGaJ1hgT7L+Zd1ExyGjc3nmm2nqDaTSq3
+6EEfZ9SjW1CuSXtAM2D392au3ga/hKnKONpH30dN+jnPfaIc1XS0vgSQ40jGyFEa0hRIWV
+mM1bKWY3hcSBu70I2Aru4oE6Wk7fILlgeORrktAAAAAwEAAQAAAQBrSZqdiDbV/Wi8du1E
+30QJnYa304LBpC1ozZaVA9uoAdeG38BaKPSq8gb4EWrFdutV00/SKx45AeRbWcLuuERkwL
+JaB5eNCB+WFbjzZ/7h2VrNWwBITtTo6rKkDQzFOQzyRxRvCx7ccwPQXZJUpnG2Fdnp26zJ
+bXpI2Qe2S8zb/edPFhA5aGsd1Br8sFEBrdKomaIVRSNFvnVvEl6joEC06D/Ku6Bp2fti3m
+EnX9Q3tx3X7FMBD6QWd44OG8Yul9MqhKnK2JCS6N+4AlXNseISJsxSwMcEZAaqio39vrX+
+91dS8su1L0FvjbCpMkl2lsQjScUFULmicfPVlBItRehZAAAAgA7J85mKfP7YiL42HrizfX
+PGnLk726tLrI0GR6kSGBwYWmk8usLqB5M1wPP1GTrNYPolYDUED/WnnLY9PLrVr+9qVhR8
+NOY94+2/iNMF7gx4lyB+PsLwfkJ7sbw6PMClfLDborJuQAmqG/XnWuku0GaT7pS37oTaKz
+CG92NQehVJAAAAgQDuRxBJPdMOiifFLkb3OYYC0m7JzC68whFeEpZGgsZNwlXAr4ym9qS5
+o5/JaZJAUabfWpzPCDz8IfPB8LAvZCs/dhGBfUrjMkus8tGD7e6+XarMLpFmKvI+LsoCj+
+tHMYD3K2zpEIG5QxyaiQty49qagnyqq+SCJVrAKzA1cko3XwAAAIEAwV86m9kkdzz9JsP0
+n+ToNuo3ap+ZjsWUIH39Fn2Oq79pY2MQ+FhkqgbZBHYOz1oBcMSv5kKmCR9O5GfJNEL8VS
+FJrllrx2+JjdbXpk5Jyi92SnjyVEEx4+GSsreWEj+6rky1Fp4l+xbdICzWLeCLLshEAdR0
+c0ECb9unawIuFvMAAAAPZmFrZS1zc2gtc2VydmVyAQIDBA==
+-----END OPENSSH PRIVATE KEY-----
+";
+
 #[derive(Clone, Copy, Debug)]
 pub enum HostKey {
     First,
     Second,
+    Ecdsa,
+    Rsa,
 }
 
 impl HostKey {
@@ -43,6 +85,8 @@ impl HostKey {
         let text = match self {
             Self::First => FIRST_KEY,
             Self::Second => SECOND_KEY,
+            Self::Ecdsa => ECDSA_KEY,
+            Self::Rsa => RSA_KEY,
         };
         decode_secret_key(text, None).expect("the fake server key decodes")
     }
@@ -74,19 +118,24 @@ impl FakeSshServer {
         Self::start_answering(key, log_in, greeting, |_| Vec::new())
     }
 
+    pub fn start_with_host_keys(keys: &[HostKey], greeting: &[u8]) -> Self {
+        let fake = FakeHandler::new(LogIn::WithNone, greeting, |_| Vec::new());
+        Self::start_with(keys, fake)
+    }
+
     pub fn start_answering(
         key: HostKey,
         log_in: LogIn,
         greeting: &[u8],
         answer: impl Fn(&[u8]) -> Vec<u8> + Send + Sync + 'static,
     ) -> Self {
-        Self::start_with(key, FakeHandler::new(log_in, greeting, answer))
+        Self::start_with(&[key], FakeHandler::new(log_in, greeting, answer))
     }
 
     pub fn start_refusing(step: SshStep) -> Self {
         let mut fake = FakeHandler::new(LogIn::WithNone, b"", |_| Vec::new());
         fake.refused = Some(step);
-        Self::start_with(HostKey::First, fake)
+        Self::start_with(&[HostKey::First], fake)
     }
 
     pub fn start_greeting_before_the_shell_is_confirmed(
@@ -95,15 +144,16 @@ impl FakeSshServer {
     ) -> Self {
         let mut fake = FakeHandler::new(LogIn::WithNone, greeting, answer);
         fake.greets_early = true;
-        Self::start_with(HostKey::First, fake)
+        Self::start_with(&[HostKey::First], fake)
     }
 
-    fn start_with(key: HostKey, fake: FakeHandler) -> Self {
+    fn start_with(keys: &[HostKey], fake: FakeHandler) -> Self {
+        let keys = keys.iter().map(|key| key.private_key()).collect();
         let observed = fake.observed.clone();
         let (address_tx, address_rx) = std::sync::mpsc::channel();
         let thread = spawn_on_own_runtime(
             "fake-ssh-server",
-            move || serve(key, fake, address_tx),
+            move || serve(keys, fake, address_tx),
             |error| panic!("fake SSH server runtime: {error}"),
         );
         let address = address_rx.recv().expect("fake SSH server address");
@@ -169,8 +219,15 @@ impl FakeSshServer {
     }
 }
 
+fn without_sha1_rsa_like_current_openssh() -> Preferred {
+    let rsa_with_sha1 = Algorithm::Rsa { hash: None };
+    let mut preferred = Preferred::default();
+    preferred.key.to_mut().retain(|kind| *kind != rsa_with_sha1);
+    preferred
+}
+
 async fn serve(
-    key: HostKey,
+    keys: Vec<PrivateKey>,
     mut fake: FakeHandler,
     address_tx: std::sync::mpsc::Sender<SocketAddr>,
 ) {
@@ -181,7 +238,8 @@ async fn serve(
         .send(listener.local_addr().expect("fake SSH server address"))
         .expect("send fake SSH server address");
     let config = Arc::new(server::Config {
-        keys: vec![key.private_key()],
+        preferred: without_sha1_rsa_like_current_openssh(),
+        keys,
         auth_rejection_time: Duration::ZERO,
         auth_rejection_time_initial: Some(Duration::ZERO),
         ..server::Config::default()
