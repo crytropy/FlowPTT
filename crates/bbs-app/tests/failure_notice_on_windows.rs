@@ -6,12 +6,12 @@ use std::time::{Duration, Instant};
 use bbs_app::failure_notice::{self, Failure};
 use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
 use windows::Win32::UI::WindowsAndMessaging::{
-    EnumChildWindows, EnumWindows, GetWindowTextW, GetWindowThreadProcessId, IDOK, IsWindowVisible,
-    PostMessageW, WM_COMMAND,
+    EnumChildWindows, EnumWindows, GetWindowTextW, GetWindowThreadProcessId, IsWindowVisible,
+    PostMessageW, WM_CLOSE,
 };
 use windows::core::BOOL;
 
-const LONG_ENOUGH_TO_SHOW: Duration = Duration::from_secs(30);
+const LONG_ENOUGH_TO_SHOW_OR_CLOSE: Duration = Duration::from_secs(30);
 const LONGEST_TEXT: usize = 1024;
 
 unsafe extern "system" fn keep(window: HWND, kept: LPARAM) -> BOOL {
@@ -43,15 +43,21 @@ fn texts_inside(window: HWND) -> Vec<String> {
     parts.into_iter().map(text_of).collect()
 }
 
-fn wait_for_the_message_box() -> HWND {
-    let deadline = Instant::now() + LONG_ENOUGH_TO_SHOW;
-    loop {
-        if let Some(window) = visible_windows_of_this_program().first() {
-            return *window;
-        }
-        assert!(Instant::now() < deadline, "no message box");
+fn wait_until(what: &str, mut done: impl FnMut() -> bool) {
+    let deadline = Instant::now() + LONG_ENOUGH_TO_SHOW_OR_CLOSE;
+    while !done() {
+        assert!(Instant::now() < deadline, "{what} never happened");
         std::thread::sleep(Duration::from_millis(50));
     }
+}
+
+fn wait_for_the_message_box() -> HWND {
+    let mut shown = None;
+    wait_until("the message box showing", || {
+        shown = visible_windows_of_this_program().first().copied();
+        shown.is_some()
+    });
+    shown.unwrap()
 }
 
 #[test]
@@ -67,8 +73,8 @@ fn the_message_box_shows_the_text_and_stays_until_it_is_answered() {
     assert!(said.contains(&text), "{said:?}");
     assert!(!showing.is_finished());
 
-    let answer = WPARAM(usize::try_from(IDOK.0).unwrap());
-    unsafe { PostMessageW(Some(message_box), WM_COMMAND, answer, LPARAM(0)) }.unwrap();
+    unsafe { PostMessageW(Some(message_box), WM_CLOSE, WPARAM(0), LPARAM(0)) }.unwrap();
+    wait_until("the call returning", || showing.is_finished());
     showing.join().unwrap();
     assert!(visible_windows_of_this_program().is_empty());
 }
