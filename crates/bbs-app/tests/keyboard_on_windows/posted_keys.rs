@@ -217,6 +217,8 @@ pub async fn copy_shortcuts_copy_and_send_no_key(cx: &mut AsyncApp) {
     println!("both copy shortcuts copy");
 }
 
+const ENTER_THEN_UP: &[u8] = b"\r\x1b[A";
+
 pub async fn reserved_keys_send_nothing(cx: &mut AsyncApp) {
     let site = FakeServer::start(Recording::default());
     let window = window_typing_into(&site, cx).await;
@@ -231,12 +233,15 @@ pub async fn reserved_keys_send_nothing(cx: &mut AsyncApp) {
         })
         .await;
         window.post(VK_RETURN, &[]);
-        wait_until("Enter", cx, |_| {
-            site.upstream()[already_sent..].ends_with(b"\r")
+        window.post(VK_UP, &[]);
+        let confirmed = format!("Enter then Up after {key:?} with {held:?}");
+        wait_until(&confirmed, cx, |_| {
+            site.upstream()[already_sent..].ends_with(ENTER_THEN_UP)
         })
         .await;
-        let sent = &site.upstream()[already_sent..];
-        if sent != b"\r" {
+        let upstream = site.upstream();
+        let sent = &upstream[already_sent..upstream.len() - ENTER_THEN_UP.len()];
+        if !sent.is_empty() {
             leaked.push(format!("{key:?} with {held:?}: {}", sent.escape_ascii()));
         }
     }
