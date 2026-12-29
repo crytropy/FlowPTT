@@ -1,6 +1,8 @@
-# 2026-12-29, #110. Start-up time of two release builds, with scripts/measure-start-up.ps1 of three commits.
+# 2026-12-29, #110. Start-up time of release builds, with scripts/measure-start-up.ps1 of four commits. Parts 1 to 8: two builds. Parts 10 to 16: the builds between them.
 # FS024: a real Windows 11 computer with a slow processor (i3-1315U) and Intel UHD Graphics. Only for one build against the other.
 # old-7efb361: bbs-app.exe of CI run 50340437532, commit 7efb361. new-5c86d69: CI run 52430694851, commit 5c86d69.
+# c8836dc, where the clone stood for Parts 10 to 12, has the same script as 670d76c.
+# de182df (Parts 14 and 15) waits for the same window as 670d76c and also prints when Start-Process returned.
 # "commit of the script" and "clone at" are what the clone on FS024 stood at.
 # Round 0 and "warm-up" are left out of the medians in V-11.
 
@@ -439,3 +441,768 @@ no artifact matches any of the names or patterns provided
 STOP: ptt-gpui-v11-50340437532 was not downloaded, the reason is above
 == a commit that does not exist, builds already there
 STOP: the fixed script was not downloaded: 404: Not Found
+
+##### Part 10. The paste block of the bisect in V-11, with the builds put in place first (FS024 has no gh). Four ways to stop it, then the whole block.
+# The block did not have its "antivirus:" line yet; Part 12 runs it with that line.
+# During rounds 17 and 18 other files were being copied to FS024.
+
+clone at: c8836dcd2620f7852fb73032c88550492da4eb68
+Windows 10.0.26300.0, 13th Gen Intel(R) Core(TM) i3-1315U
+display scaling, dpi of the desktop: 144
+== only the two builds of the first paste block are there, and this computer has no gh
+gh : The term 'gh' is not recognized as the name of a cmdlet, function, script file, or operable program. Check the spelling of the name, or if a path was included, verify that the path is correct an
+d try again.
+At C:\src\_issue-110\block\block.ps1:9 char:5
++     gh run download $run -R crytropy/ptt-gpui -n bbs-app-windows -D " ...
++     ~~
+    + CategoryInfo          : ObjectNotFound: (gh:String) [], CommandNotFoundException
+    + FullyQualifiedErrorId : CommandNotFoundException
+
+STOP: 5350a2c (run 50435537932) was not downloaded, the reason is above
+== a commit that does not exist for the script
+STOP: the script was not downloaded: 404: Not Found
+== bbs-app already open
+13:17:00 round 0, 7efb361: Close bbs-app first (process 13364): a second one would only wake the first.
+STOP: the script gave up, the reason is in the line above
+== bbs-app already open from a copy the block wants to replace
+STOP: b71ea31 was not copied: The process cannot access the file 'C:\Users\tester\AppData\Local\Temp\ptt-gpui-v11-bisect\b71ea31\bbs-app.exe' because it is being used by another process.
+== the whole block
+13:17:07 round 0, 7efb361: Run 1: window appeared after 813 ms; after 3 s idle: working set 130.0 MB, private 106.6 MB, peak working set 140.1 MB
+13:17:12 round 0, 5c86d69: Run 1: window appeared after 1468 ms; after 3 s idle: working set 129.9 MB, private 106.5 MB, peak working set 140.7 MB
+13:17:17 round 0, 5350a2c: Run 1: window appeared after 742 ms; after 3 s idle: working set 129.9 MB, private 106.5 MB, peak working set 140.9 MB
+13:17:22 round 0, a2d7d1f: Run 1: window appeared after 416 ms; after 3 s idle: working set 130.0 MB, private 106.5 MB, peak working set 140.6 MB
+13:17:26 round 0, b6ad4af: Run 1: window appeared after 1792 ms; after 3 s idle: working set 129.9 MB, private 106.5 MB, peak working set 140.3 MB
+13:17:32 round 0, b96e63d: Run 1: window appeared after 380 ms; after 3 s idle: working set 129.9 MB, private 106.5 MB, peak working set 140.4 MB
+13:17:36 round 0, b71ea31: Run 1: window appeared after 1450 ms; after 3 s idle: working set 129.8 MB, private 106.4 MB, peak working set 140.2 MB
+13:17:41 round 0, 846dd95: Run 1: window appeared after 19616 ms; after 3 s idle: working set 130.0 MB, private 106.5 MB, peak working set 140.2 MB
+13:18:04 round 0, 42468e2: Run 1: window appeared after 764 ms; after 3 s idle: working set 130.0 MB, private 106.4 MB, peak working set 140.3 MB
+13:18:09 round 1, 846dd95: Run 1: window appeared after 728 ms; after 3 s idle: working set 130.0 MB, private 106.4 MB, peak working set 140.8 MB
+13:18:14 round 1, b96e63d: Run 1: window appeared after 351 ms; after 3 s idle: working set 129.8 MB, private 106.4 MB, peak working set 140.3 MB
+13:18:18 round 1, 42468e2: Run 1: window appeared after 686 ms; after 3 s idle: working set 130.0 MB, private 106.5 MB, peak working set 140.5 MB
+13:18:22 round 1, a2d7d1f: Run 1: window appeared after 348 ms; after 3 s idle: working set 130.0 MB, private 106.5 MB, peak working set 144.0 MB
+13:18:26 round 1, b71ea31: Run 1: window appeared after 1427 ms; after 3 s idle: working set 130.3 MB, private 106.9 MB, peak working set 140.8 MB
+13:18:32 round 1, 5c86d69: Run 1: window appeared after 981 ms; after 3 s idle: working set 130.1 MB, private 106.5 MB, peak working set 140.8 MB
+13:18:36 round 1, b6ad4af: Run 1: window appeared after 1427 ms; after 3 s idle: working set 129.9 MB, private 106.5 MB, peak working set 141.1 MB
+13:18:42 round 1, 7efb361: Run 1: window appeared after 755 ms; after 3 s idle: working set 129.9 MB, private 106.6 MB, peak working set 140.2 MB
+13:18:46 round 1, 5350a2c: Run 1: window appeared after 713 ms; after 3 s idle: working set 129.8 MB, private 106.5 MB, peak working set 140.5 MB
+13:18:51 round 2, b6ad4af: Run 1: window appeared after 1088 ms; after 3 s idle: working set 129.8 MB, private 106.5 MB, peak working set 140.8 MB
+13:18:56 round 2, 5350a2c: Run 1: window appeared after 721 ms; after 3 s idle: working set 129.8 MB, private 106.4 MB, peak working set 139.9 MB
+13:19:00 round 2, b71ea31: Run 1: window appeared after 1111 ms; after 3 s idle: working set 129.9 MB, private 106.5 MB, peak working set 140.3 MB
+13:19:05 round 2, 7efb361: Run 1: window appeared after 739 ms; after 3 s idle: working set 129.9 MB, private 106.5 MB, peak working set 140.6 MB
+13:19:10 round 2, 42468e2: Run 1: window appeared after 801 ms; after 3 s idle: working set 130.0 MB, private 106.5 MB, peak working set 140.6 MB
+13:19:14 round 2, 5c86d69: Run 1: window appeared after 686 ms; after 3 s idle: working set 130.0 MB, private 106.5 MB, peak working set 140.6 MB
+13:19:19 round 2, 846dd95: Run 1: window appeared after 723 ms; after 3 s idle: working set 129.9 MB, private 106.5 MB, peak working set 139.8 MB
+13:19:24 round 2, a2d7d1f: Run 1: window appeared after 343 ms; after 3 s idle: working set 130.1 MB, private 106.6 MB, peak working set 141.7 MB
+13:19:28 round 2, b96e63d: Run 1: window appeared after 353 ms; after 3 s idle: working set 129.8 MB, private 106.4 MB, peak working set 140.7 MB
+13:19:32 round 3, a2d7d1f: Run 1: window appeared after 367 ms; after 3 s idle: working set 130.0 MB, private 106.5 MB, peak working set 140.9 MB
+13:19:36 round 3, 5c86d69: Run 1: window appeared after 999 ms; after 3 s idle: working set 129.9 MB, private 106.4 MB, peak working set 140.6 MB
+13:19:41 round 3, b96e63d: Run 1: window appeared after 360 ms; after 3 s idle: working set 129.8 MB, private 106.5 MB, peak working set 140.0 MB
+13:19:45 round 3, 7efb361: Run 1: window appeared after 717 ms; after 3 s idle: working set 129.8 MB, private 106.5 MB, peak working set 140.1 MB
+13:19:50 round 3, 846dd95: Run 1: window appeared after 713 ms; after 3 s idle: working set 130.0 MB, private 106.5 MB, peak working set 140.7 MB
+13:19:54 round 3, 5350a2c: Run 1: window appeared after 765 ms; after 3 s idle: working set 130.0 MB, private 106.5 MB, peak working set 140.2 MB
+13:19:59 round 3, 42468e2: Run 1: window appeared after 725 ms; after 3 s idle: working set 130.4 MB, private 107.0 MB, peak working set 141.6 MB
+13:20:03 round 3, b6ad4af: Run 1: window appeared after 1417 ms; after 3 s idle: working set 129.8 MB, private 106.5 MB, peak working set 140.3 MB
+13:20:08 round 3, b71ea31: Run 1: window appeared after 1450 ms; after 3 s idle: working set 130.4 MB, private 106.9 MB, peak working set 140.7 MB
+13:20:14 round 4, 42468e2: Run 1: window appeared after 713 ms; after 3 s idle: working set 130.1 MB, private 106.7 MB, peak working set 140.3 MB
+13:20:18 round 4, b71ea31: Run 1: window appeared after 1101 ms; after 3 s idle: working set 129.9 MB, private 106.5 MB, peak working set 140.8 MB
+13:20:23 round 4, 846dd95: Run 1: window appeared after 709 ms; after 3 s idle: working set 129.9 MB, private 106.5 MB, peak working set 140.7 MB
+13:20:28 round 4, b6ad4af: Run 1: window appeared after 1099 ms; after 3 s idle: working set 129.8 MB, private 106.5 MB, peak working set 140.1 MB
+13:20:33 round 4, b96e63d: Run 1: window appeared after 354 ms; after 3 s idle: working set 129.8 MB, private 106.4 MB, peak working set 140.4 MB
+13:20:37 round 4, 5350a2c: Run 1: window appeared after 756 ms; after 3 s idle: working set 129.9 MB, private 106.5 MB, peak working set 140.0 MB
+13:20:41 round 4, a2d7d1f: Run 1: window appeared after 344 ms; after 3 s idle: working set 129.9 MB, private 106.5 MB, peak working set 140.4 MB
+13:20:46 round 4, 7efb361: Run 1: window appeared after 721 ms; after 3 s idle: working set 129.8 MB, private 106.6 MB, peak working set 140.1 MB
+13:20:50 round 4, 5c86d69: Run 1: window appeared after 1012 ms; after 3 s idle: working set 129.9 MB, private 106.3 MB, peak working set 140.9 MB
+13:20:55 round 5, 7efb361: Run 1: window appeared after 724 ms; after 3 s idle: working set 130.3 MB, private 107.0 MB, peak working set 141.2 MB
+13:20:59 round 5, 5350a2c: Run 1: window appeared after 706 ms; after 3 s idle: working set 129.9 MB, private 106.5 MB, peak working set 140.3 MB
+13:21:04 round 5, 5c86d69: Run 1: window appeared after 715 ms; after 3 s idle: working set 130.0 MB, private 106.5 MB, peak working set 140.8 MB
+13:21:09 round 5, b6ad4af: Run 1: window appeared after 1440 ms; after 3 s idle: working set 129.8 MB, private 106.4 MB, peak working set 140.4 MB
+13:21:14 round 5, a2d7d1f: Run 1: window appeared after 339 ms; after 3 s idle: working set 130.0 MB, private 106.5 MB, peak working set 140.6 MB
+13:21:18 round 5, b71ea31: Run 1: window appeared after 1498 ms; after 3 s idle: working set 120.0 MB, private 106.5 MB, peak working set 140.3 MB
+13:21:23 round 5, b96e63d: Run 1: window appeared after 359 ms; after 3 s idle: working set 129.9 MB, private 106.4 MB, peak working set 140.4 MB
+13:21:28 round 5, 42468e2: Run 1: window appeared after 747 ms; after 3 s idle: working set 129.9 MB, private 106.4 MB, peak working set 140.8 MB
+13:21:32 round 5, 846dd95: Run 1: window appeared after 690 ms; after 3 s idle: working set 130.1 MB, private 106.6 MB, peak working set 141.1 MB
+13:21:37 round 6, b96e63d: Run 1: window appeared after 345 ms; after 3 s idle: working set 129.8 MB, private 106.4 MB, peak working set 139.9 MB
+13:21:41 round 6, 846dd95: Run 1: window appeared after 708 ms; after 3 s idle: working set 129.9 MB, private 106.5 MB, peak working set 140.7 MB
+13:21:45 round 6, a2d7d1f: Run 1: window appeared after 358 ms; after 3 s idle: working set 130.0 MB, private 106.5 MB, peak working set 140.4 MB
+13:21:49 round 6, 42468e2: Run 1: window appeared after 738 ms; after 3 s idle: working set 130.0 MB, private 106.5 MB, peak working set 140.2 MB
+13:21:54 round 6, 5c86d69: Run 1: window appeared after 1010 ms; after 3 s idle: working set 130.0 MB, private 106.5 MB, peak working set 140.2 MB
+13:21:59 round 6, b71ea31: Run 1: window appeared after 1120 ms; after 3 s idle: working set 129.8 MB, private 106.5 MB, peak working set 140.5 MB
+13:22:04 round 6, 7efb361: Run 1: window appeared after 747 ms; after 3 s idle: working set 130.0 MB, private 106.7 MB, peak working set 139.9 MB
+13:22:08 round 6, b6ad4af: Run 1: window appeared after 1096 ms; after 3 s idle: working set 130.0 MB, private 106.7 MB, peak working set 140.7 MB
+13:22:13 round 6, 5350a2c: Run 1: window appeared after 775 ms; after 3 s idle: working set 129.8 MB, private 106.5 MB, peak working set 140.5 MB
+13:22:18 round 7, b6ad4af: Run 1: window appeared after 1446 ms; after 3 s idle: working set 130.4 MB, private 107.0 MB, peak working set 140.8 MB
+13:22:23 round 7, b71ea31: Run 1: window appeared after 1401 ms; after 3 s idle: working set 129.8 MB, private 106.5 MB, peak working set 139.9 MB
+13:22:28 round 7, 5350a2c: Run 1: window appeared after 722 ms; after 3 s idle: working set 129.8 MB, private 106.5 MB, peak working set 140.4 MB
+13:22:33 round 7, 42468e2: Run 1: window appeared after 707 ms; after 3 s idle: working set 129.9 MB, private 106.6 MB, peak working set 140.7 MB
+13:22:37 round 7, 7efb361: Run 1: window appeared after 731 ms; after 3 s idle: working set 129.8 MB, private 106.5 MB, peak working set 140.6 MB
+13:22:42 round 7, 846dd95: Run 1: window appeared after 722 ms; after 3 s idle: working set 130.1 MB, private 106.6 MB, peak working set 140.2 MB
+13:22:47 round 7, 5c86d69: Run 1: window appeared after 707 ms; after 3 s idle: working set 130.0 MB, private 106.4 MB, peak working set 140.6 MB
+13:22:51 round 7, b96e63d: Run 1: window appeared after 365 ms; after 3 s idle: working set 129.9 MB, private 106.4 MB, peak working set 140.3 MB
+13:22:55 round 7, a2d7d1f: Run 1: window appeared after 360 ms; after 3 s idle: working set 130.0 MB, private 106.5 MB, peak working set 140.7 MB
+13:22:59 round 8, 5c86d69: Run 1: window appeared after 1016 ms; after 3 s idle: working set 130.0 MB, private 106.6 MB, peak working set 140.3 MB
+13:23:04 round 8, a2d7d1f: Run 1: window appeared after 357 ms; after 3 s idle: working set 130.3 MB, private 106.7 MB, peak working set 140.7 MB
+13:23:08 round 8, 7efb361: Run 1: window appeared after 748 ms; after 3 s idle: working set 130.2 MB, private 107.0 MB, peak working set 140.6 MB
+13:23:13 round 8, b96e63d: Run 1: window appeared after 349 ms; after 3 s idle: working set 129.9 MB, private 106.5 MB, peak working set 139.9 MB
+13:23:17 round 8, 5350a2c: Run 1: window appeared after 709 ms; after 3 s idle: working set 129.9 MB, private 106.5 MB, peak working set 140.9 MB
+13:23:22 round 8, 846dd95: Run 1: window appeared after 1018 ms; after 3 s idle: working set 130.0 MB, private 106.5 MB, peak working set 140.9 MB
+13:23:27 round 8, b6ad4af: Run 1: window appeared after 1434 ms; after 3 s idle: working set 130.0 MB, private 106.5 MB, peak working set 140.8 MB
+13:23:32 round 8, 42468e2: Run 1: window appeared after 774 ms; after 3 s idle: working set 129.9 MB, private 106.5 MB, peak working set 143.8 MB
+13:23:36 round 8, b71ea31: Run 1: window appeared after 1403 ms; after 3 s idle: working set 129.8 MB, private 106.5 MB, peak working set 140.2 MB
+13:23:42 round 9, 42468e2: Run 1: window appeared after 758 ms; after 3 s idle: working set 129.9 MB, private 106.5 MB, peak working set 140.6 MB
+13:23:46 round 9, 846dd95: Run 1: window appeared after 707 ms; after 3 s idle: working set 129.9 MB, private 106.5 MB, peak working set 143.9 MB
+13:23:51 round 9, b71ea31: Run 1: window appeared after 1104 ms; after 3 s idle: working set 129.9 MB, private 106.6 MB, peak working set 140.1 MB
+13:23:56 round 9, b96e63d: Run 1: window appeared after 346 ms; after 3 s idle: working set 129.8 MB, private 106.4 MB, peak working set 139.9 MB
+13:24:00 round 9, b6ad4af: Run 1: window appeared after 1148 ms; after 3 s idle: working set 129.8 MB, private 106.4 MB, peak working set 140.4 MB
+13:24:05 round 9, a2d7d1f: Run 1: window appeared after 354 ms; after 3 s idle: working set 130.0 MB, private 106.5 MB, peak working set 140.4 MB
+13:24:09 round 9, 5350a2c: Run 1: window appeared after 743 ms; after 3 s idle: working set 129.9 MB, private 106.4 MB, peak working set 140.7 MB
+13:24:14 round 9, 5c86d69: Run 1: window appeared after 973 ms; after 3 s idle: working set 130.0 MB, private 106.5 MB, peak working set 140.1 MB
+13:24:18 round 9, 7efb361: Run 1: window appeared after 749 ms; after 3 s idle: working set 129.8 MB, private 106.6 MB, peak working set 140.5 MB
+13:24:23 round 10, 5350a2c: Run 1: window appeared after 750 ms; after 3 s idle: working set 129.9 MB, private 106.6 MB, peak working set 140.1 MB
+13:24:27 round 10, 7efb361: Run 1: window appeared after 727 ms; after 3 s idle: working set 130.3 MB, private 107.1 MB, peak working set 140.6 MB
+13:24:32 round 10, b6ad4af: Run 1: window appeared after 1453 ms; after 3 s idle: working set 129.9 MB, private 106.5 MB, peak working set 140.4 MB
+13:24:37 round 10, 5c86d69: Run 1: window appeared after 720 ms; after 3 s idle: working set 130.0 MB, private 106.5 MB, peak working set 140.5 MB
+13:24:42 round 10, b71ea31: Run 1: window appeared after 1390 ms; after 3 s idle: working set 129.8 MB, private 106.5 MB, peak working set 140.3 MB
+13:24:47 round 10, a2d7d1f: Run 1: window appeared after 339 ms; after 3 s idle: working set 130.1 MB, private 106.5 MB, peak working set 140.4 MB
+13:24:51 round 10, 42468e2: Run 1: window appeared after 755 ms; after 3 s idle: working set 130.0 MB, private 106.5 MB, peak working set 141.3 MB
+13:24:56 round 10, b96e63d: Run 1: window appeared after 358 ms; after 3 s idle: working set 129.9 MB, private 106.5 MB, peak working set 140.2 MB
+13:25:00 round 10, 846dd95: Run 1: window appeared after 712 ms; after 3 s idle: working set 129.9 MB, private 106.4 MB, peak working set 141.1 MB
+13:25:05 round 11, b96e63d: Run 1: window appeared after 351 ms; after 3 s idle: working set 129.9 MB, private 106.5 MB, peak working set 140.7 MB
+13:25:09 round 11, a2d7d1f: Run 1: window appeared after 350 ms; after 3 s idle: working set 130.1 MB, private 106.7 MB, peak working set 140.4 MB
+13:25:13 round 11, 846dd95: Run 1: window appeared after 713 ms; after 3 s idle: working set 129.9 MB, private 106.5 MB, peak working set 140.4 MB
+13:25:17 round 11, 5c86d69: Run 1: window appeared after 1003 ms; after 3 s idle: working set 130.0 MB, private 106.4 MB, peak working set 140.1 MB
+13:25:22 round 11, 42468e2: Run 1: window appeared after 748 ms; after 3 s idle: working set 130.2 MB, private 106.8 MB, peak working set 140.9 MB
+13:25:27 round 11, 7efb361: Run 1: window appeared after 745 ms; after 3 s idle: working set 129.9 MB, private 106.5 MB, peak working set 141.1 MB
+13:25:31 round 11, b71ea31: Run 1: window appeared after 1111 ms; after 3 s idle: working set 130.2 MB, private 106.7 MB, peak working set 140.9 MB
+13:25:36 round 11, 5350a2c: Run 1: window appeared after 744 ms; after 3 s idle: working set 130.0 MB, private 106.6 MB, peak working set 140.8 MB
+13:25:41 round 11, b6ad4af: Run 1: window appeared after 1446 ms; after 3 s idle: working set 129.9 MB, private 106.4 MB, peak working set 140.0 MB
+13:25:46 round 12, b71ea31: Run 1: window appeared after 1430 ms; after 3 s idle: working set 129.9 MB, private 106.5 MB, peak working set 140.2 MB
+13:25:51 round 12, b6ad4af: Run 1: window appeared after 1105 ms; after 3 s idle: working set 129.9 MB, private 106.6 MB, peak working set 141.0 MB
+13:25:56 round 12, 42468e2: Run 1: window appeared after 746 ms; after 3 s idle: working set 130.1 MB, private 106.7 MB, peak working set 140.4 MB
+13:26:01 round 12, 5350a2c: Run 1: window appeared after 753 ms; after 3 s idle: working set 129.8 MB, private 106.6 MB, peak working set 140.2 MB
+13:26:05 round 12, 846dd95: Run 1: window appeared after 710 ms; after 3 s idle: working set 130.0 MB, private 106.6 MB, peak working set 140.8 MB
+13:26:10 round 12, 7efb361: Run 1: window appeared after 723 ms; after 3 s idle: working set 129.7 MB, private 106.4 MB, peak working set 140.6 MB
+13:26:14 round 12, b96e63d: Run 1: window appeared after 334 ms; after 3 s idle: working set 129.9 MB, private 106.5 MB, peak working set 140.2 MB
+13:26:19 round 12, 5c86d69: Run 1: window appeared after 1084 ms; after 3 s idle: working set 130.0 MB, private 106.4 MB, peak working set 140.8 MB
+13:26:24 round 12, a2d7d1f: Run 1: window appeared after 355 ms; after 3 s idle: working set 130.0 MB, private 106.6 MB, peak working set 140.5 MB
+13:26:28 round 13, 5c86d69: Run 1: window appeared after 712 ms; after 3 s idle: working set 129.9 MB, private 106.5 MB, peak working set 139.7 MB
+13:26:32 round 13, 7efb361: Run 1: window appeared after 753 ms; after 3 s idle: working set 130.0 MB, private 106.8 MB, peak working set 140.8 MB
+13:26:37 round 13, a2d7d1f: Run 1: window appeared after 351 ms; after 3 s idle: working set 129.9 MB, private 106.4 MB, peak working set 140.9 MB
+13:26:41 round 13, 5350a2c: Run 1: window appeared after 742 ms; after 3 s idle: working set 129.8 MB, private 106.5 MB, peak working set 140.0 MB
+13:26:46 round 13, b96e63d: Run 1: window appeared after 339 ms; after 3 s idle: working set 129.9 MB, private 106.4 MB, peak working set 140.4 MB
+13:26:50 round 13, b6ad4af: Run 1: window appeared after 1444 ms; after 3 s idle: working set 129.8 MB, private 106.4 MB, peak working set 140.4 MB
+13:26:55 round 13, 846dd95: Run 1: window appeared after 703 ms; after 3 s idle: working set 129.9 MB, private 106.4 MB, peak working set 140.8 MB
+13:27:00 round 13, b71ea31: Run 1: window appeared after 1420 ms; after 3 s idle: working set 130.0 MB, private 106.6 MB, peak working set 140.5 MB
+13:27:05 round 13, 42468e2: Run 1: window appeared after 753 ms; after 3 s idle: working set 129.9 MB, private 106.5 MB, peak working set 140.2 MB
+13:27:09 round 14, 846dd95: Run 1: window appeared after 704 ms; after 3 s idle: working set 129.9 MB, private 106.5 MB, peak working set 140.8 MB
+13:27:14 round 14, 42468e2: Run 1: window appeared after 767 ms; after 3 s idle: working set 130.0 MB, private 106.6 MB, peak working set 140.7 MB
+13:27:18 round 14, b96e63d: Run 1: window appeared after 346 ms; after 3 s idle: working set 129.9 MB, private 106.5 MB, peak working set 140.6 MB
+13:27:23 round 14, b71ea31: Run 1: window appeared after 1115 ms; after 3 s idle: working set 130.0 MB, private 106.7 MB, peak working set 140.6 MB
+13:27:28 round 14, a2d7d1f: Run 1: window appeared after 342 ms; after 3 s idle: working set 130.0 MB, private 106.5 MB, peak working set 141.0 MB
+13:27:32 round 14, b6ad4af: Run 1: window appeared after 1083 ms; after 3 s idle: working set 129.9 MB, private 106.5 MB, peak working set 139.9 MB
+13:27:37 round 14, 5c86d69: Run 1: window appeared after 1032 ms; after 3 s idle: working set 130.1 MB, private 106.5 MB, peak working set 140.5 MB
+13:27:41 round 14, 5350a2c: Run 1: window appeared after 760 ms; after 3 s idle: working set 130.4 MB, private 107.0 MB, peak working set 140.9 MB
+13:27:46 round 14, 7efb361: Run 1: window appeared after 746 ms; after 3 s idle: working set 129.9 MB, private 106.6 MB, peak working set 140.6 MB
+13:27:51 round 15, 5350a2c: Run 1: window appeared after 743 ms; after 3 s idle: working set 129.8 MB, private 106.5 MB, peak working set 140.2 MB
+13:27:55 round 15, b6ad4af: Run 1: window appeared after 1367 ms; after 3 s idle: working set 129.9 MB, private 106.6 MB, peak working set 140.8 MB
+13:28:00 round 15, 7efb361: Run 1: window appeared after 712 ms; after 3 s idle: working set 129.9 MB, private 106.6 MB, peak working set 140.7 MB
+13:28:05 round 15, b71ea31: Run 1: window appeared after 1402 ms; after 3 s idle: working set 129.9 MB, private 106.5 MB, peak working set 140.2 MB
+13:28:10 round 15, 5c86d69: Run 1: window appeared after 747 ms; after 3 s idle: working set 130.0 MB, private 106.5 MB, peak working set 140.4 MB
+13:28:15 round 15, 42468e2: Run 1: window appeared after 763 ms; after 3 s idle: working set 129.9 MB, private 106.5 MB, peak working set 140.2 MB
+13:28:19 round 15, a2d7d1f: Run 1: window appeared after 353 ms; after 3 s idle: working set 130.0 MB, private 106.4 MB, peak working set 140.6 MB
+13:28:23 round 15, 846dd95: Run 1: window appeared after 1024 ms; after 3 s idle: working set 129.9 MB, private 106.5 MB, peak working set 140.6 MB
+13:28:28 round 15, b96e63d: Run 1: window appeared after 347 ms; after 3 s idle: working set 129.8 MB, private 106.4 MB, peak working set 140.7 MB
+13:28:32 round 16, a2d7d1f: Run 1: window appeared after 359 ms; after 3 s idle: working set 130.0 MB, private 106.6 MB, peak working set 140.3 MB
+13:28:37 round 16, b96e63d: Run 1: window appeared after 343 ms; after 3 s idle: working set 129.8 MB, private 106.4 MB, peak working set 140.7 MB
+13:28:41 round 16, 5c86d69: Run 1: window appeared after 997 ms; after 3 s idle: working set 130.0 MB, private 106.5 MB, peak working set 140.6 MB
+13:28:46 round 16, 846dd95: Run 1: window appeared after 720 ms; after 3 s idle: working set 130.0 MB, private 106.5 MB, peak working set 140.2 MB
+13:28:50 round 16, 7efb361: Run 1: window appeared after 741 ms; after 3 s idle: working set 129.8 MB, private 106.5 MB, peak working set 140.6 MB
+13:28:55 round 16, 42468e2: Run 1: window appeared after 762 ms; after 3 s idle: working set 130.0 MB, private 106.5 MB, peak working set 141.6 MB
+13:28:59 round 16, 5350a2c: Run 1: window appeared after 742 ms; after 3 s idle: working set 129.8 MB, private 106.5 MB, peak working set 140.9 MB
+13:29:04 round 16, b71ea31: Run 1: window appeared after 1104 ms; after 3 s idle: working set 130.0 MB, private 106.6 MB, peak working set 140.9 MB
+13:29:09 round 16, b6ad4af: Run 1: window appeared after 1448 ms; after 3 s idle: working set 129.8 MB, private 106.5 MB, peak working set 139.9 MB
+13:29:14 round 17, b71ea31: Run 1: window appeared after 1380 ms; after 3 s idle: working set 129.8 MB, private 106.4 MB, peak working set 140.1 MB
+13:29:19 round 17, 42468e2: Run 1: window appeared after 783 ms; after 3 s idle: working set 129.9 MB, private 106.4 MB, peak working set 140.2 MB
+13:29:24 round 17, b6ad4af: Run 1: window appeared after 1120 ms; after 3 s idle: working set 129.9 MB, private 106.5 MB, peak working set 140.3 MB
+13:29:29 round 17, 846dd95: Run 1: window appeared after 716 ms; after 3 s idle: working set 129.8 MB, private 106.5 MB, peak working set 139.8 MB
+13:29:33 round 17, 5350a2c: Run 1: window appeared after 736 ms; after 3 s idle: working set 130.0 MB, private 106.5 MB, peak working set 140.2 MB
+13:29:38 round 17, b96e63d: Run 1: window appeared after 346 ms; after 3 s idle: working set 129.9 MB, private 106.6 MB, peak working set 140.2 MB
+13:29:42 round 17, 7efb361: Run 1: window appeared after 752 ms; after 3 s idle: working set 129.8 MB, private 106.5 MB, peak working set 140.5 MB
+13:29:47 round 17, a2d7d1f: Run 1: window appeared after 367 ms; after 3 s idle: working set 130.1 MB, private 106.6 MB, peak working set 140.8 MB
+13:29:51 round 17, 5c86d69: Run 1: window appeared after 1065 ms; after 3 s idle: working set 130.1 MB, private 106.5 MB, peak working set 140.8 MB
+13:29:56 round 18, 7efb361: Run 1: window appeared after 737 ms; after 3 s idle: working set 129.9 MB, private 106.5 MB, peak working set 140.2 MB
+13:30:00 round 18, 5c86d69: Run 1: window appeared after 709 ms; after 3 s idle: working set 130.1 MB, private 106.6 MB, peak working set 140.8 MB
+13:30:05 round 18, 5350a2c: Run 1: window appeared after 751 ms; after 3 s idle: working set 129.9 MB, private 106.5 MB, peak working set 140.6 MB
+13:30:09 round 18, a2d7d1f: Run 1: window appeared after 336 ms; after 3 s idle: working set 130.0 MB, private 106.5 MB, peak working set 140.7 MB
+13:30:13 round 18, b6ad4af: Run 1: window appeared after 1413 ms; after 3 s idle: working set 129.9 MB, private 106.5 MB, peak working set 140.4 MB
+13:30:19 round 18, b96e63d: Run 1: window appeared after 351 ms; after 3 s idle: working set 129.8 MB, private 106.4 MB, peak working set 140.3 MB
+13:30:23 round 18, b71ea31: Run 1: window appeared after 1427 ms; after 3 s idle: working set 129.8 MB, private 106.5 MB, peak working set 140.1 MB
+13:30:28 round 18, 846dd95: Run 1: window appeared after 702 ms; after 3 s idle: working set 129.9 MB, private 106.5 MB, peak working set 140.6 MB
+13:30:33 round 18, 42468e2: Run 1: window appeared after 761 ms; after 3 s idle: working set 129.9 MB, private 106.4 MB, peak working set 140.2 MB
+DONE
+took 811 s
+== left behind
+C:\src\_issue-110\builds\50435537932\bbs-app.exe
+C:\src\_issue-110\builds\50445279367\bbs-app.exe
+C:\src\_issue-110\builds\50485129213\bbs-app.exe
+C:\src\_issue-110\builds\50599678414\bbs-app.exe
+C:\src\_issue-110\builds\50749199082\bbs-app.exe
+C:\src\_issue-110\builds\50774885397\bbs-app.exe
+C:\src\_issue-110\builds\51014655144\bbs-app.exe
+C:\src\_issue-110\builds\51646356818\bbs-app.exe
+C:\src\_issue-110\builds\52316163511\bbs-app.exe
+C:\src\_issue-110\builds\52344045224\bbs-app.exe
+C:\src\_issue-110\builds\52344045224-stamped\bbs-app.exe
+C:\src\_issue-110\builds\52430694851-stamped\bbs-app.exe
+C:\src\_issue-110\new-5c86d69\bbs-app.exe
+C:\src\_issue-110\old-7efb361\bbs-app.exe
+
+##### Part 11. Does the start-up time belong to the code or to the one file? Builds with the same code but another link time and debug id, in turns, 9 each after round 0. All copied to TEMP together.
+# "with another link time": the build of that commit with 1 second added to the time stamp in its header, nothing else changed.
+
+commit of the script: c8836dcd2620f7852fb73032c88550492da4eb68
+
+
+AMRunningMode             : Not running
+RealTimeProtectionEnabled : False
+OnAccessProtectionEnabled : False
+BehaviorMonitorEnabled    : False
+IoavProtectionEnabled     : False
+AntivirusSignatureVersion :
+
+
+
+
+antivirus: F-Secure
+antivirus: Windows Defender
+13:30:42 round 0, b6ad4af: Run 1: window appeared after 1442 ms; after 3 s idle: working set 129.8 MB, private 106.5 MB, peak working set 140.2 MB
+13:30:47 round 0, 5c86d69 with another link time: Run 1: window appeared after 1443 ms; after 3 s idle: working set 129.9 MB, private 106.4 MB, peak working set 139.9 MB
+13:30:52 round 0, a0646b5, same code as b6ad4af: Run 1: window appeared after 1736 ms; after 3 s idle: working set 129.9 MB, private 106.5 MB, peak working set 140.4 MB
+13:30:58 round 0, 5c86d69: Run 1: window appeared after 1363 ms; after 3 s idle: working set 129.9 MB, private 106.5 MB, peak working set 140.7 MB
+13:31:03 round 0, 3bcaac2, same code as b6ad4af: Run 1: window appeared after 1765 ms; after 3 s idle: working set 129.8 MB, private 106.4 MB, peak working set 140.2 MB
+13:31:09 round 0, a2d7d1f with another link time: Run 1: window appeared after 410 ms; after 3 s idle: working set 130.0 MB, private 106.5 MB, peak working set 140.2 MB
+13:31:13 round 0, b71ea31: Run 1: window appeared after 1407 ms; after 3 s idle: working set 129.9 MB, private 106.5 MB, peak working set 140.2 MB
+13:31:18 round 0, a2d7d1f: Run 1: window appeared after 385 ms; after 3 s idle: working set 129.9 MB, private 106.5 MB, peak working set 140.3 MB
+13:31:22 round 0, b290023, same code as b71ea31: Run 1: window appeared after 1767 ms; after 3 s idle: working set 129.9 MB, private 106.5 MB, peak working set 140.3 MB
+13:31:28 round 1, a2d7d1f: Run 1: window appeared after 380 ms; after 3 s idle: working set 130.0 MB, private 106.5 MB, peak working set 140.6 MB
+13:31:32 round 1, a2d7d1f with another link time: Run 1: window appeared after 334 ms; after 3 s idle: working set 130.3 MB, private 107.0 MB, peak working set 140.4 MB
+13:31:36 round 1, b290023, same code as b71ea31: Run 1: window appeared after 1146 ms; after 3 s idle: working set 130.0 MB, private 106.5 MB, peak working set 140.3 MB
+13:31:41 round 1, 5c86d69: Run 1: window appeared after 707 ms; after 3 s idle: working set 130.0 MB, private 106.6 MB, peak working set 140.9 MB
+13:31:46 round 1, b71ea31: Run 1: window appeared after 1443 ms; after 3 s idle: working set 129.9 MB, private 106.5 MB, peak working set 140.5 MB
+13:31:51 round 1, 5c86d69 with another link time: Run 1: window appeared after 1059 ms; after 3 s idle: working set 130.0 MB, private 106.5 MB, peak working set 140.5 MB
+13:31:56 round 1, 3bcaac2, same code as b6ad4af: Run 1: window appeared after 1106 ms; after 3 s idle: working set 129.8 MB, private 106.4 MB, peak working set 140.1 MB
+13:32:01 round 1, b6ad4af: Run 1: window appeared after 1705 ms; after 3 s idle: working set 129.8 MB, private 106.5 MB, peak working set 140.7 MB
+13:32:06 round 1, a0646b5, same code as b6ad4af: Run 1: window appeared after 1371 ms; after 3 s idle: working set 129.9 MB, private 106.4 MB, peak working set 140.7 MB
+13:32:12 round 2, 3bcaac2, same code as b6ad4af: Run 1: window appeared after 1388 ms; after 3 s idle: working set 129.9 MB, private 106.6 MB, peak working set 140.6 MB
+13:32:17 round 2, a0646b5, same code as b6ad4af: Run 1: window appeared after 1117 ms; after 3 s idle: working set 129.8 MB, private 106.5 MB, peak working set 140.9 MB
+13:32:22 round 2, b71ea31: Run 1: window appeared after 1121 ms; after 3 s idle: working set 129.9 MB, private 106.5 MB, peak working set 140.2 MB
+13:32:27 round 2, b6ad4af: Run 1: window appeared after 1078 ms; after 3 s idle: working set 130.4 MB, private 107.0 MB, peak working set 141.1 MB
+13:32:32 round 2, b290023, same code as b71ea31: Run 1: window appeared after 1472 ms; after 3 s idle: working set 129.9 MB, private 106.5 MB, peak working set 140.7 MB
+13:32:37 round 2, 5c86d69 with another link time: Run 1: window appeared after 721 ms; after 3 s idle: working set 130.0 MB, private 106.5 MB, peak working set 140.4 MB
+13:32:41 round 2, a2d7d1f: Run 1: window appeared after 347 ms; after 3 s idle: working set 130.0 MB, private 106.5 MB, peak working set 140.7 MB
+13:32:46 round 2, 5c86d69: Run 1: window appeared after 1001 ms; after 3 s idle: working set 130.0 MB, private 106.5 MB, peak working set 140.5 MB
+13:32:50 round 2, a2d7d1f with another link time: Run 1: window appeared after 352 ms; after 3 s idle: working set 130.0 MB, private 106.5 MB, peak working set 140.8 MB
+13:32:55 round 3, 5c86d69: Run 1: window appeared after 719 ms; after 3 s idle: working set 130.0 MB, private 106.5 MB, peak working set 140.6 MB
+13:32:59 round 3, 5c86d69 with another link time: Run 1: window appeared after 1029 ms; after 3 s idle: working set 129.9 MB, private 106.4 MB, peak working set 144.0 MB
+13:33:04 round 3, a2d7d1f with another link time: Run 1: window appeared after 363 ms; after 3 s idle: working set 129.9 MB, private 106.4 MB, peak working set 140.3 MB
+13:33:08 round 3, b6ad4af: Run 1: window appeared after 1380 ms; after 3 s idle: working set 129.8 MB, private 106.4 MB, peak working set 140.8 MB
+13:33:13 round 3, a2d7d1f: Run 1: window appeared after 352 ms; after 3 s idle: working set 130.0 MB, private 106.5 MB, peak working set 140.3 MB
+13:33:18 round 3, a0646b5, same code as b6ad4af: Run 1: window appeared after 1443 ms; after 3 s idle: working set 129.9 MB, private 106.5 MB, peak working set 140.1 MB
+13:33:23 round 3, b290023, same code as b71ea31: Run 1: window appeared after 1089 ms; after 3 s idle: working set 129.8 MB, private 106.5 MB, peak working set 140.3 MB
+13:33:28 round 3, 3bcaac2, same code as b6ad4af: Run 1: window appeared after 1415 ms; after 3 s idle: working set 129.8 MB, private 106.5 MB, peak working set 140.3 MB
+13:33:33 round 3, b71ea31: Run 1: window appeared after 1402 ms; after 3 s idle: working set 129.9 MB, private 106.5 MB, peak working set 140.7 MB
+13:33:38 round 4, b290023, same code as b71ea31: Run 1: window appeared after 1413 ms; after 3 s idle: working set 130.0 MB, private 106.5 MB, peak working set 141.0 MB
+13:33:43 round 4, b71ea31: Run 1: window appeared after 1099 ms; after 3 s idle: working set 130.0 MB, private 106.5 MB, peak working set 140.6 MB
+13:33:48 round 4, a2d7d1f: Run 1: window appeared after 362 ms; after 3 s idle: working set 130.0 MB, private 106.5 MB, peak working set 140.6 MB
+13:33:53 round 4, 3bcaac2, same code as b6ad4af: Run 1: window appeared after 1099 ms; after 3 s idle: working set 129.9 MB, private 106.5 MB, peak working set 140.8 MB
+13:33:57 round 4, a2d7d1f with another link time: Run 1: window appeared after 348 ms; after 3 s idle: working set 130.0 MB, private 106.4 MB, peak working set 140.7 MB
+13:34:02 round 4, a0646b5, same code as b6ad4af: Run 1: window appeared after 1118 ms; after 3 s idle: working set 129.9 MB, private 106.5 MB, peak working set 140.1 MB
+13:34:07 round 4, 5c86d69: Run 1: window appeared after 980 ms; after 3 s idle: working set 129.9 MB, private 106.5 MB, peak working set 140.3 MB
+13:34:11 round 4, b6ad4af: Run 1: window appeared after 1452 ms; after 3 s idle: working set 129.9 MB, private 106.6 MB, peak working set 139.9 MB
+13:34:17 round 4, 5c86d69 with another link time: Run 1: window appeared after 996 ms; after 3 s idle: working set 130.0 MB, private 106.5 MB, peak working set 140.8 MB
+13:34:21 round 5, b6ad4af: Run 1: window appeared after 1096 ms; after 3 s idle: working set 129.9 MB, private 106.6 MB, peak working set 141.2 MB
+13:34:26 round 5, a0646b5, same code as b6ad4af: Run 1: window appeared after 1425 ms; after 3 s idle: working set 130.0 MB, private 106.6 MB, peak working set 140.2 MB
+13:34:32 round 5, 5c86d69 with another link time: Run 1: window appeared after 697 ms; after 3 s idle: working set 130.0 MB, private 106.5 MB, peak working set 140.3 MB
+13:34:36 round 5, 3bcaac2, same code as b6ad4af: Run 1: window appeared after 1442 ms; after 3 s idle: working set 130.0 MB, private 106.6 MB, peak working set 140.8 MB
+13:34:41 round 5, 5c86d69: Run 1: window appeared after 721 ms; after 3 s idle: working set 130.0 MB, private 106.5 MB, peak working set 141.1 MB
+13:34:46 round 5, b71ea31: Run 1: window appeared after 1432 ms; after 3 s idle: working set 130.0 MB, private 106.5 MB, peak working set 140.3 MB
+13:34:51 round 5, a2d7d1f with another link time: Run 1: window appeared after 351 ms; after 3 s idle: working set 130.1 MB, private 106.5 MB, peak working set 140.4 MB
+13:34:55 round 5, b290023, same code as b71ea31: Run 1: window appeared after 1399 ms; after 3 s idle: working set 130.0 MB, private 106.5 MB, peak working set 140.4 MB
+13:35:01 round 5, a2d7d1f: Run 1: window appeared after 342 ms; after 3 s idle: working set 130.0 MB, private 106.5 MB, peak working set 140.4 MB
+13:35:05 round 6, a2d7d1f with another link time: Run 1: window appeared after 345 ms; after 3 s idle: working set 130.0 MB, private 106.5 MB, peak working set 140.1 MB
+13:35:09 round 6, a2d7d1f: Run 1: window appeared after 350 ms; after 3 s idle: working set 130.1 MB, private 106.6 MB, peak working set 140.5 MB
+13:35:13 round 6, 5c86d69: Run 1: window appeared after 1009 ms; after 3 s idle: working set 129.9 MB, private 106.5 MB, peak working set 140.0 MB
+13:35:18 round 6, b290023, same code as b71ea31: Run 1: window appeared after 1125 ms; after 3 s idle: working set 129.9 MB, private 106.4 MB, peak working set 140.4 MB
+13:35:23 round 6, 5c86d69 with another link time: Run 1: window appeared after 1009 ms; after 3 s idle: working set 130.0 MB, private 106.4 MB, peak working set 140.7 MB
+13:35:28 round 6, b71ea31: Run 1: window appeared after 1104 ms; after 3 s idle: working set 129.8 MB, private 106.4 MB, peak working set 140.2 MB
+13:35:33 round 6, b6ad4af: Run 1: window appeared after 1411 ms; after 3 s idle: working set 129.9 MB, private 106.5 MB, peak working set 140.4 MB
+13:35:38 round 6, 3bcaac2, same code as b6ad4af: Run 1: window appeared after 1422 ms; after 3 s idle: working set 130.1 MB, private 106.6 MB, peak working set 140.3 MB
+13:35:43 round 6, a0646b5, same code as b6ad4af: Run 1: window appeared after 1465 ms; after 3 s idle: working set 129.9 MB, private 106.5 MB, peak working set 140.7 MB
+13:35:48 round 7, 3bcaac2, same code as b6ad4af: Run 1: window appeared after 1101 ms; after 3 s idle: working set 129.9 MB, private 106.5 MB, peak working set 140.2 MB
+13:35:53 round 7, b71ea31: Run 1: window appeared after 1476 ms; after 3 s idle: working set 130.0 MB, private 106.5 MB, peak working set 140.9 MB
+13:35:59 round 7, a0646b5, same code as b6ad4af: Run 1: window appeared after 1116 ms; after 3 s idle: working set 130.0 MB, private 106.7 MB, peak working set 140.8 MB
+13:36:04 round 7, b290023, same code as b71ea31: Run 1: window appeared after 1409 ms; after 3 s idle: working set 129.9 MB, private 106.5 MB, peak working set 140.1 MB
+13:36:09 round 7, b6ad4af: Run 1: window appeared after 1135 ms; after 3 s idle: working set 129.9 MB, private 106.6 MB, peak working set 140.5 MB
+13:36:14 round 7, a2d7d1f: Run 1: window appeared after 350 ms; after 3 s idle: working set 129.9 MB, private 106.5 MB, peak working set 140.3 MB
+13:36:18 round 7, 5c86d69 with another link time: Run 1: window appeared after 715 ms; after 3 s idle: working set 119.9 MB, private 106.5 MB, peak working set 140.9 MB
+13:36:22 round 7, a2d7d1f with another link time: Run 1: window appeared after 343 ms; after 3 s idle: working set 130.0 MB, private 106.6 MB, peak working set 140.5 MB
+13:36:27 round 7, 5c86d69: Run 1: window appeared after 1074 ms; after 3 s idle: working set 129.9 MB, private 106.4 MB, peak working set 140.4 MB
+13:36:32 round 8, 5c86d69 with another link time: Run 1: window appeared after 1054 ms; after 3 s idle: working set 130.0 MB, private 106.5 MB, peak working set 140.3 MB
+13:36:36 round 8, 5c86d69: Run 1: window appeared after 717 ms; after 3 s idle: working set 130.0 MB, private 106.5 MB, peak working set 140.0 MB
+13:36:41 round 8, b6ad4af: Run 1: window appeared after 1459 ms; after 3 s idle: working set 129.8 MB, private 106.5 MB, peak working set 140.5 MB
+13:36:46 round 8, a2d7d1f with another link time: Run 1: window appeared after 356 ms; after 3 s idle: working set 130.1 MB, private 106.5 MB, peak working set 140.3 MB
+13:36:50 round 8, a0646b5, same code as b6ad4af: Run 1: window appeared after 1464 ms; after 3 s idle: working set 129.9 MB, private 106.5 MB, peak working set 140.6 MB
+13:36:56 round 8, a2d7d1f: Run 1: window appeared after 353 ms; after 3 s idle: working set 130.0 MB, private 106.6 MB, peak working set 140.5 MB
+13:37:00 round 8, 3bcaac2, same code as b6ad4af: Run 1: window appeared after 1407 ms; after 3 s idle: working set 130.3 MB, private 107.0 MB, peak working set 141.4 MB
+13:37:05 round 8, b290023, same code as b71ea31: Run 1: window appeared after 1458 ms; after 3 s idle: working set 130.0 MB, private 106.6 MB, peak working set 144.0 MB
+13:37:10 round 8, b71ea31: Run 1: window appeared after 1402 ms; after 3 s idle: working set 130.0 MB, private 106.6 MB, peak working set 140.3 MB
+13:37:16 round 9, b290023, same code as b71ea31: Run 1: window appeared after 1130 ms; after 3 s idle: working set 129.9 MB, private 106.5 MB, peak working set 140.7 MB
+13:37:21 round 9, a2d7d1f: Run 1: window appeared after 352 ms; after 3 s idle: working set 129.9 MB, private 106.4 MB, peak working set 140.4 MB
+13:37:25 round 9, b71ea31: Run 1: window appeared after 1099 ms; after 3 s idle: working set 129.9 MB, private 106.4 MB, peak working set 140.6 MB
+13:37:30 round 9, a2d7d1f with another link time: Run 1: window appeared after 334 ms; after 3 s idle: working set 130.0 MB, private 106.4 MB, peak working set 140.8 MB
+13:37:34 round 9, 3bcaac2, same code as b6ad4af: Run 1: window appeared after 1138 ms; after 3 s idle: working set 129.9 MB, private 106.5 MB, peak working set 141.0 MB
+13:37:39 round 9, 5c86d69: Run 1: window appeared after 1037 ms; after 3 s idle: working set 130.0 MB, private 106.6 MB, peak working set 140.3 MB
+13:37:44 round 9, a0646b5, same code as b6ad4af: Run 1: window appeared after 1104 ms; after 3 s idle: working set 129.9 MB, private 106.5 MB, peak working set 140.1 MB
+13:37:49 round 9, 5c86d69 with another link time: Run 1: window appeared after 991 ms; after 3 s idle: working set 130.1 MB, private 106.6 MB, peak working set 140.3 MB
+13:37:53 round 9, b6ad4af: Run 1: window appeared after 1434 ms; after 3 s idle: working set 129.9 MB, private 106.6 MB, peak working set 140.5 MB
+== left behind
+False
+
+##### Part 12. The block with its "antivirus:" line, rounds 0 and 1 only. Then where the time goes: the same wait for Zed::Window, and also when Start-Process came back and how much processor time the program had used when its window appeared.
+
+clone at: c8836dcd2620f7852fb73032c88550492da4eb68
+Windows 10.0.26300.0, 13th Gen Intel(R) Core(TM) i3-1315U
+display scaling, dpi of the desktop: 144
+== the block with its antivirus line, rounds 0 and 1 only
+antivirus: F-Secure, Windows Defender
+13:40:48 round 0, 7efb361: Run 1: window appeared after 838 ms; after 3 s idle: working set 129.7 MB, private 106.4 MB, peak working set 140.0 MB
+13:40:52 round 0, 5c86d69: Run 1: window appeared after 1460 ms; after 3 s idle: working set 130.0 MB, private 106.4 MB, peak working set 140.7 MB
+13:40:58 round 0, 5350a2c: Run 1: window appeared after 814 ms; after 3 s idle: working set 129.8 MB, private 106.5 MB, peak working set 140.7 MB
+13:41:02 round 0, a2d7d1f: Run 1: window appeared after 402 ms; after 3 s idle: working set 129.9 MB, private 106.4 MB, peak working set 142.9 MB
+13:41:06 round 0, b6ad4af: Run 1: window appeared after 1836 ms; after 3 s idle: working set 129.8 MB, private 106.4 MB, peak working set 140.4 MB
+13:41:12 round 0, b96e63d: Run 1: window appeared after 398 ms; after 3 s idle: working set 129.9 MB, private 106.6 MB, peak working set 140.6 MB
+13:41:16 round 0, b71ea31: Run 1: window appeared after 1781 ms; after 3 s idle: working set 129.9 MB, private 106.5 MB, peak working set 140.7 MB
+13:41:22 round 0, 846dd95: Run 1: window appeared after 1413 ms; after 3 s idle: working set 130.0 MB, private 106.5 MB, peak working set 144.0 MB
+13:41:27 round 0, 42468e2: Run 1: window appeared after 812 ms; after 3 s idle: working set 130.0 MB, private 106.5 MB, peak working set 141.0 MB
+13:41:32 round 1, 846dd95: Run 1: window appeared after 717 ms; after 3 s idle: working set 130.0 MB, private 106.6 MB, peak working set 140.9 MB
+13:41:36 round 1, b96e63d: Run 1: window appeared after 351 ms; after 3 s idle: working set 129.9 MB, private 106.4 MB, peak working set 140.0 MB
+13:41:41 round 1, 42468e2: Run 1: window appeared after 777 ms; after 3 s idle: working set 130.0 MB, private 106.4 MB, peak working set 140.5 MB
+13:41:45 round 1, a2d7d1f: Run 1: window appeared after 359 ms; after 3 s idle: working set 130.0 MB, private 106.5 MB, peak working set 140.4 MB
+13:41:49 round 1, b71ea31: Run 1: window appeared after 1130 ms; after 3 s idle: working set 129.9 MB, private 106.5 MB, peak working set 140.9 MB
+13:41:54 round 1, 5c86d69: Run 1: window appeared after 1011 ms; after 3 s idle: working set 130.1 MB, private 106.5 MB, peak working set 140.5 MB
+13:41:59 round 1, b6ad4af: Run 1: window appeared after 1092 ms; after 3 s idle: working set 129.8 MB, private 106.4 MB, peak working set 140.5 MB
+13:42:04 round 1, 7efb361: Run 1: window appeared after 761 ms; after 3 s idle: working set 130.4 MB, private 107.0 MB, peak working set 141.0 MB
+13:42:09 round 1, 5350a2c: Run 1: window appeared after 763 ms; after 3 s idle: working set 129.9 MB, private 106.5 MB, peak working set 141.2 MB
+DONE
+took 87 s
+== where the time goes: 8 starts each in turns after a round 0; ms from the start of the clock
+13:42:13 timing 0, 7efb361: process created 103, Start-Process returned 105, window 772, processor time until then 344
+13:42:17 timing 0, b6ad4af: process created 24, Start-Process returned 777, window 1409, processor time until then 219
+13:42:22 timing 0, 42468e2: process created 24, Start-Process returned 37, window 719, processor time until then 297
+13:42:26 timing 0, 846dd95: process created 15, Start-Process returned 436, window 688, processor time until then 250
+13:42:29 timing 0, a2d7d1f: process created 20, Start-Process returned 23, window 299, processor time until then 219
+13:42:33 timing 0, 5c86d69: process created 24, Start-Process returned 422, window 658, processor time until then 219
+13:42:37 timing 1, 5c86d69: process created 25, Start-Process returned 427, window 673, processor time until then 219
+13:42:40 timing 1, a2d7d1f: process created 11, Start-Process returned 15, window 305, processor time until then 297
+13:42:44 timing 1, 846dd95: process created 16, Start-Process returned 423, window 665, processor time until then 219
+13:42:47 timing 1, 42468e2: process created 10, Start-Process returned 21, window 661, processor time until then 250
+13:42:51 timing 1, b6ad4af: process created 17, Start-Process returned 440, window 1077, processor time until then 281
+13:42:55 timing 1, 7efb361: process created 24, Start-Process returned 33, window 740, processor time until then 297
+13:42:59 timing 2, 7efb361: process created 16, Start-Process returned 24, window 714, processor time until then 313
+13:43:03 timing 2, b6ad4af: process created 13, Start-Process returned 422, window 1097, processor time until then 234
+13:43:07 timing 2, 42468e2: process created 20, Start-Process returned 39, window 727, processor time until then 219
+13:43:11 timing 2, 846dd95: process created 14, Start-Process returned 436, window 685, processor time until then 234
+13:43:15 timing 2, a2d7d1f: process created 15, Start-Process returned 21, window 311, processor time until then 266
+13:43:18 timing 2, 5c86d69: process created 13, Start-Process returned 728, window 973, processor time until then 219
+13:43:22 timing 3, 5c86d69: process created 20, Start-Process returned 428, window 680, processor time until then 219
+13:43:26 timing 3, a2d7d1f: process created 19, Start-Process returned 19, window 310, processor time until then 281
+13:43:29 timing 3, 846dd95: process created 21, Start-Process returned 447, window 676, processor time until then 203
+13:43:33 timing 3, 42468e2: process created 9, Start-Process returned 14, window 720, processor time until then 234
+13:43:37 timing 3, b6ad4af: process created 18, Start-Process returned 771, window 1429, processor time until then 219
+13:43:41 timing 3, 7efb361: process created 21, Start-Process returned 38, window 743, processor time until then 234
+13:43:45 timing 4, 7efb361: process created 20, Start-Process returned 34, window 728, processor time until then 250
+13:43:49 timing 4, b6ad4af: process created 20, Start-Process returned 441, window 1098, processor time until then 234
+13:43:53 timing 4, 42468e2: process created 19, Start-Process returned 28, window 694, processor time until then 250
+13:43:57 timing 4, 846dd95: process created 20, Start-Process returned 444, window 691, processor time until then 234
+13:44:01 timing 4, a2d7d1f: process created 16, Start-Process returned 27, window 327, processor time until then 281
+13:44:04 timing 4, 5c86d69: process created 21, Start-Process returned 449, window 697, processor time until then 234
+13:44:08 timing 5, 5c86d69: process created 13, Start-Process returned 435, window 673, processor time until then 203
+13:44:12 timing 5, a2d7d1f: process created 14, Start-Process returned 20, window 313, processor time until then 281
+13:44:15 timing 5, 846dd95: process created 20, Start-Process returned 439, window 679, processor time until then 234
+13:44:19 timing 5, 42468e2: process created 18, Start-Process returned 19, window 742, processor time until then 297
+13:44:23 timing 5, b6ad4af: process created 21, Start-Process returned 447, window 1113, processor time until then 266
+13:44:27 timing 5, 7efb361: process created 19, Start-Process returned 29, window 744, processor time until then 234
+13:44:31 timing 6, 7efb361: process created 15, Start-Process returned 32, window 744, processor time until then 281
+13:44:35 timing 6, b6ad4af: process created 26, Start-Process returned 441, window 1087, processor time until then 234
+13:44:39 timing 6, 42468e2: process created 14, Start-Process returned 28, window 725, processor time until then 266
+13:44:43 timing 6, 846dd95: process created 16, Start-Process returned 439, window 679, processor time until then 250
+13:44:46 timing 6, a2d7d1f: process created 25, Start-Process returned 17, window 323, processor time until then 297
+13:44:50 timing 6, 5c86d69: process created 23, Start-Process returned 772, window 1017, processor time until then 234
+13:44:54 timing 7, 5c86d69: process created 24, Start-Process returned 421, window 662, processor time until then 234
+13:44:58 timing 7, a2d7d1f: process created 14, Start-Process returned 22, window 316, processor time until then 281
+13:45:01 timing 7, 846dd95: process created 21, Start-Process returned 417, window 659, processor time until then 250
+13:45:05 timing 7, 42468e2: process created 11, Start-Process returned 21, window 729, processor time until then 250
+13:45:08 timing 7, b6ad4af: process created 14, Start-Process returned 752, window 1391, processor time until then 234
+13:45:13 timing 7, 7efb361: process created 19, Start-Process returned 29, window 711, processor time until then 297
+13:45:17 timing 8, 7efb361: process created 18, Start-Process returned 28, window 714, processor time until then 250
+13:45:21 timing 8, b6ad4af: process created 19, Start-Process returned 438, window 1076, processor time until then 234
+13:45:25 timing 8, 42468e2: process created 18, Start-Process returned 24, window 758, processor time until then 266
+13:45:29 timing 8, 846dd95: process created 17, Start-Process returned 442, window 683, processor time until then 250
+13:45:32 timing 8, a2d7d1f: process created 14, Start-Process returned 18, window 332, processor time until then 297
+13:45:36 timing 8, 5c86d69: process created 21, Start-Process returned 414, window 661, processor time until then 281
+== left behind
+C:\src\_issue-110\builds\50435537932\bbs-app.exe
+C:\src\_issue-110\builds\50445279367\bbs-app.exe
+C:\src\_issue-110\builds\50485129213\bbs-app.exe
+C:\src\_issue-110\builds\50599678414\bbs-app.exe
+C:\src\_issue-110\builds\50749199082\bbs-app.exe
+C:\src\_issue-110\builds\50774885397\bbs-app.exe
+C:\src\_issue-110\builds\51014655144\bbs-app.exe
+C:\src\_issue-110\builds\51646356818\bbs-app.exe
+C:\src\_issue-110\builds\52316163511\bbs-app.exe
+C:\src\_issue-110\builds\52344045224\bbs-app.exe
+C:\src\_issue-110\builds\52344045224-stamped\bbs-app.exe
+C:\src\_issue-110\builds\52430694851-stamped\bbs-app.exe
+C:\src\_issue-110\new-5c86d69\bbs-app.exe
+C:\src\_issue-110\old-7efb361\bbs-app.exe
+
+##### Part 13. NOT on Windows: on the Mac. The download half of the bisect block with the real gh, then the 16 builds of main compared byte by byte.
+
+== macOS, pwsh, gh logged in: the download and copy half; the two builds of the first block are already there
+downloads and copies finished
+== again, everything already there
+downloads and copies finished
+== a run that does not exist in place of 846dd95
+error fetching artifacts: HTTP 404: Not Found (https://api.github.com/repos/crytropy/ptt-gpui/actions/runs/1/artifacts?per_page=100)
+STOP: 846dd95 (run 1) was not downloaded, the reason is above
+== a commit that does not exist for the script
+STOP: the script was not downloaded: 404: Not Found
+== sha256
+8f6ff072112052619b3593b1cb84f3479c7b3f8ca492dda6dd3643dd3b193163  ./measure-fixed.ps1
+5137417b492434c4339a632713ba20b96301a6d2c2cce404572ce2a5ef293369  ./ptt-gpui-v11-50340437532/bbs-app.exe
+99ad4b1a4c436f106b0a4814e2e6c2d16ea3c6726c2cffd1a3ac64b2cefcb172  ./ptt-gpui-v11-50435537932/bbs-app.exe
+0d0a53480f1226377c81023eb499d17d4b9d6dbe846c3b2cc802f922c4412424  ./ptt-gpui-v11-50445279367/bbs-app.exe
+ee44aaf77bb6b56a68db152e281f41d63ad81fc263e8e7784acdac06b34b3637  ./ptt-gpui-v11-50749199082/bbs-app.exe
+5aa7ea8f9df88046d0ea186a66888695f670bac3c717b81e2fdbdf3cd0170d9d  ./ptt-gpui-v11-51014655144/bbs-app.exe
+f8a60a9312925da7a4f0656970f8758ef830255036da41ce67a9fd3906679585  ./ptt-gpui-v11-51646356818/bbs-app.exe
+5d0e57a50bf4e2933a72c2ac5a67f777a66932c4ac7b8e7e128800d9da691f36  ./ptt-gpui-v11-52316163511/bbs-app.exe
+7bf288677baa3f14a92136492b6fa8bdcc7975b0457327cbbc339e8d801dc8cc  ./ptt-gpui-v11-52344045224/bbs-app.exe
+aa1cec9258bcc5218931279287b0f16638deeb7a9f0cc704e85ab20c43f8fbea  ./ptt-gpui-v11-52430694851/bbs-app.exe
+5aa7ea8f9df88046d0ea186a66888695f670bac3c717b81e2fdbdf3cd0170d9d  ./ptt-gpui-v11-bisect/42468e2/bbs-app.exe
+99ad4b1a4c436f106b0a4814e2e6c2d16ea3c6726c2cffd1a3ac64b2cefcb172  ./ptt-gpui-v11-bisect/5350a2c/bbs-app.exe
+aa1cec9258bcc5218931279287b0f16638deeb7a9f0cc704e85ab20c43f8fbea  ./ptt-gpui-v11-bisect/5c86d69/bbs-app.exe
+5137417b492434c4339a632713ba20b96301a6d2c2cce404572ce2a5ef293369  ./ptt-gpui-v11-bisect/7efb361/bbs-app.exe
+f8a60a9312925da7a4f0656970f8758ef830255036da41ce67a9fd3906679585  ./ptt-gpui-v11-bisect/846dd95/bbs-app.exe
+7bf288677baa3f14a92136492b6fa8bdcc7975b0457327cbbc339e8d801dc8cc  ./ptt-gpui-v11-bisect/a2d7d1f/bbs-app.exe
+0d0a53480f1226377c81023eb499d17d4b9d6dbe846c3b2cc802f922c4412424  ./ptt-gpui-v11-bisect/b6ad4af/bbs-app.exe
+ee44aaf77bb6b56a68db152e281f41d63ad81fc263e8e7784acdac06b34b3637  ./ptt-gpui-v11-bisect/b71ea31/bbs-app.exe
+5d0e57a50bf4e2933a72c2ac5a67f777a66932c4ac7b8e7e128800d9da691f36  ./ptt-gpui-v11-bisect/b96e63d/bbs-app.exe
+
+== every build of main from 7efb361 to 5c86d69 whose commit touches crates, Cargo.toml, Cargo.lock, rust-toolchain.toml or .github, each against the one before
+50340437532 7efb361 49115136 5137417b492434c4 subsystem 3
+50435537932 5350a2c 49086464 99ad4b1a4c436f10 subsystem 3 length differs by -28672 | sections that differ: .text, .rdata, .data, .pdata, .rsrc, .reloc
+50445279367 b6ad4af 49095680 0d0a53480f122637 subsystem 3 length differs by 9216 | sections that differ: .text, .rdata, .data, .pdata, .rsrc, .reloc
+50485129213 a0646b5 49095680 1e6d0e1e019860ca subsystem 3 bytes that differ from the previous build: 24 | sections that differ: .rdata
+50500510239 285e031 49095680 3329767a7058128f subsystem 3 bytes that differ from the previous build: 24 | sections that differ: .rdata
+50583120154 6469aea 49095680 a028f7929244a7a9 subsystem 3 bytes that differ from the previous build: 28 | sections that differ: .rdata
+50597738658 ef0760d 49095680 3d4dc92afb6b46ce subsystem 3 bytes that differ from the previous build: 24 | sections that differ: .rdata
+50599678414 3bcaac2 49095680 a5b8946da066ea0f subsystem 3 bytes that differ from the previous build: 24 | sections that differ: .rdata
+50749199082 b71ea31 49096192 ee44aaf77bb6b56a subsystem 3 length differs by 512 | sections that differ: .text, .rdata, .data, .pdata, .reloc
+50774885397 b290023 49096192 a37dc456f016ed35 subsystem 3 bytes that differ from the previous build: 24 | sections that differ: .rdata
+50801199203 556b8f2 49096192 2ab1c5a9411381b6 subsystem 3 bytes that differ from the previous build: 27 | sections that differ: .rdata
+51014655144 42468e2 49135104 5aa7ea8f9df88046 subsystem 3 length differs by 38912 | sections that differ: .text, .rdata, .data, .pdata, .rsrc, .reloc
+51646356818 846dd95 49180672 f8a60a9312925da7 subsystem 2 length differs by 45568 | sections that differ: .text, .rdata, .data, .pdata, .rsrc, .reloc
+52316163511 b96e63d 49226240 5d0e57a50bf4e293 subsystem 2 length differs by 45568 | sections that differ: .text, .rdata, .data, .pdata, .rsrc, .reloc
+52344045224 a2d7d1f 49234944 7bf288677baa3f14 subsystem 2 length differs by 8704 | sections that differ: .text, .rdata, .data, .pdata, .rsrc, .reloc
+52430694851 5c86d69 49232384 aa1cec9258bcc521 subsystem 2 length differs by -2560 | sections that differ: .text, .rdata, .data, .pdata, .rsrc, .reloc
+
+b6ad4af against run 50485129213 {'COFF time stamp': 2, 'debug entry 0 time stamp': 2, 'debug entry 1 time stamp': 2, 'debug entry 2 time stamp': 2, 'debug entry 0 data, type 2': 16}
+b6ad4af against run 50500510239 {'COFF time stamp': 2, 'debug entry 0 time stamp': 2, 'debug entry 1 time stamp': 2, 'debug entry 2 time stamp': 2, 'debug entry 0 data, type 2': 16}
+b6ad4af against run 50583120154 {'COFF time stamp': 3, 'debug entry 0 time stamp': 3, 'debug entry 1 time stamp': 3, 'debug entry 2 time stamp': 3, 'debug entry 0 data, type 2': 16}
+b6ad4af against run 50597738658 {'COFF time stamp': 3, 'debug entry 0 time stamp': 3, 'debug entry 1 time stamp': 3, 'debug entry 2 time stamp': 3, 'debug entry 0 data, type 2': 15}
+b6ad4af against run 50599678414 {'COFF time stamp': 3, 'debug entry 0 time stamp': 3, 'debug entry 1 time stamp': 3, 'debug entry 2 time stamp': 3, 'debug entry 0 data, type 2': 16}
+b71ea31 against run 50774885397 {'COFF time stamp': 2, 'debug entry 0 time stamp': 2, 'debug entry 1 time stamp': 2, 'debug entry 2 time stamp': 2, 'debug entry 0 data, type 2': 16}
+b71ea31 against run 50801199203 {'COFF time stamp': 3, 'debug entry 0 time stamp': 3, 'debug entry 1 time stamp': 3, 'debug entry 2 time stamp': 3, 'debug entry 0 data, type 2': 16}
+
+##### Part 14. The script says when Start-Process returned. The same check twice: the script of bced674, which does not, then of de182df, which does. The limits of the check come from Part 12.
+
+commit of the script: bced674b0dde0d97b6b2a2ee49f105b16b6978e7
+== a2d7d1f, Start-Process quick in Part 12 (15 to 27 ms)
+Run 1: window appeared after 359 ms; after 3 s idle: working set 130.0 MB, private 106.5 MB, peak working set 140.1 MB
+Run 2: window appeared after 337 ms; after 3 s idle: working set 130.1 MB, private 106.6 MB, peak working set 140.7 MB
+Run 3: window appeared after 328 ms; after 3 s idle: working set 130.5 MB, private 107.0 MB, peak working set 140.8 MB
+Run 4: window appeared after 322 ms; after 3 s idle: working set 130.0 MB, private 106.5 MB, peak working set 140.5 MB
+FAIL: the line does not say when Start-Process returned
+FAIL: the line does not say when Start-Process returned
+FAIL: the line does not say when Start-Process returned
+FAIL: the line does not say when Start-Process returned
+== 5c86d69, Start-Process slow in Part 12 (414 to 772 ms)
+Run 1: window appeared after 743 ms; after 3 s idle: working set 130.0 MB, private 106.5 MB, peak working set 140.4 MB
+Run 2: window appeared after 672 ms; after 3 s idle: working set 130.4 MB, private 107.0 MB, peak working set 140.8 MB
+Run 3: window appeared after 702 ms; after 3 s idle: working set 129.9 MB, private 106.5 MB, peak working set 140.9 MB
+Run 4: window appeared after 678 ms; after 3 s idle: working set 130.1 MB, private 106.5 MB, peak working set 140.9 MB
+FAIL: the line does not say when Start-Process returned
+FAIL: the line does not say when Start-Process returned
+FAIL: the line does not say when Start-Process returned
+FAIL: the line does not say when Start-Process returned
+failed: 8
+
+commit of the script: de182df8318a29fdba1f6fbcb1c5b1ccfe453a0a
+== a2d7d1f, Start-Process quick in Part 12 (15 to 27 ms)
+Run 1: window appeared after 319 ms; after 3 s idle: working set 130.0 MB, private 106.4 MB, peak working set 140.8 MB; Start-Process returned after 65 ms
+Run 2: window appeared after 311 ms; after 3 s idle: working set 130.0 MB, private 106.5 MB, peak working set 140.9 MB; Start-Process returned after 18 ms
+Run 3: window appeared after 336 ms; after 3 s idle: working set 130.0 MB, private 106.4 MB, peak working set 140.7 MB; Start-Process returned after 16 ms
+Run 4: window appeared after 311 ms; after 3 s idle: working set 130.0 MB, private 106.5 MB, peak working set 140.0 MB; Start-Process returned after 19 ms
+== 5c86d69, Start-Process slow in Part 12 (414 to 772 ms)
+Run 1: window appeared after 683 ms; after 3 s idle: working set 130.0 MB, private 106.5 MB, peak working set 140.0 MB; Start-Process returned after 432 ms
+Run 2: window appeared after 671 ms; after 3 s idle: working set 130.0 MB, private 106.5 MB, peak working set 140.9 MB; Start-Process returned after 419 ms
+Run 3: window appeared after 665 ms; after 3 s idle: working set 130.0 MB, private 106.5 MB, peak working set 140.4 MB; Start-Process returned after 426 ms
+Run 4: window appeared after 664 ms; after 3 s idle: working set 130.0 MB, private 106.5 MB, peak working set 140.8 MB; Start-Process returned after 423 ms
+failed: 0
+
+##### Part 15. The paste block of V-11 with the script of de182df, the builds put in place first. All nine copies are made anew, with the same age. First with bbs-app open from one of the old copies, then the whole block.
+
+clone at: de182df8318a29fdba1f6fbcb1c5b1ccfe453a0a
+Windows 10.0.26300.0, 13th Gen Intel(R) Core(TM) i3-1315U
+display scaling, dpi of the desktop: 144
+== bbs-app already open from a copy the block wants to replace
+antivirus: F-Secure, Windows Defender
+13:58:11 round 0, 7efb361: Close bbs-app first (process 9828): a second one would only wake the first.
+STOP: the script gave up, the reason is in the line above
+== the whole block
+antivirus: F-Secure, Windows Defender
+13:58:14 round 0, 7efb361: Run 1: window appeared after 792 ms; after 3 s idle: working set 130.1 MB, private 106.8 MB, peak working set 140.2 MB; Start-Process returned after 155 ms
+13:58:18 round 0, 5c86d69: Run 1: window appeared after 1439 ms; after 3 s idle: working set 130.0 MB, private 106.5 MB, peak working set 140.8 MB; Start-Process returned after 1165 ms
+13:58:23 round 0, 5350a2c: Run 1: window appeared after 760 ms; after 3 s idle: working set 129.9 MB, private 106.5 MB, peak working set 140.4 MB; Start-Process returned after 117 ms
+13:58:28 round 0, a2d7d1f: Run 1: window appeared after 387 ms; after 3 s idle: working set 130.2 MB, private 106.7 MB, peak working set 140.5 MB; Start-Process returned after 133 ms
+13:58:32 round 0, b6ad4af: Run 1: window appeared after 1785 ms; after 3 s idle: working set 129.9 MB, private 106.5 MB, peak working set 140.9 MB; Start-Process returned after 1125 ms
+13:58:38 round 0, b96e63d: Run 1: window appeared after 412 ms; after 3 s idle: working set 129.8 MB, private 106.4 MB, peak working set 140.4 MB; Start-Process returned after 161 ms
+13:58:42 round 0, b71ea31: Run 1: window appeared after 1499 ms; after 3 s idle: working set 129.8 MB, private 106.5 MB, peak working set 140.0 MB; Start-Process returned after 821 ms
+13:58:47 round 0, 846dd95: Run 1: window appeared after 1400 ms; after 3 s idle: working set 129.9 MB, private 106.4 MB, peak working set 140.8 MB; Start-Process returned after 1134 ms
+13:58:53 round 0, 42468e2: Run 1: window appeared after 785 ms; after 3 s idle: working set 130.0 MB, private 106.6 MB, peak working set 140.5 MB; Start-Process returned after 131 ms
+13:58:57 round 1, 846dd95: Run 1: window appeared after 711 ms; after 3 s idle: working set 130.1 MB, private 106.6 MB, peak working set 140.8 MB; Start-Process returned after 470 ms
+13:59:02 round 1, b96e63d: Run 1: window appeared after 342 ms; after 3 s idle: working set 129.9 MB, private 106.5 MB, peak working set 141.0 MB; Start-Process returned after 98 ms
+13:59:06 round 1, 42468e2: Run 1: window appeared after 740 ms; after 3 s idle: working set 130.0 MB, private 106.5 MB, peak working set 140.1 MB; Start-Process returned after 95 ms
+13:59:10 round 1, a2d7d1f: Run 1: window appeared after 349 ms; after 3 s idle: working set 130.1 MB, private 106.6 MB, peak working set 140.4 MB; Start-Process returned after 96 ms
+13:59:15 round 1, b71ea31: Run 1: window appeared after 1434 ms; after 3 s idle: working set 129.8 MB, private 106.4 MB, peak working set 140.3 MB; Start-Process returned after 815 ms
+13:59:20 round 1, 5c86d69: Run 1: window appeared after 1051 ms; after 3 s idle: working set 130.0 MB, private 106.5 MB, peak working set 140.2 MB; Start-Process returned after 791 ms
+13:59:25 round 1, b6ad4af: Run 1: window appeared after 1119 ms; after 3 s idle: working set 129.9 MB, private 106.5 MB, peak working set 141.0 MB; Start-Process returned after 471 ms
+13:59:30 round 1, 7efb361: Run 1: window appeared after 763 ms; after 3 s idle: working set 129.8 MB, private 106.6 MB, peak working set 140.4 MB; Start-Process returned after 100 ms
+13:59:34 round 1, 5350a2c: Run 1: window appeared after 746 ms; after 3 s idle: working set 130.0 MB, private 106.5 MB, peak working set 140.5 MB; Start-Process returned after 100 ms
+13:59:39 round 2, b6ad4af: Run 1: window appeared after 1451 ms; after 3 s idle: working set 129.9 MB, private 106.5 MB, peak working set 140.6 MB; Start-Process returned after 813 ms
+13:59:44 round 2, 5350a2c: Run 1: window appeared after 755 ms; after 3 s idle: working set 130.0 MB, private 106.7 MB, peak working set 140.6 MB; Start-Process returned after 99 ms
+13:59:49 round 2, b71ea31: Run 1: window appeared after 1147 ms; after 3 s idle: working set 130.0 MB, private 106.5 MB, peak working set 140.9 MB; Start-Process returned after 486 ms
+13:59:54 round 2, 7efb361: Run 1: window appeared after 755 ms; after 3 s idle: working set 129.8 MB, private 106.5 MB, peak working set 140.5 MB; Start-Process returned after 100 ms
+13:59:58 round 2, 42468e2: Run 1: window appeared after 731 ms; after 3 s idle: working set 130.0 MB, private 106.5 MB, peak working set 139.8 MB; Start-Process returned after 101 ms
+14:00:03 round 2, 5c86d69: Run 1: window appeared after 731 ms; after 3 s idle: working set 130.0 MB, private 106.4 MB, peak working set 140.4 MB; Start-Process returned after 472 ms
+14:00:07 round 2, 846dd95: Run 1: window appeared after 711 ms; after 3 s idle: working set 130.0 MB, private 106.5 MB, peak working set 140.7 MB; Start-Process returned after 475 ms
+14:00:12 round 2, a2d7d1f: Run 1: window appeared after 371 ms; after 3 s idle: working set 130.1 MB, private 106.5 MB, peak working set 140.5 MB; Start-Process returned after 124 ms
+14:00:16 round 2, b96e63d: Run 1: window appeared after 348 ms; after 3 s idle: working set 129.8 MB, private 106.4 MB, peak working set 140.2 MB; Start-Process returned after 100 ms
+14:00:20 round 3, a2d7d1f: Run 1: window appeared after 347 ms; after 3 s idle: working set 130.0 MB, private 106.6 MB, peak working set 140.9 MB; Start-Process returned after 96 ms
+14:00:25 round 3, 5c86d69: Run 1: window appeared after 1042 ms; after 3 s idle: working set 130.0 MB, private 106.5 MB, peak working set 140.6 MB; Start-Process returned after 804 ms
+14:00:30 round 3, b96e63d: Run 1: window appeared after 341 ms; after 3 s idle: working set 129.8 MB, private 106.4 MB, peak working set 143.8 MB; Start-Process returned after 84 ms
+14:00:34 round 3, 7efb361: Run 1: window appeared after 764 ms; after 3 s idle: working set 129.9 MB, private 106.5 MB, peak working set 140.3 MB; Start-Process returned after 96 ms
+14:00:38 round 3, 846dd95: Run 1: window appeared after 702 ms; after 3 s idle: working set 130.0 MB, private 106.5 MB, peak working set 140.3 MB; Start-Process returned after 470 ms
+14:00:43 round 3, 5350a2c: Run 1: window appeared after 797 ms; after 3 s idle: working set 129.8 MB, private 106.5 MB, peak working set 140.0 MB; Start-Process returned after 99 ms
+14:00:48 round 3, 42468e2: Run 1: window appeared after 745 ms; after 3 s idle: working set 130.3 MB, private 106.9 MB, peak working set 141.5 MB; Start-Process returned after 97 ms
+14:00:52 round 3, b6ad4af: Run 1: window appeared after 1435 ms; after 3 s idle: working set 129.9 MB, private 106.5 MB, peak working set 140.0 MB; Start-Process returned after 798 ms
+14:00:57 round 3, b71ea31: Run 1: window appeared after 1417 ms; after 3 s idle: working set 129.9 MB, private 106.5 MB, peak working set 140.8 MB; Start-Process returned after 788 ms
+14:01:03 round 4, 42468e2: Run 1: window appeared after 766 ms; after 3 s idle: working set 130.1 MB, private 106.6 MB, peak working set 140.4 MB; Start-Process returned after 100 ms
+14:01:07 round 4, b71ea31: Run 1: window appeared after 1118 ms; after 3 s idle: working set 129.8 MB, private 106.4 MB, peak working set 140.7 MB; Start-Process returned after 473 ms
+14:01:12 round 4, 846dd95: Run 1: window appeared after 726 ms; after 3 s idle: working set 130.2 MB, private 106.8 MB, peak working set 143.1 MB; Start-Process returned after 479 ms
+14:01:17 round 4, b6ad4af: Run 1: window appeared after 1105 ms; after 3 s idle: working set 129.9 MB, private 106.4 MB, peak working set 140.3 MB; Start-Process returned after 468 ms
+14:01:22 round 4, b96e63d: Run 1: window appeared after 326 ms; after 3 s idle: working set 129.9 MB, private 106.5 MB, peak working set 140.3 MB; Start-Process returned after 75 ms
+14:01:26 round 4, 5350a2c: Run 1: window appeared after 759 ms; after 3 s idle: working set 129.8 MB, private 106.5 MB, peak working set 140.4 MB; Start-Process returned after 107 ms
+14:01:30 round 4, a2d7d1f: Run 1: window appeared after 337 ms; after 3 s idle: working set 129.9 MB, private 106.4 MB, peak working set 140.8 MB; Start-Process returned after 103 ms
+14:01:35 round 4, 7efb361: Run 1: window appeared after 751 ms; after 3 s idle: working set 129.8 MB, private 106.4 MB, peak working set 140.2 MB; Start-Process returned after 96 ms
+14:01:39 round 4, 5c86d69: Run 1: window appeared after 1061 ms; after 3 s idle: working set 130.1 MB, private 106.6 MB, peak working set 140.5 MB; Start-Process returned after 816 ms
+14:01:44 round 5, 7efb361: Run 1: window appeared after 735 ms; after 3 s idle: working set 129.8 MB, private 106.4 MB, peak working set 140.1 MB; Start-Process returned after 105 ms
+14:01:49 round 5, 5350a2c: Run 1: window appeared after 719 ms; after 3 s idle: working set 129.9 MB, private 106.5 MB, peak working set 140.0 MB; Start-Process returned after 98 ms
+14:01:53 round 5, 5c86d69: Run 1: window appeared after 722 ms; after 3 s idle: working set 129.9 MB, private 106.5 MB, peak working set 140.4 MB; Start-Process returned after 475 ms
+14:01:58 round 5, b6ad4af: Run 1: window appeared after 1436 ms; after 3 s idle: working set 129.9 MB, private 106.5 MB, peak working set 140.0 MB; Start-Process returned after 766 ms
+14:02:03 round 5, a2d7d1f: Run 1: window appeared after 346 ms; after 3 s idle: working set 130.1 MB, private 106.5 MB, peak working set 140.5 MB; Start-Process returned after 95 ms
+14:02:07 round 5, b71ea31: Run 1: window appeared after 1438 ms; after 3 s idle: working set 130.1 MB, private 106.7 MB, peak working set 140.9 MB; Start-Process returned after 798 ms
+14:02:12 round 5, b96e63d: Run 1: window appeared after 352 ms; after 3 s idle: working set 129.9 MB, private 106.4 MB, peak working set 140.2 MB; Start-Process returned after 99 ms
+14:02:16 round 5, 42468e2: Run 1: window appeared after 823 ms; after 3 s idle: working set 129.9 MB, private 106.5 MB, peak working set 140.4 MB; Start-Process returned after 99 ms
+14:02:21 round 5, 846dd95: Run 1: window appeared after 714 ms; after 3 s idle: working set 129.9 MB, private 106.5 MB, peak working set 139.8 MB; Start-Process returned after 479 ms
+14:02:26 round 6, b96e63d: Run 1: window appeared after 333 ms; after 3 s idle: working set 129.9 MB, private 106.5 MB, peak working set 140.8 MB; Start-Process returned after 101 ms
+14:02:30 round 6, 846dd95: Run 1: window appeared after 710 ms; after 3 s idle: working set 129.9 MB, private 106.5 MB, peak working set 140.3 MB; Start-Process returned after 469 ms
+14:02:34 round 6, a2d7d1f: Run 1: window appeared after 346 ms; after 3 s idle: working set 130.0 MB, private 106.5 MB, peak working set 140.5 MB; Start-Process returned after 99 ms
+14:02:38 round 6, 42468e2: Run 1: window appeared after 717 ms; after 3 s idle: working set 130.1 MB, private 106.6 MB, peak working set 141.1 MB; Start-Process returned after 104 ms
+14:02:43 round 6, 5c86d69: Run 1: window appeared after 1041 ms; after 3 s idle: working set 130.0 MB, private 106.4 MB, peak working set 140.4 MB; Start-Process returned after 783 ms
+14:02:48 round 6, b71ea31: Run 1: window appeared after 1097 ms; after 3 s idle: working set 130.0 MB, private 106.6 MB, peak working set 140.5 MB; Start-Process returned after 465 ms
+14:02:53 round 6, 7efb361: Run 1: window appeared after 736 ms; after 3 s idle: working set 129.9 MB, private 106.5 MB, peak working set 140.5 MB; Start-Process returned after 105 ms
+14:02:57 round 6, b6ad4af: Run 1: window appeared after 1111 ms; after 3 s idle: working set 129.8 MB, private 106.4 MB, peak working set 140.8 MB; Start-Process returned after 465 ms
+14:03:02 round 6, 5350a2c: Run 1: window appeared after 751 ms; after 3 s idle: working set 129.9 MB, private 106.5 MB, peak working set 140.8 MB; Start-Process returned after 105 ms
+14:03:07 round 7, b6ad4af: Run 1: window appeared after 1428 ms; after 3 s idle: working set 129.9 MB, private 106.5 MB, peak working set 140.8 MB; Start-Process returned after 789 ms
+14:03:12 round 7, b71ea31: Run 1: window appeared after 1452 ms; after 3 s idle: working set 129.9 MB, private 106.5 MB, peak working set 140.9 MB; Start-Process returned after 795 ms
+14:03:17 round 7, 5350a2c: Run 1: window appeared after 741 ms; after 3 s idle: working set 130.0 MB, private 106.6 MB, peak working set 140.4 MB; Start-Process returned after 99 ms
+14:03:22 round 7, 42468e2: Run 1: window appeared after 742 ms; after 3 s idle: working set 130.0 MB, private 106.5 MB, peak working set 140.2 MB; Start-Process returned after 104 ms
+14:03:26 round 7, 7efb361: Run 1: window appeared after 760 ms; after 3 s idle: working set 129.9 MB, private 106.5 MB, peak working set 140.2 MB; Start-Process returned after 104 ms
+14:03:31 round 7, 846dd95: Run 1: window appeared after 699 ms; after 3 s idle: working set 130.0 MB, private 106.5 MB, peak working set 140.6 MB; Start-Process returned after 473 ms
+14:03:36 round 7, 5c86d69: Run 1: window appeared after 715 ms; after 3 s idle: working set 130.0 MB, private 106.5 MB, peak working set 140.5 MB; Start-Process returned after 468 ms
+14:03:40 round 7, b96e63d: Run 1: window appeared after 359 ms; after 3 s idle: working set 130.0 MB, private 106.5 MB, peak working set 140.3 MB; Start-Process returned after 106 ms
+14:03:44 round 7, a2d7d1f: Run 1: window appeared after 329 ms; after 3 s idle: working set 130.0 MB, private 106.4 MB, peak working set 140.8 MB; Start-Process returned after 98 ms
+14:03:48 round 8, 5c86d69: Run 1: window appeared after 1024 ms; after 3 s idle: working set 130.0 MB, private 106.4 MB, peak working set 140.5 MB; Start-Process returned after 771 ms
+14:03:53 round 8, a2d7d1f: Run 1: window appeared after 308 ms; after 3 s idle: working set 130.0 MB, private 106.5 MB, peak working set 140.6 MB; Start-Process returned after 61 ms
+14:03:57 round 8, 7efb361: Run 1: window appeared after 726 ms; after 3 s idle: working set 129.9 MB, private 106.4 MB, peak working set 140.4 MB; Start-Process returned after 93 ms
+14:04:02 round 8, b96e63d: Run 1: window appeared after 348 ms; after 3 s idle: working set 129.9 MB, private 106.5 MB, peak working set 140.2 MB; Start-Process returned after 105 ms
+14:04:06 round 8, 5350a2c: Run 1: window appeared after 754 ms; after 3 s idle: working set 129.9 MB, private 106.5 MB, peak working set 140.5 MB; Start-Process returned after 100 ms
+14:04:11 round 8, 846dd95: Run 1: window appeared after 1042 ms; after 3 s idle: working set 130.0 MB, private 106.6 MB, peak working set 140.9 MB; Start-Process returned after 798 ms
+14:04:15 round 8, b6ad4af: Run 1: window appeared after 1434 ms; after 3 s idle: working set 129.9 MB, private 106.5 MB, peak working set 140.7 MB; Start-Process returned after 791 ms
+14:04:21 round 8, 42468e2: Run 1: window appeared after 761 ms; after 3 s idle: working set 130.3 MB, private 106.8 MB, peak working set 140.5 MB; Start-Process returned after 99 ms
+14:04:25 round 8, b71ea31: Run 1: window appeared after 1428 ms; after 3 s idle: working set 129.9 MB, private 106.5 MB, peak working set 140.7 MB; Start-Process returned after 775 ms
+14:04:31 round 9, 42468e2: Run 1: window appeared after 747 ms; after 3 s idle: working set 129.9 MB, private 106.6 MB, peak working set 140.5 MB; Start-Process returned after 103 ms
+14:04:35 round 9, 846dd95: Run 1: window appeared after 712 ms; after 3 s idle: working set 129.9 MB, private 106.5 MB, peak working set 143.9 MB; Start-Process returned after 470 ms
+14:04:40 round 9, b71ea31: Run 1: window appeared after 1122 ms; after 3 s idle: working set 129.9 MB, private 106.5 MB, peak working set 140.7 MB; Start-Process returned after 465 ms
+14:04:45 round 9, b96e63d: Run 1: window appeared after 303 ms; after 3 s idle: working set 129.8 MB, private 106.4 MB, peak working set 140.8 MB; Start-Process returned after 67 ms
+14:04:49 round 9, b6ad4af: Run 1: window appeared after 1125 ms; after 3 s idle: working set 129.9 MB, private 106.5 MB, peak working set 141.5 MB; Start-Process returned after 471 ms
+14:04:54 round 9, a2d7d1f: Run 1: window appeared after 346 ms; after 3 s idle: working set 130.0 MB, private 106.5 MB, peak working set 140.9 MB; Start-Process returned after 105 ms
+14:04:58 round 9, 5350a2c: Run 1: window appeared after 763 ms; after 3 s idle: working set 129.8 MB, private 106.5 MB, peak working set 140.3 MB; Start-Process returned after 101 ms
+14:05:02 round 9, 5c86d69: Run 1: window appeared after 1042 ms; after 3 s idle: working set 130.1 MB, private 106.5 MB, peak working set 140.4 MB; Start-Process returned after 790 ms
+14:05:07 round 9, 7efb361: Run 1: window appeared after 731 ms; after 3 s idle: working set 129.9 MB, private 106.6 MB, peak working set 140.4 MB; Start-Process returned after 95 ms
+14:05:12 round 10, 5350a2c: Run 1: window appeared after 754 ms; after 3 s idle: working set 129.9 MB, private 106.5 MB, peak working set 140.7 MB; Start-Process returned after 95 ms
+14:05:17 round 10, 7efb361: Run 1: window appeared after 725 ms; after 3 s idle: working set 130.2 MB, private 107.0 MB, peak working set 141.4 MB; Start-Process returned after 98 ms
+14:05:21 round 10, b6ad4af: Run 1: window appeared after 1492 ms; after 3 s idle: working set 129.9 MB, private 106.5 MB, peak working set 140.2 MB; Start-Process returned after 791 ms
+14:05:26 round 10, 5c86d69: Run 1: window appeared after 711 ms; after 3 s idle: working set 130.1 MB, private 106.6 MB, peak working set 140.4 MB; Start-Process returned after 471 ms
+14:05:31 round 10, b71ea31: Run 1: window appeared after 1418 ms; after 3 s idle: working set 130.2 MB, private 107.0 MB, peak working set 141.1 MB; Start-Process returned after 783 ms
+14:05:36 round 10, a2d7d1f: Run 1: window appeared after 337 ms; after 3 s idle: working set 130.0 MB, private 106.5 MB, peak working set 140.8 MB; Start-Process returned after 101 ms
+14:05:40 round 10, 42468e2: Run 1: window appeared after 794 ms; after 3 s idle: working set 130.3 MB, private 106.9 MB, peak working set 140.9 MB; Start-Process returned after 102 ms
+14:05:45 round 10, b96e63d: Run 1: window appeared after 365 ms; after 3 s idle: working set 129.9 MB, private 106.6 MB, peak working set 140.2 MB; Start-Process returned after 101 ms
+14:05:49 round 10, 846dd95: Run 1: window appeared after 707 ms; after 3 s idle: working set 129.9 MB, private 106.5 MB, peak working set 140.6 MB; Start-Process returned after 466 ms
+14:05:54 round 11, b96e63d: Run 1: window appeared after 351 ms; after 3 s idle: working set 130.0 MB, private 106.6 MB, peak working set 140.4 MB; Start-Process returned after 100 ms
+14:05:58 round 11, a2d7d1f: Run 1: window appeared after 339 ms; after 3 s idle: working set 130.0 MB, private 106.5 MB, peak working set 141.0 MB; Start-Process returned after 102 ms
+14:06:02 round 11, 846dd95: Run 1: window appeared after 737 ms; after 3 s idle: working set 129.9 MB, private 106.4 MB, peak working set 140.4 MB; Start-Process returned after 477 ms
+14:06:07 round 11, 5c86d69: Run 1: window appeared after 1084 ms; after 3 s idle: working set 130.0 MB, private 106.5 MB, peak working set 140.1 MB; Start-Process returned after 843 ms
+14:06:11 round 11, 42468e2: Run 1: window appeared after 743 ms; after 3 s idle: working set 129.9 MB, private 106.4 MB, peak working set 140.3 MB; Start-Process returned after 109 ms
+14:06:16 round 11, 7efb361: Run 1: window appeared after 750 ms; after 3 s idle: working set 129.9 MB, private 106.5 MB, peak working set 140.2 MB; Start-Process returned after 98 ms
+14:06:21 round 11, b71ea31: Run 1: window appeared after 1098 ms; after 3 s idle: working set 120.4 MB, private 107.0 MB, peak working set 140.8 MB; Start-Process returned after 478 ms
+14:06:26 round 11, 5350a2c: Run 1: window appeared after 762 ms; after 3 s idle: working set 129.9 MB, private 106.6 MB, peak working set 141.1 MB; Start-Process returned after 98 ms
+14:06:30 round 11, b6ad4af: Run 1: window appeared after 1399 ms; after 3 s idle: working set 130.0 MB, private 106.5 MB, peak working set 140.2 MB; Start-Process returned after 779 ms
+14:06:35 round 12, b71ea31: Run 1: window appeared after 1486 ms; after 3 s idle: working set 130.0 MB, private 106.5 MB, peak working set 140.8 MB; Start-Process returned after 805 ms
+14:06:41 round 12, b6ad4af: Run 1: window appeared after 1118 ms; after 3 s idle: working set 129.9 MB, private 106.5 MB, peak working set 140.3 MB; Start-Process returned after 470 ms
+14:06:46 round 12, 42468e2: Run 1: window appeared after 737 ms; after 3 s idle: working set 129.9 MB, private 106.5 MB, peak working set 140.5 MB; Start-Process returned after 97 ms
+14:06:50 round 12, 5350a2c: Run 1: window appeared after 734 ms; after 3 s idle: working set 130.0 MB, private 106.5 MB, peak working set 140.9 MB; Start-Process returned after 101 ms
+14:06:55 round 12, 846dd95: Run 1: window appeared after 718 ms; after 3 s idle: working set 130.0 MB, private 106.6 MB, peak working set 140.3 MB; Start-Process returned after 459 ms
+14:06:59 round 12, 7efb361: Run 1: window appeared after 733 ms; after 3 s idle: working set 129.9 MB, private 106.5 MB, peak working set 140.2 MB; Start-Process returned after 101 ms
+14:07:04 round 12, b96e63d: Run 1: window appeared after 340 ms; after 3 s idle: working set 129.9 MB, private 106.4 MB, peak working set 140.0 MB; Start-Process returned after 99 ms
+14:07:08 round 12, 5c86d69: Run 1: window appeared after 1044 ms; after 3 s idle: working set 130.1 MB, private 106.6 MB, peak working set 140.3 MB; Start-Process returned after 798 ms
+14:07:13 round 12, a2d7d1f: Run 1: window appeared after 350 ms; after 3 s idle: working set 130.0 MB, private 106.6 MB, peak working set 140.6 MB; Start-Process returned after 98 ms
+14:07:17 round 13, 5c86d69: Run 1: window appeared after 705 ms; after 3 s idle: working set 130.0 MB, private 106.5 MB, peak working set 140.7 MB; Start-Process returned after 467 ms
+14:07:22 round 13, 7efb361: Run 1: window appeared after 733 ms; after 3 s idle: working set 129.9 MB, private 106.5 MB, peak working set 140.2 MB; Start-Process returned after 102 ms
+14:07:26 round 13, a2d7d1f: Run 1: window appeared after 365 ms; after 3 s idle: working set 130.0 MB, private 106.6 MB, peak working set 140.6 MB; Start-Process returned after 102 ms
+14:07:30 round 13, 5350a2c: Run 1: window appeared after 762 ms; after 3 s idle: working set 129.9 MB, private 106.6 MB, peak working set 140.8 MB; Start-Process returned after 99 ms
+14:07:35 round 13, b96e63d: Run 1: window appeared after 350 ms; after 3 s idle: working set 129.9 MB, private 106.4 MB, peak working set 140.5 MB; Start-Process returned after 100 ms
+14:07:39 round 13, b6ad4af: Run 1: window appeared after 1420 ms; after 3 s idle: working set 130.3 MB, private 106.9 MB, peak working set 141.4 MB; Start-Process returned after 793 ms
+14:07:44 round 13, 846dd95: Run 1: window appeared after 727 ms; after 3 s idle: working set 130.0 MB, private 106.5 MB, peak working set 140.5 MB; Start-Process returned after 475 ms
+14:07:49 round 13, b71ea31: Run 1: window appeared after 1456 ms; after 3 s idle: working set 129.9 MB, private 106.4 MB, peak working set 140.7 MB; Start-Process returned after 795 ms
+14:07:54 round 13, 42468e2: Run 1: window appeared after 700 ms; after 3 s idle: working set 129.9 MB, private 106.5 MB, peak working set 140.8 MB; Start-Process returned after 98 ms
+14:07:59 round 14, 846dd95: Run 1: window appeared after 717 ms; after 3 s idle: working set 130.5 MB, private 107.0 MB, peak working set 141.1 MB; Start-Process returned after 470 ms
+14:08:03 round 14, 42468e2: Run 1: window appeared after 741 ms; after 3 s idle: working set 130.6 MB, private 107.1 MB, peak working set 141.1 MB; Start-Process returned after 101 ms
+14:08:08 round 14, b96e63d: Run 1: window appeared after 329 ms; after 3 s idle: working set 129.8 MB, private 106.5 MB, peak working set 140.5 MB; Start-Process returned after 73 ms
+14:08:12 round 14, b71ea31: Run 1: window appeared after 1086 ms; after 3 s idle: working set 129.9 MB, private 106.5 MB, peak working set 140.7 MB; Start-Process returned after 465 ms
+14:08:17 round 14, a2d7d1f: Run 1: window appeared after 340 ms; after 3 s idle: working set 130.0 MB, private 106.4 MB, peak working set 140.4 MB; Start-Process returned after 96 ms
+14:08:21 round 14, b6ad4af: Run 1: window appeared after 1114 ms; after 3 s idle: working set 129.8 MB, private 106.5 MB, peak working set 140.6 MB; Start-Process returned after 474 ms
+14:08:26 round 14, 5c86d69: Run 1: window appeared after 1053 ms; after 3 s idle: working set 130.0 MB, private 106.4 MB, peak working set 140.1 MB; Start-Process returned after 793 ms
+14:08:31 round 14, 5350a2c: Run 1: window appeared after 754 ms; after 3 s idle: working set 129.9 MB, private 106.5 MB, peak working set 140.4 MB; Start-Process returned after 104 ms
+14:08:35 round 14, 7efb361: Run 1: window appeared after 735 ms; after 3 s idle: working set 129.8 MB, private 106.5 MB, peak working set 139.9 MB; Start-Process returned after 86 ms
+14:08:40 round 15, 5350a2c: Run 1: window appeared after 738 ms; after 3 s idle: working set 130.1 MB, private 106.7 MB, peak working set 140.8 MB; Start-Process returned after 104 ms
+14:08:44 round 15, b6ad4af: Run 1: window appeared after 1450 ms; after 3 s idle: working set 129.8 MB, private 106.5 MB, peak working set 140.4 MB; Start-Process returned after 765 ms
+14:08:50 round 15, 7efb361: Run 1: window appeared after 730 ms; after 3 s idle: working set 129.8 MB, private 106.5 MB, peak working set 139.9 MB; Start-Process returned after 69 ms
+14:08:54 round 15, b71ea31: Run 1: window appeared after 1436 ms; after 3 s idle: working set 129.9 MB, private 106.4 MB, peak working set 140.3 MB; Start-Process returned after 785 ms
+14:08:59 round 15, 5c86d69: Run 1: window appeared after 721 ms; after 3 s idle: working set 130.0 MB, private 106.5 MB, peak working set 140.5 MB; Start-Process returned after 467 ms
+14:09:04 round 15, 42468e2: Run 1: window appeared after 765 ms; after 3 s idle: working set 130.4 MB, private 106.9 MB, peak working set 140.6 MB; Start-Process returned after 99 ms
+14:09:09 round 15, a2d7d1f: Run 1: window appeared after 344 ms; after 3 s idle: working set 130.1 MB, private 106.5 MB, peak working set 140.3 MB; Start-Process returned after 99 ms
+14:09:13 round 15, 846dd95: Run 1: window appeared after 1030 ms; after 3 s idle: working set 129.9 MB, private 106.5 MB, peak working set 140.1 MB; Start-Process returned after 796 ms
+14:09:18 round 15, b96e63d: Run 1: window appeared after 348 ms; after 3 s idle: working set 129.8 MB, private 106.4 MB, peak working set 140.5 MB; Start-Process returned after 102 ms
+14:09:22 round 16, a2d7d1f: Run 1: window appeared after 341 ms; after 3 s idle: working set 130.0 MB, private 106.4 MB, peak working set 140.0 MB; Start-Process returned after 99 ms
+14:09:26 round 16, b96e63d: Run 1: window appeared after 346 ms; after 3 s idle: working set 129.9 MB, private 106.4 MB, peak working set 140.2 MB; Start-Process returned after 104 ms
+14:09:30 round 16, 5c86d69: Run 1: window appeared after 1047 ms; after 3 s idle: working set 129.9 MB, private 106.5 MB, peak working set 140.1 MB; Start-Process returned after 810 ms
+14:09:35 round 16, 846dd95: Run 1: window appeared after 712 ms; after 3 s idle: working set 130.0 MB, private 106.5 MB, peak working set 140.1 MB; Start-Process returned after 454 ms
+14:09:39 round 16, 7efb361: Run 1: window appeared after 754 ms; after 3 s idle: working set 129.8 MB, private 106.5 MB, peak working set 140.1 MB; Start-Process returned after 91 ms
+14:09:44 round 16, 42468e2: Run 1: window appeared after 746 ms; after 3 s idle: working set 130.0 MB, private 106.5 MB, peak working set 140.6 MB; Start-Process returned after 99 ms
+14:09:49 round 16, 5350a2c: Run 1: window appeared after 703 ms; after 3 s idle: working set 129.8 MB, private 106.5 MB, peak working set 140.3 MB; Start-Process returned after 66 ms
+14:09:53 round 16, b71ea31: Run 1: window appeared after 1089 ms; after 3 s idle: working set 130.0 MB, private 106.6 MB, peak working set 140.1 MB; Start-Process returned after 449 ms
+14:09:58 round 16, b6ad4af: Run 1: window appeared after 1420 ms; after 3 s idle: working set 129.9 MB, private 106.6 MB, peak working set 140.5 MB; Start-Process returned after 773 ms
+14:10:03 round 17, b71ea31: Run 1: window appeared after 1398 ms; after 3 s idle: working set 130.0 MB, private 106.5 MB, peak working set 140.2 MB; Start-Process returned after 792 ms
+14:10:08 round 17, 42468e2: Run 1: window appeared after 743 ms; after 3 s idle: working set 130.0 MB, private 106.6 MB, peak working set 140.4 MB; Start-Process returned after 103 ms
+14:10:13 round 17, b6ad4af: Run 1: window appeared after 1087 ms; after 3 s idle: working set 129.9 MB, private 106.4 MB, peak working set 140.7 MB; Start-Process returned after 433 ms
+14:10:18 round 17, 846dd95: Run 1: window appeared after 718 ms; after 3 s idle: working set 130.0 MB, private 106.6 MB, peak working set 140.6 MB; Start-Process returned after 460 ms
+14:10:22 round 17, 5350a2c: Run 1: window appeared after 751 ms; after 3 s idle: working set 129.8 MB, private 106.4 MB, peak working set 140.2 MB; Start-Process returned after 95 ms
+14:10:27 round 17, b96e63d: Run 1: window appeared after 359 ms; after 3 s idle: working set 129.8 MB, private 106.4 MB, peak working set 140.1 MB; Start-Process returned after 105 ms
+14:10:31 round 17, 7efb361: Run 1: window appeared after 735 ms; after 3 s idle: working set 129.8 MB, private 106.4 MB, peak working set 139.8 MB; Start-Process returned after 99 ms
+14:10:36 round 17, a2d7d1f: Run 1: window appeared after 348 ms; after 3 s idle: working set 130.1 MB, private 106.5 MB, peak working set 140.7 MB; Start-Process returned after 95 ms
+14:10:40 round 17, 5c86d69: Run 1: window appeared after 1037 ms; after 3 s idle: working set 130.1 MB, private 106.5 MB, peak working set 140.8 MB; Start-Process returned after 798 ms
+14:10:45 round 18, 7efb361: Run 1: window appeared after 794 ms; after 3 s idle: working set 129.8 MB, private 106.5 MB, peak working set 139.9 MB; Start-Process returned after 98 ms
+14:10:49 round 18, 5c86d69: Run 1: window appeared after 689 ms; after 3 s idle: working set 130.0 MB, private 106.5 MB, peak working set 140.4 MB; Start-Process returned after 452 ms
+14:10:54 round 18, 5350a2c: Run 1: window appeared after 723 ms; after 3 s idle: working set 129.9 MB, private 106.5 MB, peak working set 140.3 MB; Start-Process returned after 95 ms
+14:10:59 round 18, a2d7d1f: Run 1: window appeared after 359 ms; after 3 s idle: working set 130.1 MB, private 106.5 MB, peak working set 140.4 MB; Start-Process returned after 98 ms
+14:11:03 round 18, b6ad4af: Run 1: window appeared after 1425 ms; after 3 s idle: working set 129.9 MB, private 106.5 MB, peak working set 140.4 MB; Start-Process returned after 775 ms
+14:11:08 round 18, b96e63d: Run 1: window appeared after 344 ms; after 3 s idle: working set 129.9 MB, private 106.5 MB, peak working set 140.9 MB; Start-Process returned after 101 ms
+14:11:12 round 18, b71ea31: Run 1: window appeared after 1414 ms; after 3 s idle: working set 129.8 MB, private 106.4 MB, peak working set 139.8 MB; Start-Process returned after 782 ms
+14:11:17 round 18, 846dd95: Run 1: window appeared after 691 ms; after 3 s idle: working set 130.0 MB, private 106.6 MB, peak working set 140.2 MB; Start-Process returned after 424 ms
+14:11:22 round 18, 42468e2: Run 1: window appeared after 770 ms; after 3 s idle: working set 129.9 MB, private 106.5 MB, peak working set 140.7 MB; Start-Process returned after 103 ms
+DONE
+copy 42468e2: created 13:58:13, written 13:58:13
+copy 5350a2c: created 13:58:13, written 13:58:13
+copy 5c86d69: created 13:58:13, written 13:58:13
+copy 7efb361: created 13:58:13, written 13:58:13
+copy 846dd95: created 13:58:13, written 13:58:13
+copy a2d7d1f: created 13:58:13, written 13:58:13
+copy b6ad4af: created 13:58:13, written 13:58:13
+copy b71ea31: created 13:58:13, written 13:58:13
+copy b96e63d: created 13:58:13, written 13:58:13
+took 795 s
+== left behind
+C:\src\_issue-110\builds\50435537932\bbs-app.exe
+C:\src\_issue-110\builds\50445279367\bbs-app.exe
+C:\src\_issue-110\builds\50749199082\bbs-app.exe
+C:\src\_issue-110\builds\51014655144\bbs-app.exe
+C:\src\_issue-110\builds\51646356818\bbs-app.exe
+C:\src\_issue-110\builds\52316163511\bbs-app.exe
+C:\src\_issue-110\builds\52344045224\bbs-app.exe
+C:\src\_issue-110\new-5c86d69\bbs-app.exe
+C:\src\_issue-110\old-7efb361\bbs-app.exe
+
+##### Part 16. NOT on Windows: the download and copy half of the block of Part 15, on the Mac with the real gh. The Mac has no Get-CimInstance.
+
+== macOS, pwsh, gh logged in: the download and copy half; the two builds of the first block are already there
+Get-CimInstance:
+Line |
+  25 |    'antivirus: ' + ((Get-CimInstance AntiVirusProduct -Namespace root/ …
+     |                      ~~~~~~~~~~~~~~~
+     | 無法將 'Get-CimInstance' 字詞辨識為 Cmdlet、函式、指令檔或可執行程式的名稱。
+請檢查名稱拼字，如果名稱含有路徑，請確認路徑正確，然後再試一次。
+downloads and copies finished
+== again, everything already there
+Get-CimInstance:
+Line |
+  25 |    'antivirus: ' + ((Get-CimInstance AntiVirusProduct -Namespace root/ …
+     |                      ~~~~~~~~~~~~~~~
+     | 無法將 'Get-CimInstance' 字詞辨識為 Cmdlet、函式、指令檔或可執行程式的名稱。
+請檢查名稱拼字，如果名稱含有路徑，請確認路徑正確，然後再試一次。
+downloads and copies finished
+== a run that does not exist in place of 846dd95
+error fetching artifacts: HTTP 404: Not Found (https://api.github.com/repos/crytropy/ptt-gpui/actions/runs/1/artifacts?per_page=100)
+STOP: 846dd95 (run 1) was not downloaded, the reason is above
+== a commit that does not exist for the script
+STOP: the script was not downloaded: 404: Not Found
+== sha256
+31370309f606add6c392657f067d90376d4356bcd36cda522ccb79d7240c3078  ./measure-fixed.ps1
+5137417b492434c4339a632713ba20b96301a6d2c2cce404572ce2a5ef293369  ./ptt-gpui-v11-50340437532/bbs-app.exe
+99ad4b1a4c436f106b0a4814e2e6c2d16ea3c6726c2cffd1a3ac64b2cefcb172  ./ptt-gpui-v11-50435537932/bbs-app.exe
+0d0a53480f1226377c81023eb499d17d4b9d6dbe846c3b2cc802f922c4412424  ./ptt-gpui-v11-50445279367/bbs-app.exe
+ee44aaf77bb6b56a68db152e281f41d63ad81fc263e8e7784acdac06b34b3637  ./ptt-gpui-v11-50749199082/bbs-app.exe
+5aa7ea8f9df88046d0ea186a66888695f670bac3c717b81e2fdbdf3cd0170d9d  ./ptt-gpui-v11-51014655144/bbs-app.exe
+f8a60a9312925da7a4f0656970f8758ef830255036da41ce67a9fd3906679585  ./ptt-gpui-v11-51646356818/bbs-app.exe
+5d0e57a50bf4e2933a72c2ac5a67f777a66932c4ac7b8e7e128800d9da691f36  ./ptt-gpui-v11-52316163511/bbs-app.exe
+7bf288677baa3f14a92136492b6fa8bdcc7975b0457327cbbc339e8d801dc8cc  ./ptt-gpui-v11-52344045224/bbs-app.exe
+aa1cec9258bcc5218931279287b0f16638deeb7a9f0cc704e85ab20c43f8fbea  ./ptt-gpui-v11-52430694851/bbs-app.exe
+5aa7ea8f9df88046d0ea186a66888695f670bac3c717b81e2fdbdf3cd0170d9d  ./ptt-gpui-v11-bisect/42468e2/bbs-app.exe
+99ad4b1a4c436f106b0a4814e2e6c2d16ea3c6726c2cffd1a3ac64b2cefcb172  ./ptt-gpui-v11-bisect/5350a2c/bbs-app.exe
+aa1cec9258bcc5218931279287b0f16638deeb7a9f0cc704e85ab20c43f8fbea  ./ptt-gpui-v11-bisect/5c86d69/bbs-app.exe
+5137417b492434c4339a632713ba20b96301a6d2c2cce404572ce2a5ef293369  ./ptt-gpui-v11-bisect/7efb361/bbs-app.exe
+f8a60a9312925da7a4f0656970f8758ef830255036da41ce67a9fd3906679585  ./ptt-gpui-v11-bisect/846dd95/bbs-app.exe
+7bf288677baa3f14a92136492b6fa8bdcc7975b0457327cbbc339e8d801dc8cc  ./ptt-gpui-v11-bisect/a2d7d1f/bbs-app.exe
+0d0a53480f1226377c81023eb499d17d4b9d6dbe846c3b2cc802f922c4412424  ./ptt-gpui-v11-bisect/b6ad4af/bbs-app.exe
+ee44aaf77bb6b56a68db152e281f41d63ad81fc263e8e7784acdac06b34b3637  ./ptt-gpui-v11-bisect/b71ea31/bbs-app.exe
+5d0e57a50bf4e2933a72c2ac5a67f777a66932c4ac7b8e7e128800d9da691f36  ./ptt-gpui-v11-bisect/b96e63d/bbs-app.exe
