@@ -1,5 +1,6 @@
+use std::sync::Mutex;
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use gpui::AsyncApp;
 use windows::Win32::Foundation::POINT;
@@ -15,6 +16,8 @@ use crate::test_window::wait_until;
 
 const BETWEEN_STEPS: Duration = Duration::from_millis(40);
 const LONGER_THAN_A_DOUBLE_CLICK: Duration = Duration::from_millis(700);
+
+static LAST_RELEASE: Mutex<Option<Instant>> = Mutex::new(None);
 
 #[derive(Clone, Copy)]
 enum Step {
@@ -55,18 +58,29 @@ fn key(key: VIRTUAL_KEY, flags: KEYBD_EVENT_FLAGS) -> INPUT {
     }
 }
 
+fn release(button: MOUSE_EVENT_FLAGS) {
+    send(mouse(button));
+    *LAST_RELEASE.lock().unwrap() = Some(Instant::now());
+}
+
+async fn wait_until_windows_sees_a_separate_click(cx: &mut AsyncApp) {
+    let last_release = *LAST_RELEASE.lock().unwrap();
+    if let Some(released) = last_release {
+        let remaining = LONGER_THAN_A_DOUBLE_CLICK.saturating_sub(released.elapsed());
+        cx.background_executor().timer(remaining).await;
+    }
+}
+
 async fn perform(steps: Vec<Step>, cx: &mut AsyncApp) {
-    cx.background_executor()
-        .timer(LONGER_THAN_A_DOUBLE_CLICK)
-        .await;
+    wait_until_windows_sees_a_separate_click(cx).await;
     let hand = thread::spawn(move || {
         for step in steps {
             match step {
                 Step::MoveTo(x, y) => unsafe { SetCursorPos(x, y).unwrap() },
                 Step::Press => send(mouse(MOUSEEVENTF_LEFTDOWN)),
-                Step::Release => send(mouse(MOUSEEVENTF_LEFTUP)),
+                Step::Release => release(MOUSEEVENTF_LEFTUP),
                 Step::PressRight => send(mouse(MOUSEEVENTF_RIGHTDOWN)),
-                Step::ReleaseRight => send(mouse(MOUSEEVENTF_RIGHTUP)),
+                Step::ReleaseRight => release(MOUSEEVENTF_RIGHTUP),
             }
             thread::sleep(BETWEEN_STEPS);
         }
