@@ -1,8 +1,12 @@
 param(
   [int]$Rounds = 8,
-  [Parameter(Mandatory, ValueFromRemainingArguments)][string[]]$Exe
+  [Parameter(Mandatory, Position = 0, ValueFromRemainingArguments)][string[]]$Exe
 )
 $ErrorActionPreference = 'Stop'
+if ([IntPtr]::Size -ne 8) {
+  'Run this in 64-bit PowerShell: it reads the process list of 64-bit Windows.'
+  exit 1
+}
 
 Add-Type -TypeDefinition @'
 using System;
@@ -27,6 +31,8 @@ public static class ProcessStartWatch {
   const int BufferTooSmall = unchecked((int)0xC0000004);
   const int NextEntry = 0, Cycles = 24, Created = 32, NameBytes = 56, NamePointer = 64, ProcessId = 80;
   const uint CreateSuspended = 4;
+  const long IdleProcess = 0;
+  const uint Signaled = 0;
 
   [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
   struct STARTUPINFO {
@@ -42,13 +48,13 @@ public static class ProcessStartWatch {
   [DllImport("kernel32.dll")] static extern bool QueryThreadCycleTime(IntPtr thread, out ulong cycles);
   [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
   static extern bool CreateProcessW(string program, StringBuilder commandLine, IntPtr processSecurity, IntPtr threadSecurity, bool inherit, uint flags, IntPtr environment, string folder, ref STARTUPINFO startup, out PROCESS_INFORMATION made);
-  [DllImport("kernel32.dll")] static extern bool TerminateProcess(IntPtr process, uint code);
+  [DllImport("kernel32.dll", SetLastError = true)] static extern bool TerminateProcess(IntPtr process, uint code);
   [DllImport("kernel32.dll")] static extern uint WaitForSingleObject(IntPtr handle, uint milliseconds);
   [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr handle);
 
-  class Counted { public string Program; public ulong Cycles; }
+  class ProgramCycles { public string Program; public ulong Cycles; }
 
-  static Dictionary<string, Counted> CyclesOfEveryProcess() {
+  static Dictionary<string, ProgramCycles> CyclesOfEveryProcess() {
     int length = 1 << 20;
     while (true) {
       IntPtr buffer = Marshal.AllocHGlobal(length);
@@ -57,16 +63,18 @@ public static class ProcessStartWatch {
         int status = NtQuerySystemInformation(EveryProcess, buffer, length, out needed);
         if (status == BufferTooSmall) { length = needed + (1 << 16); continue; }
         if (status != 0) throw new Win32Exception("NtQuerySystemInformation: 0x" + status.ToString("X8"));
-        var all = new Dictionary<string, Counted>();
+        var all = new Dictionary<string, ProgramCycles>();
         long at = buffer.ToInt64();
         while (true) {
           IntPtr entry = new IntPtr(at);
           IntPtr name = Marshal.ReadIntPtr(entry, NamePointer);
           long id = Marshal.ReadIntPtr(entry, ProcessId).ToInt64();
-          var one = new Counted();
-          one.Program = name == IntPtr.Zero ? "Idle" : Marshal.PtrToStringUni(name, (ushort)Marshal.ReadInt16(entry, NameBytes) / 2);
-          one.Cycles = (ulong)Marshal.ReadInt64(entry, Cycles);
-          if (id != 0) all[id + "/" + Marshal.ReadInt64(entry, Created)] = one;
+          if (id != IdleProcess) {
+            var one = new ProgramCycles();
+            one.Program = name == IntPtr.Zero ? "process " + id : Marshal.PtrToStringUni(name, (ushort)Marshal.ReadInt16(entry, NameBytes) / 2);
+            one.Cycles = (ulong)Marshal.ReadInt64(entry, Cycles);
+            all[id + "/" + Marshal.ReadInt64(entry, Created)] = one;
+          }
           int next = Marshal.ReadInt32(entry, NextEntry);
           if (next == 0) return all;
           at += next;
@@ -89,21 +97,24 @@ public static class ProcessStartWatch {
     startup.cb = Marshal.SizeOf(typeof(STARTUPINFO));
     PROCESS_INFORMATION made;
     var result = new SuspendedStart();
-    Dictionary<string, Counted> before = CyclesOfEveryProcess();
+    Dictionary<string, ProgramCycles> before = CyclesOfEveryProcess();
     var clock = Stopwatch.StartNew();
     bool started = CreateProcessW(path, new StringBuilder("\"" + path + "\""), IntPtr.Zero, IntPtr.Zero, false, CreateSuspended, IntPtr.Zero, null, ref startup, out made);
     int error = Marshal.GetLastWin32Error();
     result.Milliseconds = clock.Elapsed.TotalMilliseconds;
-    Dictionary<string, Counted> after = CyclesOfEveryProcess();
+    Dictionary<string, ProgramCycles> after = CyclesOfEveryProcess();
     if (!started) throw new Win32Exception(error);
-    TerminateProcess(made.hProcess, 1);
-    WaitForSingleObject(made.hProcess, 10000);
-    CloseHandle(made.hThread);
-    CloseHandle(made.hProcess);
+    try {
+      if (!TerminateProcess(made.hProcess, 1)) throw new Win32Exception(Marshal.GetLastWin32Error());
+      if (WaitForSingleObject(made.hProcess, 10000) != Signaled) throw new TimeoutException("Process " + made.dwProcessId + " was made suspended and has not ended; end it by hand.");
+    } finally {
+      CloseHandle(made.hThread);
+      CloseHandle(made.hProcess);
+    }
 
     var used = new Dictionary<string, double>();
     foreach (var pair in after) {
-      Counted earlier;
+      ProgramCycles earlier;
       ulong since = before.TryGetValue(pair.Key, out earlier) ? pair.Value.Cycles - earlier.Cycles : pair.Value.Cycles;
       double sum;
       used.TryGetValue(pair.Value.Program, out sum);
@@ -123,11 +134,12 @@ public static class ProcessStartWatch {
 
 $paths = @($Exe | ForEach-Object { (Resolve-Path $_).Path })
 $cyclesPerMillisecond = [ProcessStartWatch]::CyclesPerMillisecond()
+$leastListed = 2
 foreach ($round in 1..$Rounds) {
   foreach ($path in $paths) {
     $start = [ProcessStartWatch]::Start($path, $cyclesPerMillisecond)
-    $busy = @($start.Programs | Where-Object { $_.Milliseconds -ge 2 } | ForEach-Object { '{0} {1:N0} ms' -f $_.Program, $_.Milliseconds })
+    $busy = @($start.Programs | Where-Object { $_.Milliseconds -ge $leastListed } | ForEach-Object { '{0} {1:N0} ms' -f $_.Program, $_.Milliseconds })
     '{0:HH:mm:ss} round {1}, {2}: made in {3:N0} ms; processor: {4}' -f (Get-Date), $round, $path, $start.Milliseconds,
-      $(if ($busy) { $busy -join ', ' } else { 'no program over 2 ms' })
+      $(if ($busy) { $busy -join ', ' } else { "no program with $leastListed ms" })
   }
 }
