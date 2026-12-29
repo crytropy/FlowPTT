@@ -1,6 +1,6 @@
-use std::io::{Read, Write};
+use std::io::{ErrorKind, Read, Write};
 use std::net::{Shutdown, TcpListener, TcpStream};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::Arc;
 use std::time::Duration;
@@ -29,15 +29,40 @@ fn known_hosts_file(name: &str) -> PathBuf {
     scratch_file(name, "known_hosts")
 }
 
-fn known_hosts_remembering(key: &str, server: &FakeSshServer, name: &str) -> (PathBuf, String) {
+fn known_hosts_remembering(key: &str, port: u16, name: &str) -> (PathBuf, String) {
     let known_hosts = known_hosts_file(name);
-    let remembered = format!("[127.0.0.1]:{} {key}\n", server.port());
+    let remembered = format!("[127.0.0.1]:{port} {key}\n");
     std::fs::write(&known_hosts, &remembered).unwrap();
     (known_hosts, remembered)
 }
 
 fn trusting_first_key(endpoint: SshEndpoint, name: &str) -> ConnectOptions {
     ConnectOptions::new(endpoint).known_hosts(known_hosts_file(name))
+}
+
+#[cfg(windows)]
+fn while_unopenable<T>(file: &Path, act: impl FnOnce() -> T) -> T {
+    use std::os::windows::fs::OpenOptionsExt;
+
+    let lock = std::fs::OpenOptions::new()
+        .read(true)
+        .share_mode(0)
+        .open(file)
+        .unwrap();
+    let result = act();
+    drop(lock);
+    result
+}
+
+#[cfg(unix)]
+fn while_unopenable<T>(file: &Path, act: impl FnOnce() -> T) -> T {
+    use std::fs::{Permissions, set_permissions};
+    use std::os::unix::fs::PermissionsExt;
+
+    set_permissions(file, Permissions::from_mode(0o000)).unwrap();
+    let result = act();
+    set_permissions(file, Permissions::from_mode(0o600)).unwrap();
+    result
 }
 
 fn listen() -> (TcpListener, SshEndpoint) {
@@ -99,6 +124,37 @@ fn a_host_key_that_cannot_be_remembered_is_not_trusted() {
         "{outcome:?}"
     );
     assert!(server.requests().is_empty(), "{:?}", server.requests());
+}
+
+#[test]
+fn a_known_hosts_file_that_cannot_be_opened_stops_the_connection_before_it_starts() {
+    let (listener, endpoint) = listen();
+    let (known_hosts, remembered) =
+        known_hosts_remembering(SITE_ECDSA_KEY, endpoint.port(), "unopenable");
+    let options = ConnectOptions::new(endpoint)
+        .known_hosts(&known_hosts)
+        .connect_timeout(Duration::from_secs(1));
+
+    let (opened, outcome) = while_unopenable(&known_hosts, || {
+        let opened = std::fs::File::open(&known_hosts);
+        (opened, connect(options).worker.join().unwrap())
+    });
+
+    assert!(
+        opened.is_err(),
+        "the file still opens; root ignores file permissions"
+    );
+    assert!(
+        matches!(outcome, Err(NetError::KnownHosts(_))),
+        "{outcome:?}"
+    );
+    listener.set_nonblocking(true).unwrap();
+    let visitor = listener.accept();
+    assert!(
+        matches!(&visitor, Err(error) if error.kind() == ErrorKind::WouldBlock),
+        "{visitor:?}"
+    );
+    assert_eq!(std::fs::read_to_string(&known_hosts).unwrap(), remembered);
 }
 
 #[test]
@@ -477,7 +533,7 @@ fn a_changed_host_key_of_another_kind_is_refused_and_not_remembered() {
     let server = FakeSshServer::start(HostKey::First, LogIn::WithNone, b"in the middle");
     let (known_hosts, remembered) = known_hosts_remembering(
         ECDSA_KEY_THE_SITE_DOES_NOT_HOLD,
-        &server,
+        server.port(),
         "changed-kind-of-key",
     );
 
@@ -505,7 +561,7 @@ fn a_site_that_added_a_host_key_is_asked_for_the_remembered_kind() {
             b"welcome",
         );
         let (known_hosts, remembered) =
-            known_hosts_remembering(remembered_key, &server, &format!("added-key-{kind}"));
+            known_hosts_remembering(remembered_key, server.port(), &format!("added-key-{kind}"));
 
         let connection =
             connect(ConnectOptions::new(server.endpoint("bbsu")).known_hosts(&known_hosts));
@@ -520,7 +576,7 @@ fn a_site_that_added_a_host_key_is_asked_for_the_remembered_kind() {
 
 fn fingerprint_refused_from_a_site_with_two_kinds(name: &str, remembered_key: &str) -> String {
     let server = FakeSshServer::start_with_host_keys(&[HostKey::First, HostKey::Ecdsa], b"never");
-    let (known_hosts, remembered) = known_hosts_remembering(remembered_key, &server, name);
+    let (known_hosts, remembered) = known_hosts_remembering(remembered_key, server.port(), name);
 
     let connection =
         connect(ConnectOptions::new(server.endpoint("bbsu")).known_hosts(&known_hosts));

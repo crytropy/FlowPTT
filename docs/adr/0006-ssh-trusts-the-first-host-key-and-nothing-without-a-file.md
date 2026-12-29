@@ -4,6 +4,7 @@ SSH 用 `russh`（crates.io，Apache-2.0，純 Rust，有 tokio 的 client 和 s
 
 - **第一次連**一個位址和埠：把金鑰記進 `%APPDATA%\ptt-gpui\known_hosts`（OpenSSH 的格式），並在記錄檔寫一行 `remembered its SSH host key SHA256:...`。
 - **之後連**：金鑰一樣才連。不一樣就拒絕，記錄檔寫新金鑰的 SHA256 指紋，不覆蓋舊的。連線前先讀 `known_hosts`，把這個位址和埠已經記得的那種金鑰排在偏好的最前面（跟 OpenSSH 一樣），站方多加一種金鑰時還是連得上；沒記過的照 `russh` 的預設順序。RSA 金鑰不分簽章用哪種雜湊，記得 RSA 就把 `russh` 的每一種 RSA 簽章照原本的順序（SHA-2 在 SHA-1 前面）一起往前排。
+- **`known_hosts` 在，但打不開**（沒有權限、被別的程式鎖住）：不連，也不寫檔（`NetError::KnownHosts`）。只有檔案不存在才算第一次連。`russh` 打不開檔案時回傳空清單，分不出這兩種，所以程式先自己打開，並且一直開著到 `russh` 讀完，Windows 上別的程式才不能在中間鎖住它。
 - **沒有 `%APPDATA%`**：不連任何 SSH **站台**（`NetError::NoKnownHostsFile`）。`bbs-net` 本身也一樣，沒有給 known_hosts 檔就拒絕，不會「沒地方記就全部相信」。
 - 登入：先試 `none`，被拒再用 keyboard-interactive，每個問題都回空字串。PTT 的帳號密碼是連上以後在**頁面**裡打的，不在 SSH 這一層。
 
