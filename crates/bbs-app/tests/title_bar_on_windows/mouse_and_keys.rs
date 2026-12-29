@@ -270,7 +270,7 @@ pub async fn double_clicking_the_title_bar_maximizes_and_restores(cx: &mut Async
     println!("double clicking the title bar maximized and restored the window");
 }
 
-pub async fn two_clicks_on_the_title_bar_are_not_a_double_click(cx: &mut AsyncApp) {
+pub async fn two_separate_clicks_on_the_title_bar_are_not_a_double_click(cx: &mut AsyncApp) {
     let window = open_in_front(cx).await;
     let before = window.outer();
     let at = middle_of(&window, HTCAPTION);

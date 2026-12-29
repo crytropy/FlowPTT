@@ -33,7 +33,7 @@ fn main() {
             changing_scale::the_grid_is_the_same_after_moving_between_screens(cx).await;
             mouse_and_keys::dragging_the_title_bar_moves_the_window(cx).await;
             mouse_and_keys::double_clicking_the_title_bar_maximizes_and_restores(cx).await;
-            mouse_and_keys::two_clicks_on_the_title_bar_are_not_a_double_click(cx).await;
+            mouse_and_keys::two_separate_clicks_on_the_title_bar_are_not_a_double_click(cx).await;
             for dialog in [None, Some(Dialog::Settings), Some(Dialog::SiteRemoval)] {
                 mouse_and_keys::the_buttons_minimize_maximize_restore_and_close(dialog, cx).await;
             }
