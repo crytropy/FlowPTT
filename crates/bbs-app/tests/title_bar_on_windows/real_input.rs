@@ -65,10 +65,10 @@ fn release(button: MOUSE_EVENT_FLAGS) {
 
 async fn wait_until_windows_sees_a_separate_click(cx: &mut AsyncApp) {
     let last_release = *LAST_RELEASE.lock().unwrap();
-    if let Some(released) = last_release {
-        let remaining = LONGER_THAN_A_DOUBLE_CLICK.saturating_sub(released.elapsed());
-        cx.background_executor().timer(remaining).await;
-    }
+    wait_until("end of the time for a double click", cx, || {
+        last_release.is_none_or(|released| released.elapsed() >= LONGER_THAN_A_DOUBLE_CLICK)
+    })
+    .await;
 }
 
 async fn perform(steps: Vec<Step>, cx: &mut AsyncApp) {
