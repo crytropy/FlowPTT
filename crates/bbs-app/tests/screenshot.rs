@@ -1,9 +1,11 @@
 use std::collections::HashMap;
+use std::io::{Read, Seek};
 use std::ops::Range;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Output};
+use std::process::{Command, Output, Stdio};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, LazyLock, Mutex, OnceLock, PoisonError};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use bbs_net::recording::{Chunk, Recording};
 use bbs_net::test_support::{RecordedPage, login_recording_path};
@@ -65,7 +67,7 @@ const WINDOWS: [WindowSize; 7] = [
 const TINY_WINDOW: WindowSize = resized("240x160", "1", 2, 5);
 
 struct Screenshot {
-    window: String,
+    request_name: String,
     image: Arc<RgbaImage>,
     cell_width: u32,
     line_height: u32,
@@ -96,11 +98,39 @@ impl Screenshot {
     }
 }
 
+const LONG_ENOUGH_TO_DRAW: Duration = Duration::from_secs(60);
+
 fn screenshot_command(arguments: &[&str]) -> Output {
-    Command::new(env!("CARGO_BIN_EXE_ptt-screenshot"))
+    let mut stderr_file = tempfile::tempfile().unwrap();
+    let mut program = Command::new(env!("CARGO_BIN_EXE_ptt-screenshot"))
         .args(arguments)
-        .output()
-        .unwrap()
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(stderr_file.try_clone().unwrap())
+        .spawn()
+        .unwrap();
+    let started = Instant::now();
+    let mut ended = program.try_wait().unwrap();
+    while ended.is_none() && started.elapsed() < LONG_ENOUGH_TO_DRAW {
+        std::thread::sleep(Duration::from_millis(10));
+        ended = program.try_wait().unwrap();
+    }
+    let killed = ended.is_none().then(|| program.kill());
+    let mut stderr = Vec::new();
+    stderr_file.rewind().unwrap();
+    stderr_file.read_to_end(&mut stderr).unwrap();
+    let Some(status) = ended else {
+        panic!(
+            "ptt-screenshot {arguments:?} was still running after {LONG_ENOUGH_TO_DRAW:?}, \
+             kill: {killed:?}, stderr: {}",
+            String::from_utf8_lossy(&stderr)
+        );
+    };
+    Output {
+        status,
+        stdout: Vec::new(),
+        stderr,
+    }
 }
 
 fn fake_page_in_every_window() -> Vec<Screenshot> {
@@ -133,7 +163,7 @@ fn take_screenshot(window: &WindowSize, page: &[&str]) -> Screenshot {
         request.extend(["--size", size]);
     }
     Screenshot {
-        window: name_of(&request),
+        request_name: name_of(&request),
         image: drawn_once(&request),
         cell_width: window.cell_width,
         line_height: window.line_height,
@@ -149,19 +179,27 @@ fn name_of(request: &[&str]) -> String {
     words.join("-")
 }
 
-type DrawnOnce = Arc<OnceLock<Arc<RgbaImage>>>;
+type PictureSlot = Arc<OnceLock<Arc<RgbaImage>>>;
 
 fn drawn_once(request: &[&str]) -> Arc<RgbaImage> {
-    static PICTURES: LazyLock<Mutex<HashMap<Vec<String>, DrawnOnce>>> =
+    static PICTURES: LazyLock<Mutex<HashMap<Vec<String>, PictureSlot>>> =
         LazyLock::new(Mutex::default);
     let key = request.iter().copied().map(str::to_owned).collect();
     let picture = PICTURES.lock().unwrap().entry(key).or_default().clone();
     picture.get_or_init(|| Arc::new(draw(request))).clone()
 }
 
+fn empty_folder_for_one_drawing() -> PathBuf {
+    static DRAWINGS: AtomicUsize = AtomicUsize::new(0);
+    let number = DRAWINGS.fetch_add(1, Ordering::Relaxed);
+    let folder = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("screenshot-{number}"));
+    let _ = std::fs::remove_dir_all(&folder);
+    std::fs::create_dir_all(&folder).unwrap();
+    folder
+}
+
 fn draw(request: &[&str]) -> RgbaImage {
-    let path = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("{}.png", name_of(request)));
-    let _ = std::fs::remove_file(&path);
+    let path = empty_folder_for_one_drawing().join(format!("{}.png", name_of(request)));
     let output = screenshot_command(&[request, &[path.to_str().unwrap()]].concat());
     assert!(
         output.status.success(),
@@ -229,7 +267,7 @@ fn assert_border_lines_continue(page: &Screenshot, tables: &[Table]) {
                     ink_at(below),
                     "above row {row}, column {}, {}",
                     first + border,
-                    page.window
+                    page.request_name
                 );
             }
         }
@@ -243,7 +281,7 @@ fn assert_border_lines_continue(page: &Screenshot, tables: &[Table]) {
                     ink_at(right - 1),
                     ink_at(right),
                     "left of column {column}, row {row}, {}",
-                    page.window
+                    page.request_name
                 );
             }
         }
@@ -272,7 +310,7 @@ fn shades_are_painted_in_their_share_of_the_color() {
                 assert!(
                     look_the_same(page.pixels(19, column), expected),
                     "column {column} in {}",
-                    page.window
+                    page.request_name
                 );
             }
         }
@@ -289,13 +327,13 @@ fn triangles_and_diagonals_are_painted() {
             (outside, inside),
             (BLACK, BRIGHT_MAGENTA),
             "{}",
-            page.window
+            page.request_name
         );
         for column in 59..63 {
             assert!(
                 page.has_ink(7, column..column + 1),
                 "no diagonal in column {column} in {}",
-                page.window
+                page.request_name
             );
         }
     }
@@ -312,7 +350,7 @@ fn colored_cells_start_and_end_exactly_on_the_grid() {
                     page.image.get_pixel(x, y).0,
                     color,
                     "x {x} in {}",
-                    page.window
+                    page.request_name
                 );
             }
         }
@@ -328,7 +366,7 @@ fn a_full_width_character_leaves_the_blank_cell_after_it_empty() {
             assert!(
                 !page.has_ink(row, 4..5),
                 "ink spills into the blank cell of row {row} in {}",
-                page.window
+                page.request_name
             );
         }
     }
@@ -348,7 +386,7 @@ fn a_full_width_character_and_the_letter_after_it_fill_their_own_cells() {
                 !page.has_ink(11, first + 3..first + 4),
                 "ink spills into column {} in {}",
                 first + 3,
-                page.window
+                page.request_name
             );
         }
     }
@@ -514,7 +552,7 @@ fn assert_every_cell_shows_only_the_colors_in_its_snapshot(recorded: RecordedPag
             if let Some(stray) = page.pixels(row, column).find(|pixel| !cell.allows(*pixel)) {
                 wrong.push(format!(
                     "{}, row {row}, column {column}: {:?} has {stray:?}, not {:?} on {:?}",
-                    page.window, cell.character, cell.foreground, cell.background
+                    page.request_name, cell.character, cell.foreground, cell.background
                 ));
             }
         }
@@ -577,7 +615,7 @@ fn the_cursor_is_a_line_under_the_whole_character_it_is_on() {
             .filter(|x| page.image.get_pixel(*x, bottom).0 == WHITE)
             .collect();
         let expected: Vec<u32> = page.columns(cells.clone()).collect();
-        assert_eq!(white, expected, "{}", page.window);
+        assert_eq!(white, expected, "{}", page.request_name);
     }
 }
 
@@ -613,15 +651,19 @@ fn only_the_cursor_and_blinking_text_go_away() {
                 assert!(
                     hidden.pixels(row, column).all(|pixel| pixel == background),
                     "row {row}, column {column} in {}",
-                    hidden.window
+                    hidden.request_name
                 );
             }
             let before = changed.len();
             changed.retain(|cell| cell.0 != row || !columns.contains(&cell.1));
-            assert!(changed.len() < before, "row {row} in {}", shown.window);
+            assert!(
+                changed.len() < before,
+                "row {row} in {}",
+                shown.request_name
+            );
         }
         let cursor = [(cursor_row, cursor_column - 1), (cursor_row, cursor_column)];
-        assert_eq!(changed, cursor, "{}", shown.window);
+        assert_eq!(changed, cursor, "{}", shown.request_name);
     }
 }
 
@@ -649,7 +691,7 @@ fn every_selected_cell_and_no_other_looks_different() {
             assert!(
                 as_expected,
                 "row {row}, column {column} in {}",
-                selected.window
+                selected.request_name
             );
         }
     }

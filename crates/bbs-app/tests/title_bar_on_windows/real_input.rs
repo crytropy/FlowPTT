@@ -63,7 +63,7 @@ fn release(button: MOUSE_EVENT_FLAGS) {
     *LAST_RELEASE.lock().unwrap() = Some(Instant::now());
 }
 
-async fn wait_until_windows_sees_a_separate_click(cx: &mut AsyncApp) {
+async fn wait_out_the_rest_of_the_double_click_time(cx: &mut AsyncApp) {
     let last_release = *LAST_RELEASE.lock().unwrap();
     wait_until("end of the time for a double click", cx, || {
         last_release.is_none_or(|released| released.elapsed() >= LONGER_THAN_A_DOUBLE_CLICK)
@@ -72,7 +72,7 @@ async fn wait_until_windows_sees_a_separate_click(cx: &mut AsyncApp) {
 }
 
 async fn perform(steps: Vec<Step>, cx: &mut AsyncApp) {
-    wait_until_windows_sees_a_separate_click(cx).await;
+    wait_out_the_rest_of_the_double_click_time(cx).await;
     let hand = thread::spawn(move || {
         for step in steps {
             match step {
