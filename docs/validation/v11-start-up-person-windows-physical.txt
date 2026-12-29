@@ -1,0 +1,49 @@
+# 2026-12-29, #110. The person's physical Windows 11 computer, the paste block of V-11 as merged in c8836dc, in Windows PowerShell.
+# Display scaling 200%. No automatic login set up. The scaling on 2026-12-18 was not given.
+# 7efb361: CI run 50340437532. 5c86d69: CI run 52430694851. unfixed: scripts/measure-start-up.ps1 of commit 5c86d69. fixed: of commit 670d76c.
+# round: --fake-page, 3 s idle. connected: the first site of the settings, 30 s idle. The output has no clock.
+
+round 0, 7efb361, unfixed script: Run 1: window appeared after 227 ms; after 3 s idle: working set 103.7 MB, private 128.2 MB, peak working set 107.9 MB
+round 0, 7efb361, fixed script: Run 1: window appeared after 331 ms; after 3 s idle: working set 103.8 MB, private 128.3 MB, peak working set 108.4 MB
+round 0, 5c86d69, fixed script: Run 1: window appeared after 949 ms; after 3 s idle: working set 102.8 MB, private 128.7 MB, peak working set 107.5 MB
+round 1, 5c86d69, fixed script: Run 1: window appeared after 438 ms; after 3 s idle: working set 103.3 MB, private 127.4 MB, peak working set 108.0 MB
+round 1, 7efb361, fixed script: Run 1: window appeared after 340 ms; after 3 s idle: working set 103.7 MB, private 128.5 MB, peak working set 107.8 MB
+round 1, 7efb361, unfixed script: Run 1: window appeared after 85 ms; after 3 s idle: working set 102.7 MB, private 128.2 MB, peak working set 108.5 MB
+round 2, 7efb361, fixed script: Run 1: window appeared after 322 ms; after 3 s idle: working set 102.8 MB, private 127.2 MB, peak working set 107.8 MB
+round 2, 5c86d69, fixed script: Run 1: window appeared after 425 ms; after 3 s idle: working set 103.2 MB, private 128.6 MB, peak working set 108.1 MB
+round 2, 7efb361, unfixed script: Run 1: window appeared after 70 ms; after 3 s idle: working set 102.7 MB, private 127.4 MB, peak working set 108.0 MB
+round 3, 7efb361, unfixed script: Run 1: window appeared after 76 ms; after 3 s idle: working set 102.8 MB, private 128.0 MB, peak working set 108.0 MB
+round 3, 5c86d69, fixed script: Run 1: window appeared after 424 ms; after 3 s idle: working set 103.1 MB, private 127.5 MB, peak working set 108.0 MB
+round 3, 7efb361, fixed script: Run 1: window appeared after 343 ms; after 3 s idle: working set 102.7 MB, private 127.2 MB, peak working set 108.3 MB
+round 4, 5c86d69, fixed script: Run 1: window appeared after 433 ms; after 3 s idle: working set 103.0 MB, private 127.9 MB, peak working set 108.1 MB
+round 4, 7efb361, unfixed script: Run 1: window appeared after 70 ms; after 3 s idle: working set 102.9 MB, private 127.3 MB, peak working set 108.0 MB
+round 4, 7efb361, fixed script: Run 1: window appeared after 333 ms; after 3 s idle: working set 102.8 MB, private 127.8 MB, peak working set 107.4 MB
+round 5, 7efb361, fixed script: Run 1: window appeared after 330 ms; after 3 s idle: working set 102.8 MB, private 127.7 MB, peak working set 107.8 MB
+round 5, 7efb361, unfixed script: Run 1: window appeared after 72 ms; after 3 s idle: working set 102.9 MB, private 127.9 MB, peak working set 108.8 MB
+round 5, 5c86d69, fixed script: Run 1: window appeared after 423 ms; after 3 s idle: working set 102.9 MB, private 127.0 MB, peak working set 107.9 MB
+round 6, 7efb361, unfixed script: Run 1: window appeared after 75 ms; after 3 s idle: working set 103.6 MB, private 128.2 MB, peak working set 108.3 MB
+round 6, 7efb361, fixed script: Run 1: window appeared after 324 ms; after 3 s idle: working set 103.7 MB, private 129.1 MB, peak working set 107.6 MB
+round 6, 5c86d69, fixed script: Run 1: window appeared after 757 ms; after 3 s idle: working set 103.0 MB, private 128.8 MB, peak working set 108.2 MB
+round 7, 5c86d69, fixed script: Run 1: window appeared after 431 ms; after 3 s idle: working set 102.8 MB, private 127.4 MB, peak working set 108.1 MB
+round 7, 7efb361, fixed script: Run 1: window appeared after 329 ms; after 3 s idle: working set 102.6 MB, private 127.7 MB, peak working set 108.0 MB
+round 7, 7efb361, unfixed script: Run 1: window appeared after 83 ms; after 3 s idle: working set 103.0 MB, private 128.0 MB, peak working set 107.5 MB
+round 8, 7efb361, fixed script: Run 1: window appeared after 329 ms; after 3 s idle: working set 102.6 MB, private 127.6 MB, peak working set 107.6 MB
+round 8, 5c86d69, fixed script: Run 1: window appeared after 418 ms; after 3 s idle: working set 103.0 MB, private 127.5 MB, peak working set 107.9 MB
+round 8, 7efb361, unfixed script: Run 1: window appeared after 83 ms; after 3 s idle: working set 102.7 MB, private 127.6 MB, peak working set 107.8 MB
+round 9, 7efb361, unfixed script: Run 1: window appeared after 76 ms; after 3 s idle: working set 102.8 MB, private 127.4 MB, peak working set 108.0 MB
+round 9, 5c86d69, fixed script: Run 1: window appeared after 422 ms; after 3 s idle: working set 103.8 MB, private 130.4 MB, peak working set 108.1 MB
+round 9, 7efb361, fixed script: Run 1: window appeared after 324 ms; after 3 s idle: working set 102.8 MB, private 126.9 MB, peak working set 107.6 MB
+round 10, 5c86d69, fixed script: Run 1: window appeared after 423 ms; after 3 s idle: working set 102.7 MB, private 127.3 MB, peak working set 107.5 MB
+round 10, 7efb361, unfixed script: Run 1: window appeared after 73 ms; after 3 s idle: working set 102.7 MB, private 128.3 MB, peak working set 108.2 MB
+round 10, 7efb361, fixed script: Run 1: window appeared after 327 ms; after 3 s idle: working set 102.9 MB, private 128.2 MB, peak working set 108.8 MB
+round 11, 7efb361, fixed script: Run 1: window appeared after 336 ms; after 3 s idle: working set 103.1 MB, private 127.6 MB, peak working set 107.6 MB
+round 11, 7efb361, unfixed script: Run 1: window appeared after 74 ms; after 3 s idle: working set 103.7 MB, private 129.9 MB, peak working set 107.9 MB
+round 11, 5c86d69, fixed script: Run 1: window appeared after 423 ms; after 3 s idle: working set 103.3 MB, private 127.8 MB, peak working set 108.2 MB
+round 12, 7efb361, unfixed script: Run 1: window appeared after 80 ms; after 3 s idle: working set 103.0 MB, private 128.6 MB, peak working set 108.0 MB
+round 12, 7efb361, fixed script: Run 1: window appeared after 322 ms; after 3 s idle: working set 103.1 MB, private 127.8 MB, peak working set 108.4 MB
+round 12, 5c86d69, fixed script: Run 1: window appeared after 716 ms; after 3 s idle: working set 102.7 MB, private 128.1 MB, peak working set 107.6 MB
+connected, 5c86d69, fixed script:
+Run 1: window appeared after 435 ms; after 30 s idle: working set 105.2 MB, private 107.2 MB, peak working set 111.4 MB
+Run 2: window appeared after 403 ms; after 30 s idle: working set 105.4 MB, private 108.4 MB, peak working set 111.3 MB
+Run 3: window appeared after 711 ms; after 30 s idle: working set 105.3 MB, private 107.8 MB, peak working set 111.3 MB
+DONE

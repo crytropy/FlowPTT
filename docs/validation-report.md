@@ -24,7 +24,7 @@
 | 驗證題目 | 11 題全數通過（7 題**可以**、4 題**可以但要繞路**、0 題**不行**） | 下表 |
 | API 問題清單 | 共 32 個（26 個**繞了**、1 個**app 改不到**、5 個**未處理**） | [06 API 問題清單](validation-report/06-api-issues.md) |
 | Agent 寫 GPUI 錯誤率 | CI 紅燈 2／9 PR（約 22%）；含本機修錯 commit 與 review 共 6／9（含爭議 7／9） | [V-10](validation-report/05-dev-and-ai-experience.md#v-10-開發體驗如何) |
-| 資源用量（實體 Windows 11） | 啟動 420～908 ms（2026-12-29，`5c86d69`；用改好的腳本再量一次才定案）；連線閒置 30 秒後 working set 約 103 MB、private 約 108 MB（2026-12-18，`7efb361`），2026-12-29 的 `5c86d69` 約 105 MB、108 MB | [V-11](validation-report/04-runtime-and-performance.md#v-11-資源用量多少) |
+| 資源用量（實體 Windows 11） | 連正式**站台**啟動 403～908 ms（2026-12-29，`5c86d69`，兩批共 6 次）；`--fake-page` 中位數 424.5 ms，比 2026-12-18 的 `7efb361`（329 ms）慢 95.5 ms（2026-12-29 同一批量的，各 12 次）；連線閒置 30 秒後 working set 約 105 MB、private 約 108 MB（2026-12-29，`5c86d69`），2026-12-18 的 `7efb361` 約 103 MB、108 MB | [V-11](validation-report/04-runtime-and-performance.md#v-11-資源用量多少) |
 
 ### 11 題驗證結果
 
@@ -40,7 +40,7 @@
 | [V-08](validation-report/03-windows-shell-and-ui.md#v-08-gpui-kit-夠做本專案的周邊介面嗎) gpui-kit 夠不夠做周邊介面 | **可以但要繞路** | Windows 11 虛擬機；真人用正式版改過設定、用存的密碼登入 |
 | [V-09](validation-report/03-windows-shell-and-ui.md#v-09-單一執行個體做得到嗎) 單一執行個體 | **可以但要繞路** | Parallels 虛擬機的自動測試，加上真人在實體 Windows |
 | [V-10](validation-report/05-dev-and-ai-experience.md#v-10-開發體驗如何) 開發體驗 | **可以但要繞路** | Mac 容器裡量編譯時間；增量編譯比門檻多約 1 秒 |
-| [V-11](validation-report/04-runtime-and-performance.md#v-11-資源用量多少) 資源用量 | **可以** | 真人在實體 Windows 用正式版連正式**站台**；啟動時間還沒定案，要真人再量一次（#110） |
+| [V-11](validation-report/04-runtime-and-performance.md#v-11-資源用量多少) 資源用量 | **可以** | 真人在實體 Windows 用正式版連正式**站台**；啟動在 1 秒內，但新版比較慢，原因還沒查到，要真人把中間的版本也量一次（#110） |
 
 ### 尚未驗證的範圍
 
