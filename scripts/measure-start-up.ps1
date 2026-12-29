@@ -11,7 +11,8 @@ using System;
 using System.Runtime.InteropServices;
 using System.Text;
 
-public static class VisibleWindow {
+public static class ProgramWindow {
+  public const string ClassName = "Zed::Window";
   delegate bool EnumWindowsProc(IntPtr window, IntPtr data);
   [DllImport("user32.dll")] static extern bool EnumWindows(EnumWindowsProc callback, IntPtr data);
   [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr window);
@@ -20,18 +21,18 @@ public static class VisibleWindow {
   [DllImport("dwmapi.dll")] static extern int DwmGetWindowAttribute(IntPtr window, int attribute, out int value, int size);
   const int DWMWA_CLOAKED = 14;
 
-  static bool IsConsole(IntPtr window) {
+  static bool IsProgramWindow(IntPtr window) {
     var name = new StringBuilder(256);
     GetClassName(window, name, name.Capacity);
-    return name.ToString() == "ConsoleWindowClass" || name.ToString() == "PseudoConsoleWindow";
+    return name.ToString() == ClassName;
   }
 
-  public static bool Shown(int processId) {
+  public static bool IsVisible(int processId) {
     bool found = false;
     EnumWindows((window, data) => {
       uint owner;
       GetWindowThreadProcessId(window, out owner);
-      if (owner != processId || !IsWindowVisible(window) || IsConsole(window)) return true;
+      if (owner != processId || !IsWindowVisible(window) || !IsProgramWindow(window)) return true;
       int cloaked;
       if (DwmGetWindowAttribute(window, DWMWA_CLOAKED, out cloaked, 4) == 0 && cloaked != 0) return true;
       found = true;
@@ -58,9 +59,9 @@ foreach ($run in 1..$Runs) {
     Start-Process $path -PassThru
   }
   $null = $started.Handle
-  while (-not [VisibleWindow]::Shown($started.Id)) {
-    if ($started.HasExited) { "Run ${run}: bbs-app exited with $($started.ExitCode) before showing a window."; exit 1 }
-    if ($clock.Elapsed.TotalSeconds -gt 30) { "Run ${run}: no window after 30 seconds."; Stop-Process -Id $started.Id; exit 1 }
+  while (-not [ProgramWindow]::IsVisible($started.Id)) {
+    if ($started.HasExited) { "Run ${run}: bbs-app exited with $($started.ExitCode) before showing its $([ProgramWindow]::ClassName) window."; exit 1 }
+    if ($clock.Elapsed.TotalSeconds -gt 30) { "Run ${run}: no $([ProgramWindow]::ClassName) window after 30 seconds."; Stop-Process -Id $started.Id; exit 1 }
     Start-Sleep -Milliseconds 2
   }
   $shownAfter = $clock.ElapsedMilliseconds
