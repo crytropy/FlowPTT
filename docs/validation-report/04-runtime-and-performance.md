@@ -435,12 +435,43 @@ notepad $result
 
 ## V-11 資源用量多少？
 
-> **結論**：**可以**  
-> **依據**：真人在實體 Windows 電腦上用正式版連 PTT 量過——視窗 **121～178 ms** 出現，閒置 30 秒後 working set 約 **103 MB**、private 約 **108 MB**，兩個門檻都過。虛擬機上看到「剛下載或剛編好的執行檔第一次開要 1～2 秒」，實體電腦這次沒有遇到；開機後第一次開還沒量。
+> **結論**：**可以**，啟動時間還沒定案  
+> **依據**：真人在實體 Windows 電腦上用正式版連 PTT 量過。2026-12-29 視窗 **420～908 ms** 出現，在 1 秒的門檻內；2026-12-18 閒置 30 秒後 working set 約 **103 MB**、private 約 **108 MB**，在 150 MB 的門檻內。虛擬機上看到「剛下載或剛編好的執行檔第一次開要 1～2 秒」；開機後第一次開還沒量。  
+> **還差一步**：請真人在同一台實體電腦上，用改好的腳本把新舊兩版再量一次，見下方「要真人試的」。
 >
-> **2026-12-24 補充**：以上啟動時間量的是還會開主控台視窗的版本，腳本等的是這個程式第一個看得見的視窗，所以量到的可能是主控台視窗。現在的 `bbs-app.exe` 不再開主控台視窗，啟動時間要在實體 Windows 電腦上重量；記憶體的數字不受影響。
+> **2026-12-29 補充（#110）**：2026-12-18 的 121～178 ms 不能當成啟動時間。那一版還會開主控台視窗，舊腳本等的是第一個看得見的視窗；在 FS024（實體 Windows 11，處理器慢，Intel UHD Graphics）上看到它停在主控台視窗。用改好的腳本在 FS024 比新舊兩版，新版沒有比較慢。
 
 ### 關鍵結果
+
+#### 啟動時間為什麼從 121～178 ms 變成 420～908 ms（2026-12-29，#110）
+
+使用者的實體 Windows 11 電腦，正式版，`measure-start-up.ps1 -Runs 3 -IdleSeconds 30`，連設定裡第一個**站台**。兩次用的都是還沒改的腳本：
+
+| 版本 | 日期 | 第 1 次 | 第 2 次 | 第 3 次 |
+| --- | --- | ---: | ---: | ---: |
+| `7efb361`（CI run 50340437532） | 2026-12-18 | 178 ms | 121 ms | 132 ms |
+| `5c86d69`（CI run 52430694851） | 2026-12-29 | 908 ms | 420 ms | 787 ms |
+
+兩次的 working set 都在 103～106 MB。
+
+**舊腳本量錯東西。** 在 FS024 上跑還沒改的腳本（commit 5c86d69），同時從外面記下 `bbs-app` 每個看得見的視窗。`7efb361` 會先出現一個類別是 `PseudoConsoleWindow` 的視窗，腳本就停在那裡，程式自己的視窗（`Zed::Window`）晚 170～188 ms 才出現（第 2～5 次；第 1 次是剛複製過去的執行檔，兩個只差 23 ms）。`5c86d69` 只有 `Zed::Window`。
+
+- `PseudoConsoleWindow` 是 Windows Terminal 接手主控台時的視窗，算在程式自己名下。FS024 裝了 Windows Terminal、沒有指定預設終端機。傳統主控台視窗的類別是 `ConsoleWindowClass`，在 FS024 上沒有出現過。改好的腳本兩種都跳過，`ConsoleWindowClass` 那一半沒有實際跑到。
+- 使用者那台電腦 2026-12-18 量到的也是主控台視窗，這是推論，沒有在那台電腦上看過。
+- 改好以後（commit 41553da），`7efb361` 量到 676～763 ms，每次都在 `Zed::Window` 出現之後，不再停在主控台視窗。
+
+**新版沒有比較慢。** 用改好的腳本，在 FS024 上比兩版 CI 編的正式版，一次開一個、輪流開，每一回換一版先開。各先暖身一次不算，閒置 5 秒。FS024 是 i3-1315U 加 Intel UHD Graphics，數字只能拿來比新舊兩版，不能代替實體電腦（使用者那台）的結果：
+
+| 情況 | 版本 | 次數 | 中位數 | 最小 | 最大 |
+| --- | --- | ---: | ---: | ---: | ---: |
+| `--fake-page` | `7efb361` | 15 | 712 ms | 694 ms | 753 ms |
+| `--fake-page` | `5c86d69` | 15 | 670 ms | 658 ms | 694 ms |
+| 連本機的假 SSH **站台** | `7efb361` | 12 | 711 ms | 689 ms | 756 ms |
+| 連本機的假 SSH **站台** | `5c86d69` | 12 | 668.5 ms | 655 ms | 687 ms |
+
+- 新版的中位數快約 42 ms。推測是少開一個主控台視窗，沒有查證。所以沒有用 commit 二分，也沒有改程式。
+- 連不連**站台**沒有差別。26 次開程式（含暖身），假站台都收到 `shell`，記錄檔都寫 `connection: Connected`。
+- **還不能解釋的**：FS024 上主控台視窗只早不到 200 ms，使用者的電腦上兩次的數字差 242～787 ms。`7efb361` 在那台電腦上的視窗多久才出現，沒有量過；三次之間差很多（420～908 ms）的原因也不知道。所以要在那台電腦上把兩版一起再量。
 
 #### 實體電腦量測（2026-12-18，#59）
 
@@ -453,6 +484,7 @@ notepad $result
 | 3 | 132 ms | 103.3 MB | 108.9 MB | 109.6 MB |
 
 - 跟虛擬機不一樣，private 比 working set 大，而且是虛擬機的兩倍（約 108 對 55 MB）。推測是實體顯示卡的驅動程式在這個程式裡配了記憶體，有一部分沒有放在實體記憶體裡；沒有查證。用哪一種算，都在 150 MB 以內。
+- 「視窗出現」那一欄量到的可能是主控台視窗，不能當成啟動時間，見上方「啟動時間為什麼從 121～178 ms 變成 420～908 ms」。記憶體的數字不受影響。
 - `Run 1` 是 178 ms，沒有出現虛擬機上「新檔案第一次開要 1～2 秒」的情況。不知道 `Run 1` 是不是這個檔案下載後第一次開（同一個資料夾已經有 `bbs-app.exe` 就不會重新下載）。
 
 #### 虛擬機量測與執行檔大小總覽
@@ -465,12 +497,14 @@ notepad $result
 | release 執行檔，純執行檔 | 34,895,360 bytes（約 33.3 MB） | |
 | release 執行檔，內嵌字型後 | 49,112,576 bytes（約 46.8 MB） | |
 
+兩列啟動時間是還會開主控台視窗的版本、用還沒改的腳本量的，量到的可能也是主控台視窗（#110），沒有重量。
+
 ### 怎麼量的（2026-12-18，#23，commit 401fff1）
 
 機器：Parallels 的 Windows 11 虛擬機（10.0.26300，4 個虛擬核心，16 GB），顯示卡是虛擬的。執行檔是虛擬機裡 `cargo build --release -p bbs-app` 編的 x86_64 版；CI 編的同一個 commit 是 49,115,136 bytes，差 2.5 KB。
 
 - **執行檔大小**：內嵌的字型是 `SarasaMonoTC-Regular.ttf`，14,215,024 bytes，用 `include_bytes!` 原樣放進去。把字型檔換成空檔再編一次，得到「純執行檔」的大小。兩個差 14,217,216 bytes，就是字型加上對齊。
-- **啟動時間和記憶體**（`scripts/measure-start-up.ps1`）：它開 `bbs-app.exe`，一直檢查這個程式有沒有看得見、沒被 DWM 藏起來的視窗，計時到視窗出現為止。計時從 PowerShell 叫 `Start-Process` 之前開始，每次檢查之間睡一下，Windows 的計時器約 15.6 ms 一格，所以數字最多多算十幾毫秒。量的是視窗出現，不是第一格畫完；再等一段時間，讀 working set（佔實體記憶體多少）和 private bytes（自己的、不跟別人共用的記憶體），最後結束程式。
+- **啟動時間和記憶體**（`scripts/measure-start-up.ps1`）：它開 `bbs-app.exe`，一直檢查這個程式有沒有看得見、沒被 DWM 藏起來的視窗，計時到視窗出現為止。2026-12-29 起跳過主控台視窗（類別 `ConsoleWindowClass` 和 `PseudoConsoleWindow`），只等程式自己的（#110）；這一節的數字是在那之前量的。計時從 PowerShell 叫 `Start-Process` 之前開始，每次檢查之間睡一下，Windows 的計時器約 15.6 ms 一格，所以數字最多多算十幾毫秒。量的是視窗出現，不是第一格畫完；再等一段時間，讀 working set（佔實體記憶體多少）和 private bytes（自己的、不跟別人共用的記憶體），最後結束程式。
 - **冷啟動**：每次都是新開的程式，但檔案已經在快取裡，不是開機後第一次開。
 - **連線閒置**：agent 不能連真的 PTT，所以在虛擬機裡跑 `cargo run -p bbs-net --example fake-ssh-server`（本機的假 SSH 站台，會送出錄下來的登入頁），把設定檔的第一個**站台**設成它印出來的位址，`APPDATA` 指到一個空資料夾。三次都連上、停在登入頁（假站台記到 `shell`，記錄檔寫 `connection: Connected`）。
 - **剛放好的執行檔（2026-12-18，commit 172427b）**：把同一個 `bbs-app.exe` 編好或複製到新的資料夾以後，第一次開要 1970、1931、977 ms，第二次就回到 106～117 ms。這台虛擬機開著 Microsoft Defender 的即時保護，推測是第一次執行時在掃描這個 47 MB 的新檔案，沒有查證。使用者下載新版以後的第一次開會碰到。這幾次只閒置 3 秒，working set 是 130～143 MB，比閒置 30 秒時多 10～20 MB。
@@ -488,26 +522,54 @@ working set 包含 D3D11、字型這些和別的程式共用的 DLL，所以比 
 
 ### 要真人試的
 
-> **還沒做的**：最後一段「開機後第一次開」。前面那段 2026-12-18（#59）做完，結果見上方「實體電腦量測」。
+> **還沒做的**：
+>
+> 1. 在 2026-12-18 和 2026-12-29 量的同一台實體電腦上，用改好的腳本再量一次（#110）。做完啟動時間才算定案。`7efb361` 的執行檔 2027-01-01 過期，**最好在那之前做**。
+> 2. 最後一段「開機後第一次開」。
 
-照 AGENTS.md，虛擬機的數字不能定案效能的題目，所以要真人在實體電腦上連 PTT 量。2026-12-18 量過一次，結果在上面「實體電腦量測」。要再量就用下面這段。
+照 AGENTS.md，FS024 和虛擬機的數字不能定案這一題，所以要真人在實體電腦上量。
 
-等這些改動合進 `main` 之後，在有 Windows 11 的實體電腦上做（不是 Mac 裡的 Parallels），要先裝好 `gh` 並用 `gh auth login` 登入。先把開著的 `bbs-app` 都關掉。打開開始功能表的「Windows PowerShell」，整段貼上。它會下載 `main` 最新一次全綠的 CI 編的正式版和量測腳本，開三次 `bbs-app`，每次連上設定裡第一個**站台**，停在登入頁 30 秒，再自己關掉。不用打帳號：
+等 #110 的改動合進 `main`、CI 全綠之後，在那台 Windows 11 的實體電腦上做（不是 FS024，也不是 Mac 裡的 Parallels），要先裝好 `gh` 並用 `gh auth login` 登入。先把開著的 `bbs-app` 都關掉。打開開始功能表的「Windows PowerShell」，整段貼上。它會下載 `7efb361` 和 `main` 最新一次全綠的 CI 編的正式版，還有量測腳本。先用 `--fake-page` 輪流開兩版各 6 次，不連**站台**；再開三次新版，每次連上設定裡第一個**站台**，停在登入頁 30 秒，再自己關掉。前後約 3 分鐘，不用打帳號（設定裡開了自動登入的話，它會自己登入）：
 
 ```powershell
 cd $env:TEMP
 $run = gh run list -R crytropy/ptt-gpui --branch main --event push --workflow ci.yml --status success -L 1 --json databaseId -q '.[0].databaseId'
 $folder = "ptt-gpui-v11-$run"
 if (-not (Test-Path "$folder\bbs-app.exe")) { gh run download $run -R crytropy/ptt-gpui -n bbs-app-windows -D $folder }
+$old = 'ptt-gpui-v11-50340437532'
+if (-not (Test-Path "$old\bbs-app.exe")) { gh run download 50340437532 -R crytropy/ptt-gpui -n bbs-app-windows -D $old }
 $commit = gh run view $run -R crytropy/ptt-gpui --json headSha -q '.headSha'
 $commit
-Invoke-WebRequest "https://raw.githubusercontent.com/crytropy/ptt-gpui/$commit/scripts/measure-start-up.ps1" -OutFile "$folder\measure-start-up.ps1"
-powershell -NoProfile -ExecutionPolicy Bypass -File "$folder\measure-start-up.ps1" -Exe "$folder\bbs-app.exe" -Runs 3 -IdleSeconds 30
+$measure = "$folder\measure-start-up.ps1"
+Invoke-WebRequest "https://raw.githubusercontent.com/crytropy/ptt-gpui/$commit/scripts/measure-start-up.ps1" -OutFile $measure
+if (-not (Select-String $measure -Pattern PseudoConsoleWindow -Quiet)) { 'STOP: this is the script from before #110' }
+foreach ($round in 1..6) { foreach ($build in $old, $folder) { if (Test-Path "$build\bbs-app.exe") { "round $round, $build"; powershell -NoProfile -ExecutionPolicy Bypass -File $measure -Exe "$build\bbs-app.exe" -Runs 1 -IdleSeconds 3 -Arguments --fake-page } } }
+powershell -NoProfile -ExecutionPolicy Bypass -File $measure -Exe "$folder\bbs-app.exe" -Runs 3 -IdleSeconds 30
 ```
 
-成功的樣子：先印出一串 40 個字的 commit，再印三行 `Run 1: window appeared after … ms; after 30 s idle: working set …`，每行的 working set 都小於 150 MB，`Run 2`、`Run 3` 的毫秒數小於 1000。剛下載的那次，`Run 1` 可能要 1～2 秒（見上面「剛放好的執行檔」），照實貼回來就好。把 commit 和三行貼給 agent，由它記進這一題。印出 `Close bbs-app first` 就是有 `bbs-app` 還開著，關掉再貼一次。
+成功的樣子：先印出一串 40 個字的 commit，沒有印 `STOP`。接著 12 段 `round …`，`ptt-gpui-v11-50340437532` 是舊版，另一個是新版，每段下面一行 `Run 1: window appeared after … ms`。最後三行 `Run 1`、`Run 2`、`Run 3: … after 30 s idle: working set …`，working set 都小於 150 MB，`Run 2`、`Run 3` 的毫秒數小於 1000。
 
-想量開機後第一次開，就重開機後第一件事貼上面那段，只看 `Run 1` 那一行。
+把 commit 和後面全部的行貼給 agent，由它記進這一題。它會丟掉 `round 1`（剛下載的檔案第一次開可能要 1～2 秒，見上面「剛放好的執行檔」），比兩版的中位數：
+
+- 差不多，或新版比較快：舊的數字量錯東西，在這台電腦上也成立，#110 定案。
+- 新版明顯比較慢：FS024 上看不出來的問題，要在這台電腦上用 commit 二分。
+
+出狀況時：
+
+- 只有新版的 `round`：`7efb361` 的執行檔過期了，`gh` 會先印錯誤。先把印出來的貼給 agent，它再想辦法給舊版的執行檔。
+- 印出 `STOP`：#110 的改動還沒進 `main`，這次的數字不算。
+- 印出 `Close bbs-app first`：有 `bbs-app` 還開著，關掉再貼一次。
+
+想量開機後第一次開：上面那段跑過以後重開機，第一件事打開「Windows PowerShell」，整段貼上。它只開一次新版，連設定裡第一個**站台**：
+
+```powershell
+cd $env:TEMP
+$folder = (Get-ChildItem ptt-gpui-v11-* -Directory | Where-Object Name -ne 'ptt-gpui-v11-50340437532' | Sort-Object CreationTime | Select-Object -Last 1).Name
+$folder
+powershell -NoProfile -ExecutionPolicy Bypass -File "$folder\measure-start-up.ps1" -Exe "$folder\bbs-app.exe" -Runs 1 -IdleSeconds 30
+```
+
+成功的樣子：印出資料夾名稱，再印一行 `Run 1: window appeared after … ms; after 30 s idle: working set …`。把兩行貼給 agent。
 
 ---
 
