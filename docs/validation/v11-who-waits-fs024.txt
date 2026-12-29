@@ -1,7 +1,7 @@
-# 2026-12-29, #113. Who makes some builds of bbs-app.exe wait before they run, and what it goes by. Fourteen probes on FS024, numbered 1 to 15 without a 7, none of them as an administrator.
+# 2026-12-29, #113. Who makes some builds of bbs-app.exe wait before they run, and what it goes by. Fifteen probes on FS024, numbered 1 to 16 without a 7, none of them as an administrator.
 # FS024: a real Windows 11 computer with a slow processor (i3-1315U) and Intel UHD Graphics. Only for one build against the other.
 # W is 5c86d69 (CI run 52430694851), a build that is made to wait. N is a2d7d1f (CI run 52344045224), a build that is not. The other builds are named by their commit.
-# Probes 1 to 12 and 15 ran from scripts kept on the Mac in /Users/crytropy/dev/_temp/issue-113/scripts; probes 13 and 14 ran in the clone, at the commit they print.
+# Probes 1 to 12 and 15 ran from scripts kept on the Mac in /Users/crytropy/dev/_temp/issue-113/scripts; probes 13, 14 and 16 ran in the clone, at the commit they print.
 # Probe 1 was run again after probe 15 with a shorter list of drivers and processes; that run is the one here. There is no probe 7: what it was to do is the last part of probe 13.
 # In probes 2 to 4, "processor" of powershell.exe includes a thread of the probe itself that samples all the time.
 
@@ -2117,3 +2117,50 @@ lines in all: 9
 16:18:43 W signed (49,233,760 bytes, written 16:00:11): 8 8 8 8 9 ms | endpointprotection.exe 12 13 13 13 15
 16:18:45 W (49,232,384 bytes, written 10:50:54): 379 376 389 378 376 ms | endpointprotection.exe 388 386 410 389 387
 16:18:45 N (49,234,944 bytes, written 13:16:13): 7 7 7 7 7 ms | endpointprotection.exe 12 12 11 12 11
+
+##### Probe 16. After the review the script changed (commit c4bc1f1): it stops when it cannot end the process it made, stops in 32-bit PowerShell, and takes paths without -Rounds in front. The script and the paste block of V-11 once more.
+# FS024: a real Windows 11 computer with a slow processor (i3-1315U) and Intel UHD Graphics. tester is not an administrator.
+clone at: c4bc1f1fd4f70c9c753c0a771a026e60f51f885b
+== the script with two paths and no -Rounds: 8 rounds are the default, the first 6 lines
+16:26:44 round 1, C:\src\_issue-110\builds\52344045224\bbs-app.exe: made in 7 ms; processor: endpointprotection.exe 8 ms, powershell.exe 7 ms
+16:26:44 round 1, C:\src\_issue-110\new-5c86d69\bbs-app.exe: made in 365 ms; processor: endpointprotection.exe 365 ms, fshoster64.exe 167 ms, System 28 ms, powershell.exe 6 ms, svchost.exe 5 ms
+16:26:44 round 2, C:\src\_issue-110\builds\52344045224\bbs-app.exe: made in 5 ms; processor: endpointprotection.exe 8 ms, fshoster64.exe 6 ms, powershell.exe 4 ms
+16:26:44 round 2, C:\src\_issue-110\new-5c86d69\bbs-app.exe: made in 365 ms; processor: endpointprotection.exe 372 ms, fshoster64.exe 368 ms, svchost.exe 29 ms, System 27 ms, WmiPrvSE.exe 7 ms, powershell.exe 6 ms
+16:26:44 round 3, C:\src\_issue-110\builds\52344045224\bbs-app.exe: made in 5 ms; processor: endpointprotection.exe 7 ms, fshoster64.exe 7 ms, powershell.exe 7 ms
+16:26:45 round 3, C:\src\_issue-110\new-5c86d69\bbs-app.exe: made in 362 ms; processor: endpointprotection.exe 370 ms, fshoster64.exe 367 ms, System 15 ms, powershell.exe 5 ms
+== the script in 32-bit PowerShell
+Run this in 64-bit PowerShell: it reads the process list of 64-bit Windows.
+exit code: 1
+== the script on a file that is not a program
+C:\src\ptt-gpui\scripts\watch-process-start.ps1 : Exception calling "Start" with "2" argument(s): "%1 is not a valid Win32 application"
+exit code: 1
+== the paste block, the two builds already in TEMP; it goes in through standard input
+antivirus: F-Secure, Windows Defender
+16:26:51 round 1, C:\Users\tester\AppData\Local\Temp\ptt-gpui-v11-who\a2d7d1f\bbs-app.exe: made in 95 ms; processor: endpointprotection.exe 40 ms, powershell.exe 24 ms, System 23 ms, csrss.exe 3 ms, svchost.exe 3 ms, AdobeCollabSync.exe 2 ms
+16:26:52 round 1, C:\Users\tester\AppData\Local\Temp\ptt-gpui-v11-who\5c86d69\bbs-app.exe: made in 1,103 ms; processor: endpointprotection.exe 712 ms, System 67 ms, powershell.exe 12 ms, svchost.exe 10 ms, AdobeCollabSync.exe 3 ms, hc.exe 3 ms, csrss.exe 3 ms
+16:26:52 round 1, C:\Users\tester\AppData\Local\Temp\ptt-gpui-v11-who\5c86d69-one-byte-more\bbs-app.exe: made in 49 ms; processor: endpointprotection.exe 24 ms, powershell.exe 17 ms, System 10 ms, csrss.exe 3 ms, svchost.exe 2 ms
+16:26:52 round 2, C:\Users\tester\AppData\Local\Temp\ptt-gpui-v11-who\a2d7d1f\bbs-app.exe: made in 6 ms; processor: endpointprotection.exe 19 ms, powershell.exe 8 ms
+16:26:53 round 2, C:\Users\tester\AppData\Local\Temp\ptt-gpui-v11-who\5c86d69\bbs-app.exe: made in 363 ms; processor: endpointprotection.exe 755 ms, svchost.exe 29 ms, System 19 ms, WmiPrvSE.exe 7 ms, powershell.exe 7 ms
+16:26:53 round 2, C:\Users\tester\AppData\Local\Temp\ptt-gpui-v11-who\5c86d69-one-byte-more\bbs-app.exe: made in 7 ms; processor: endpointprotection.exe 9 ms, powershell.exe 5 ms, System 3 ms
+16:26:53 round 3, C:\Users\tester\AppData\Local\Temp\ptt-gpui-v11-who\a2d7d1f\bbs-app.exe: made in 6 ms; processor: endpointprotection.exe 9 ms, powershell.exe 6 ms
+16:26:53 round 3, C:\Users\tester\AppData\Local\Temp\ptt-gpui-v11-who\5c86d69\bbs-app.exe: made in 365 ms; processor: endpointprotection.exe 373 ms, System 22 ms, powershell.exe 7 ms, svchost.exe 4 ms
+16:26:53 round 3, C:\Users\tester\AppData\Local\Temp\ptt-gpui-v11-who\5c86d69-one-byte-more\bbs-app.exe: made in 5 ms; processor: powershell.exe 8 ms, endpointprotection.exe 7 ms
+16:26:53 round 4, C:\Users\tester\AppData\Local\Temp\ptt-gpui-v11-who\a2d7d1f\bbs-app.exe: made in 5 ms; processor: endpointprotection.exe 8 ms, powershell.exe 5 ms
+16:26:53 round 4, C:\Users\tester\AppData\Local\Temp\ptt-gpui-v11-who\5c86d69\bbs-app.exe: made in 359 ms; processor: endpointprotection.exe 369 ms, fshoster64.exe 343 ms, System 18 ms, powershell.exe 7 ms, svchost.exe 5 ms
+16:26:53 round 4, C:\Users\tester\AppData\Local\Temp\ptt-gpui-v11-who\5c86d69-one-byte-more\bbs-app.exe: made in 5 ms; processor: endpointprotection.exe 7 ms, fshoster64.exe 7 ms, powershell.exe 3 ms
+16:26:53 round 5, C:\Users\tester\AppData\Local\Temp\ptt-gpui-v11-who\a2d7d1f\bbs-app.exe: made in 5 ms; processor: powershell.exe 12 ms, fshoster64.exe 7 ms, endpointprotection.exe 7 ms
+16:26:54 round 5, C:\Users\tester\AppData\Local\Temp\ptt-gpui-v11-who\5c86d69\bbs-app.exe: made in 358 ms; processor: endpointprotection.exe 367 ms, fshoster64.exe 362 ms, powershell.exe 28 ms, System 17 ms, svchost.exe 4 ms
+16:26:54 round 5, C:\Users\tester\AppData\Local\Temp\ptt-gpui-v11-who\5c86d69-one-byte-more\bbs-app.exe: made in 6 ms; processor: endpointprotection.exe 9 ms, fshoster64.exe 9 ms, powershell.exe 4 ms
+16:26:54 round 6, C:\Users\tester\AppData\Local\Temp\ptt-gpui-v11-who\a2d7d1f\bbs-app.exe: made in 5 ms; processor: endpointprotection.exe 8 ms, fshoster64.exe 7 ms, powershell.exe 5 ms
+16:26:54 round 6, C:\Users\tester\AppData\Local\Temp\ptt-gpui-v11-who\5c86d69\bbs-app.exe: made in 361 ms; processor: endpointprotection.exe 375 ms, fshoster64.exe 221 ms, System 25 ms, powershell.exe 6 ms, svchost.exe 3 ms
+16:26:54 round 6, C:\Users\tester\AppData\Local\Temp\ptt-gpui-v11-who\5c86d69-one-byte-more\bbs-app.exe: made in 6 ms; processor: endpointprotection.exe 9 ms, powershell.exe 5 ms
+16:26:54 round 7, C:\Users\tester\AppData\Local\Temp\ptt-gpui-v11-who\a2d7d1f\bbs-app.exe: made in 7 ms; processor: endpointprotection.exe 11 ms, powershell.exe 6 ms
+16:26:55 round 7, C:\Users\tester\AppData\Local\Temp\ptt-gpui-v11-who\5c86d69\bbs-app.exe: made in 370 ms; processor: endpointprotection.exe 376 ms, svchost.exe 34 ms, System 21 ms, WmiPrvSE.exe 13 ms, powershell.exe 7 ms
+16:26:55 round 7, C:\Users\tester\AppData\Local\Temp\ptt-gpui-v11-who\5c86d69-one-byte-more\bbs-app.exe: made in 5 ms; processor: endpointprotection.exe 8 ms, powershell.exe 4 ms
+16:26:55 round 8, C:\Users\tester\AppData\Local\Temp\ptt-gpui-v11-who\a2d7d1f\bbs-app.exe: made in 5 ms; processor: endpointprotection.exe 7 ms, powershell.exe 7 ms
+16:26:55 round 8, C:\Users\tester\AppData\Local\Temp\ptt-gpui-v11-who\5c86d69\bbs-app.exe: made in 365 ms; processor: endpointprotection.exe 373 ms, System 17 ms, powershell.exe 7 ms
+16:26:55 round 8, C:\Users\tester\AppData\Local\Temp\ptt-gpui-v11-who\5c86d69-one-byte-more\bbs-app.exe: made in 4 ms; processor: endpointprotection.exe 7 ms, powershell.exe 5 ms, System 3 ms
+DONE
+took 7 s
+== left behind
+(end of list)
