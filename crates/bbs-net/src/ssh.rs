@@ -1,3 +1,5 @@
+use std::fs::File;
+use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
@@ -209,8 +211,14 @@ struct Checker {
 
 impl Checker {
     fn remembered(&self) -> Result<Vec<PublicKey>, NetError> {
+        let kept_open_while_read = match File::open(&self.known_hosts) {
+            Ok(file) => file,
+            Err(error) if error.kind() == ErrorKind::NotFound => return Ok(Vec::new()),
+            Err(error) => return Err(NetError::KnownHosts(error.into())),
+        };
         let lines = known_host_keys_path(&self.host, self.port, &self.known_hosts)
             .map_err(NetError::KnownHosts)?;
+        drop(kept_open_while_read);
         Ok(lines.into_iter().map(|(_, key)| key).collect())
     }
 

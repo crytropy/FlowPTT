@@ -1,6 +1,6 @@
-use std::io::{Read, Write};
+use std::io::{ErrorKind, Read, Write};
 use std::net::{Shutdown, TcpListener, TcpStream};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::Arc;
 use std::time::Duration;
@@ -38,6 +38,31 @@ fn known_hosts_remembering(key: &str, server: &FakeSshServer, name: &str) -> (Pa
 
 fn trusting_first_key(endpoint: SshEndpoint, name: &str) -> ConnectOptions {
     ConnectOptions::new(endpoint).known_hosts(known_hosts_file(name))
+}
+
+#[cfg(windows)]
+fn while_locked<T>(file: &Path, act: impl FnOnce() -> T) -> T {
+    use std::os::windows::fs::OpenOptionsExt;
+
+    let lock = std::fs::OpenOptions::new()
+        .read(true)
+        .share_mode(0)
+        .open(file)
+        .unwrap();
+    let result = act();
+    drop(lock);
+    result
+}
+
+#[cfg(unix)]
+fn while_locked<T>(file: &Path, act: impl FnOnce() -> T) -> T {
+    use std::fs::{Permissions, set_permissions};
+    use std::os::unix::fs::PermissionsExt;
+
+    set_permissions(file, Permissions::from_mode(0o000)).unwrap();
+    let result = act();
+    set_permissions(file, Permissions::from_mode(0o600)).unwrap();
+    result
 }
 
 fn listen() -> (TcpListener, SshEndpoint) {
@@ -99,6 +124,38 @@ fn a_host_key_that_cannot_be_remembered_is_not_trusted() {
         "{outcome:?}"
     );
     assert!(server.requests().is_empty(), "{:?}", server.requests());
+}
+
+#[test]
+fn a_known_hosts_file_that_cannot_be_opened_stops_the_connection_before_it_starts() {
+    let (listener, endpoint) = listen();
+    let known_hosts = known_hosts_file("locked");
+    let remembered = format!("[127.0.0.1]:{} {SITE_ECDSA_KEY}\n", endpoint.port());
+    std::fs::write(&known_hosts, &remembered).unwrap();
+    let options = ConnectOptions::new(endpoint)
+        .known_hosts(&known_hosts)
+        .connect_timeout(Duration::from_secs(1));
+
+    let (opened, outcome) = while_locked(&known_hosts, || {
+        let opened = std::fs::File::open(&known_hosts);
+        (opened, connect(options).worker.join().unwrap())
+    });
+
+    assert!(
+        opened.is_err(),
+        "the file still opens; root ignores file permissions"
+    );
+    assert!(
+        matches!(outcome, Err(NetError::KnownHosts(_))),
+        "{outcome:?}"
+    );
+    listener.set_nonblocking(true).unwrap();
+    let visitor = listener.accept();
+    assert!(
+        matches!(&visitor, Err(error) if error.kind() == ErrorKind::WouldBlock),
+        "{visitor:?}"
+    );
+    assert_eq!(std::fs::read_to_string(&known_hosts).unwrap(), remembered);
 }
 
 #[test]
