@@ -1,0 +1,31 @@
+# 2026-12-29, #113. The person's physical Windows 11 computer, in Windows PowerShell. Not an administrator.
+# First the paste block of V-11 as merged in 23f1497: it printed "antivirus: F-Secure, Windows Defender", then "Run this in 64-bit PowerShell: it reads the process list of 64-bit Windows." and "STOP: the script gave up, the reason is above". The PowerShell was a 32-bit one.
+# Then, in the same window, the last lines of the block with the 64-bit PowerShell started by its sysnative path; that output is below. scripts/watch-process-start.ps1 is of commit c4bc1f1.
+# a2d7d1f: CI run 52344045224. 5c86d69: CI run 52430694851. 5c86d69-one-byte-more: 5c86d69 with one zero byte added after the end.
+# Kept in every line: the programs of F-Secure and Avira, Microsoft Defender, System, and the powershell.exe of the script. Left out: every other program, most of them the person's own (a browser, chat and music programs and the like); the line says how many and the processor time of the busiest. No line of the paste had MsMpEng.exe or fshoster64.exe.
+
+16:53:23 round 1, F:\Temp\ptt-gpui-v11-who\a2d7d1f\bbs-app.exe: made in 20 ms; processor: endpointprotection.exe 30 ms, powershell.exe 8 ms; 3 other programs left out, the busiest 10 ms
+16:53:23 round 1, F:\Temp\ptt-gpui-v11-who\5c86d69\bbs-app.exe: made in 584 ms; processor: endpointprotection.exe 576 ms, System 49 ms, powershell.exe 10 ms; 16 other programs left out, the busiest 233 ms
+16:53:23 round 1, F:\Temp\ptt-gpui-v11-who\5c86d69-one-byte-more\bbs-app.exe: made in 29 ms; processor: endpointprotection.exe 41 ms, powershell.exe 8 ms, System 2 ms; 4 other programs left out, the busiest 16 ms
+16:53:23 round 2, F:\Temp\ptt-gpui-v11-who\a2d7d1f\bbs-app.exe: made in 3 ms; processor: endpointprotection.exe 16 ms, powershell.exe 5 ms; 1 other programs left out, the busiest 6 ms
+16:53:23 round 2, F:\Temp\ptt-gpui-v11-who\5c86d69\bbs-app.exe: made in 137 ms; processor: endpointprotection.exe 279 ms, System 27 ms, powershell.exe 2 ms; 8 other programs left out, the busiest 58 ms
+16:53:23 round 2, F:\Temp\ptt-gpui-v11-who\5c86d69-one-byte-more\bbs-app.exe: made in 2 ms; processor: endpointprotection.exe 8 ms, powershell.exe 2 ms; 1 other programs left out, the busiest 5 ms
+16:53:23 round 3, F:\Temp\ptt-gpui-v11-who\a2d7d1f\bbs-app.exe: made in 2 ms; processor: endpointprotection.exe 10 ms; 1 other programs left out, the busiest 5 ms
+16:53:24 round 3, F:\Temp\ptt-gpui-v11-who\5c86d69\bbs-app.exe: made in 147 ms; processor: endpointprotection.exe 274 ms, SentryEye.exe 176 ms, System 20 ms, powershell.exe 8 ms; 10 other programs left out, the busiest 69 ms
+16:53:24 round 3, F:\Temp\ptt-gpui-v11-who\5c86d69-one-byte-more\bbs-app.exe: made in 3 ms; processor: SentryEye.exe 18 ms, powershell.exe 6 ms, endpointprotection.exe 4 ms; 1 other programs left out, the busiest 5 ms
+16:53:24 round 4, F:\Temp\ptt-gpui-v11-who\a2d7d1f\bbs-app.exe: made in 2 ms; processor: SentryEye.exe 11 ms, powershell.exe 6 ms, endpointprotection.exe 4 ms
+16:53:24 round 4, F:\Temp\ptt-gpui-v11-who\5c86d69\bbs-app.exe: made in 138 ms; processor: SentryEye.exe 284 ms, endpointprotection.exe 141 ms, System 13 ms, powershell.exe 6 ms; 7 other programs left out, the busiest 131 ms
+16:53:24 round 4, F:\Temp\ptt-gpui-v11-who\5c86d69-one-byte-more\bbs-app.exe: made in 2 ms; processor: SentryEye.exe 14 ms, powershell.exe 5 ms, endpointprotection.exe 4 ms; 1 other programs left out, the busiest 17 ms
+16:53:24 round 5, F:\Temp\ptt-gpui-v11-who\a2d7d1f\bbs-app.exe: made in 2 ms; processor: powershell.exe 9 ms, SentryEye.exe 9 ms, endpointprotection.exe 4 ms, System 2 ms; 1 other programs left out, the busiest 13 ms
+16:53:24 round 5, F:\Temp\ptt-gpui-v11-who\5c86d69\bbs-app.exe: made in 145 ms; processor: SentryEye.exe 295 ms, endpointprotection.exe 147 ms, System 15 ms, powershell.exe 7 ms; 6 other programs left out, the busiest 278 ms
+16:53:24 round 5, F:\Temp\ptt-gpui-v11-who\5c86d69-one-byte-more\bbs-app.exe: made in 2 ms; processor: SentryEye.exe 12 ms, powershell.exe 5 ms, endpointprotection.exe 4 ms; 1 other programs left out, the busiest 8 ms
+16:53:24 round 6, F:\Temp\ptt-gpui-v11-who\a2d7d1f\bbs-app.exe: made in 2 ms; processor: SentryEye.exe 9 ms, powershell.exe 4 ms, endpointprotection.exe 3 ms
+16:53:24 round 6, F:\Temp\ptt-gpui-v11-who\5c86d69\bbs-app.exe: made in 139 ms; processor: SentryEye.exe 282 ms, endpointprotection.exe 141 ms, System 19 ms, powershell.exe 7 ms; 4 other programs left out, the busiest 91 ms
+16:53:24 round 6, F:\Temp\ptt-gpui-v11-who\5c86d69-one-byte-more\bbs-app.exe: made in 3 ms; processor: SentryEye.exe 10 ms, endpointprotection.exe 5 ms, powershell.exe 3 ms; 1 other programs left out, the busiest 5 ms
+16:53:24 round 7, F:\Temp\ptt-gpui-v11-who\a2d7d1f\bbs-app.exe: made in 2 ms; processor: SentryEye.exe 7 ms, powershell.exe 3 ms, endpointprotection.exe 3 ms
+16:53:24 round 7, F:\Temp\ptt-gpui-v11-who\5c86d69\bbs-app.exe: made in 140 ms; processor: SentryEye.exe 284 ms, endpointprotection.exe 143 ms, System 13 ms, powershell.exe 5 ms; 7 other programs left out, the busiest 59 ms
+16:53:24 round 7, F:\Temp\ptt-gpui-v11-who\5c86d69-one-byte-more\bbs-app.exe: made in 2 ms; processor: SentryEye.exe 10 ms, endpointprotection.exe 3 ms, powershell.exe 3 ms
+16:53:24 round 8, F:\Temp\ptt-gpui-v11-who\a2d7d1f\bbs-app.exe: made in 2 ms; processor: SentryEye.exe 8 ms, endpointprotection.exe 3 ms, powershell.exe 3 ms
+16:53:24 round 8, F:\Temp\ptt-gpui-v11-who\5c86d69\bbs-app.exe: made in 143 ms; processor: SentryEye.exe 291 ms, endpointprotection.exe 145 ms, System 25 ms, powershell.exe 6 ms; 7 other programs left out, the busiest 57 ms
+16:53:24 round 8, F:\Temp\ptt-gpui-v11-who\5c86d69-one-byte-more\bbs-app.exe: made in 2 ms; processor: SentryEye.exe 10 ms, endpointprotection.exe 4 ms, powershell.exe 3 ms; 1 other programs left out, the busiest 5 ms
+DONE

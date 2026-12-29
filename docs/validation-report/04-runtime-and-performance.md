@@ -435,9 +435,9 @@ notepad $result
 
 ## V-11 資源用量多少？
 
-> **結論**：**可以**。啟動通常在 1 秒內，但有幾版的執行檔（包括 `5c86d69`）在程式開始跑之前會被多等一段。在 FS024（處理器慢）上查到是防毒軟體：Windows 每次建會被等的那幾版時，F-Secure 裡 Avira 的掃描服務都要先算約 0.4 秒（#113）。使用者的電腦上是不是同一個程式，還沒確認  
-> **依據**：真人在實體 Windows 電腦上用正式版量過。`5c86d69` 連 PTT，視窗 **403～908 ms** 出現（2026-12-29，兩批共 6 次；403～711 ms 那批是螢幕縮放 200%，更早的那批沒有記）；閒置 30 秒後 working set 約 **105 MB**、private 約 **108 MB**，在 150 MB 的門檻內。同一天在 200% 下用 `--fake-page` 把 `7efb361` 到 `5c86d69` 的九版輪流量，檔案一樣新，拿掉偶爾特別慢的以後，中位數是 `7efb361` 400.5 ms、`5c86d69` **447 ms**：程式開始跑以後快了 94 ms，開始跑之前多等了 138 ms。`5c86d69` 18 次裡另外有 7 次再多等約 335 ms，總共 753～809 ms。九版共 171 次，超過 1 秒的只有一次：`b71ea31` 的 **2759 ms**，其中 2386 ms 在程式開始跑之前。剛下載或剛編好的執行檔第一次開可能超過 1 秒：虛擬機上要 1～2 秒；FS024（處理器慢，Intel UHD Graphics）42 次裡 21 次超過，最久 19.6 秒；使用者的電腦上九個剛複製的檔案是 371～955 ms，沒有超過。開機後第一次開還沒量。誰讓它等是在 FS024（處理器慢，Intel UHD Graphics）上查的：`5c86d69` 被等的那段時間，`endpointprotection.exe` 用掉的處理器時間跟等的時間一樣長，每一次都這樣的只有它（2026-12-29，#113）。  
-> **還差一步**：在使用者的電腦上確認讓它等的是不是同一個程式（#113），還有開機後第一次開，見下方「要真人試的」。
+> **結論**：**可以**。啟動通常在 1 秒內，但有幾版的執行檔（包括 `5c86d69`）在程式開始跑之前會被多等一段。查到是防毒軟體：Windows 每次建會被等的那幾版時，F-Secure 裡 Avira 的掃描服務都要先算一陣子，使用者的電腦上約 0.14 秒，FS024（處理器慢）上約 0.4 秒（#113）。使用者決定暫不處理，當成已知的情況（2026-12-29）  
+> **依據**：真人在實體 Windows 電腦上用正式版量過。`5c86d69` 連 PTT，視窗 **403～908 ms** 出現（2026-12-29，兩批共 6 次；403～711 ms 那批是螢幕縮放 200%，更早的那批沒有記）；閒置 30 秒後 working set 約 **105 MB**、private 約 **108 MB**，在 150 MB 的門檻內。同一天在 200% 下用 `--fake-page` 把 `7efb361` 到 `5c86d69` 的九版輪流量，檔案一樣新，拿掉偶爾特別慢的以後，中位數是 `7efb361` 400.5 ms、`5c86d69` **447 ms**：程式開始跑以後快了 94 ms，開始跑之前多等了 138 ms。`5c86d69` 18 次裡另外有 7 次再多等約 335 ms，總共 753～809 ms。九版共 171 次，超過 1 秒的只有一次：`b71ea31` 的 **2759 ms**，其中 2386 ms 在程式開始跑之前。剛下載或剛編好的執行檔第一次開可能超過 1 秒：虛擬機上要 1～2 秒；FS024（處理器慢，Intel UHD Graphics）42 次裡 21 次超過，最久 19.6 秒；使用者的電腦上九個剛複製的檔案是 371～955 ms，沒有超過。開機後第一次開還沒量。誰讓它等是在 FS024（處理器慢，Intel UHD Graphics）上查的：`5c86d69` 被等的那段時間，`endpointprotection.exe` 用掉的處理器時間跟等的時間一樣長，每一次都這樣的只有它；使用者的電腦上 `5c86d69` 建程式比 `a2d7d1f` 多 138 ms，也是它在算（2026-12-29，#113）。  
+> **還差一步**：開機後第一次開，見下方「要真人試的」。
 >
 > **2026-12-29 補充（#110）**：2026-12-18 的 121～178 ms 不是啟動時間。在使用者的電腦上也看到了：舊腳本在程式自己的視窗出現之前就停。
 
@@ -600,7 +600,7 @@ notepad $result
 
 **還不能解釋的**：
 
-- 防毒軟體為什麼把那四個檔案認成每次都要檢查，另外五個不用（#113 查到是誰，沒查到為什麼）。
+- 防毒軟體為什麼讓那四個檔案每次都等，另外五個不用（#113 查到是誰，兩台電腦都是，沒查到為什麼）。
 - 約一分鐘一次、再多等約 325 ms 的那一種，是誰讓它等：2026-12-29 下午沒有再出現，查不到。
 - 使用者的電腦上 `b71ea31` 那一次 2759 ms，為什麼比別的慢的還要久那麼多。
 - 使用者的電腦上，同一天兩次量的總共時間為什麼不一樣（`7efb361` 329 和 400.5 ms，`5c86d69` 424.5 和 447 ms）。檔案新舊說得通，沒有分開試。
@@ -608,13 +608,13 @@ notepad $result
 
 #### 誰讓執行檔多等（2026-12-29，#113）
 
-這一節的數字全部來自 FS024：實體 Windows 11，i3-1315U（處理器慢）加 Intel UHD Graphics，只能拿來比各版之間。agent 用 `tester` 帳號跑，不是系統管理員。每一次的完整輸出見 [v11-who-waits-fs024.txt](../validation/v11-who-waits-fs024.txt)，下面寫的 Probe 是那個檔案裡的段落。使用者的電腦上是不是同一個程式，還沒有確認，步驟在「[要真人試的](#要真人試的)」。
+這一節的數字幾乎都來自 FS024：實體 Windows 11，i3-1315U（處理器慢）加 Intel UHD Graphics，只能拿來比各版之間。agent 用 `tester` 帳號跑，不是系統管理員。每一次的完整輸出見 [v11-who-waits-fs024.txt](../validation/v11-who-waits-fs024.txt)，下面寫的 Probe 是那個檔案裡的段落。只有「使用者的電腦上也是它」那一段是使用者的實體電腦上的。
 
 #113 原本要用 Windows 內建的 `wpr` 錄。`wpr` 要系統管理員，`tester` 不是，所以改用不必是系統管理員的做法：
 
 - 在叫 Windows 建程式的那個呼叫前後，各讀一次整台電腦每個程式用掉的處理器時間和 I/O 次數（`NtQuerySystemInformation`，一般使用者讀得到）。相減就是呼叫進行時每個程式做了多少。
 - 同時用另一條執行緒一直看：發出呼叫的那條執行緒是在跑還是在等。
-- repo 裡的 `scripts/watch-process-start.ps1` 是只留前後兩次讀數的版本：把程式建成暫停的、還沒跑就結束掉，印出這段時間每個程式的處理器時間。「要真人試的」用的是它。
+- repo 裡的 `scripts/watch-process-start.ps1` 是只留前後兩次讀數的版本：把程式建成暫停的、還沒跑就結束掉，印出這段時間每個程式的處理器時間。真人步驟用的是它。
 - 下面的 `W` 是 `5c86d69`（會被等），`N` 是 `a2d7d1f`（不會）。
 
 **多等的時候，在算的是 F-Secure 裡的掃描服務 `endpointprotection.exe`**（Probe 2，兩版輪流，每種做法各 8 次，都是中位數）：
@@ -638,6 +638,21 @@ notepad $result
 - **等在 Windows 建程式的那一步，程式自己一行都還沒跑。** 建成暫停的程式沒有跑過任何自己的程式碼，一樣被等；只打開、只讀、只建映像都不等。這跟 #110 量到的「多的在 `Start-Process` 回來以前」是同一件事。
 - **它是什麼**（Probe 1、6）：`C:\Program Files\F-Secure\TOTAL\epp\Endpoint Protection SDK\endpointprotection.exe`，Avira Operations GmbH 的「Endpoint Protection Service」1.0.2611.11751。F-Secure TOTAL 用的是 Avira 的掃描引擎，即時防護開著；同一個資料夾的 `SentryEye.exe` 和 Avira 的過濾驅動程式 `rtp1.sys`、`rtp2.sys`、`BdSentry.sys` 也在跑。Microsoft Defender 沒有在跑（`WinDefend` 是停的），Smart App Control 是關的。
 - **沒查到的**：是哪一個驅動程式把那條執行緒留在核心裡。那要 `wpr` 或除錯工具，都要系統管理員。
+
+**使用者的電腦上也是它**（2026-12-29，使用者的實體 Windows 11 電腦，不是系統管理員）。照「[已驗證的真人步驟](#已驗證的真人步驟v-11)」的「讓執行檔多等的是不是同一個程式」做：三個檔案輪流建成暫停的程式 8 回，丟掉 `round 1`，各 7 次。輸出見 [v11-who-waits-person-windows-physical.txt](../validation/v11-who-waits-person-windows-physical.txt)；使用者自己開的程式沒有放進去，只留它們有幾個、最忙的一個用了多久。
+
+| 檔案 | `made in` 的中位數 | 7 次 | 同一行的 `endpointprotection.exe` | 同一行的 `SentryEye.exe` |
+| --- | ---: | ---: | --- | --- |
+| `a2d7d1f` | 2 ms | 2～3 ms | 3～16 ms | 0～11 ms |
+| `5c86d69` | **140 ms** | 137～147 ms | 五次 141～147 ms，兩次 274、279 ms | 一次沒有，一次 176 ms，五次 282～295 ms |
+| `5c86d69` 多一個零位元組 | 2 ms | 2～3 ms | 3～8 ms | 0～18 ms |
+
+- **照先寫好的規則是第一列，跟 FS024 一樣。** `5c86d69` 比 `a2d7d1f` 多 138 ms，超過 70 ms 的門檻，也跟 #110 在這台電腦上量到的 138 ms 一樣。那 7 行裡 `endpointprotection.exe` 的處理器時間有五次跟多出來的時間差不多，兩次約兩倍。
+- `SentryEye.exe` 也常跟著動，多半是兩倍，跟 FS024 上看到的一樣；有一次它沒有動，等得一樣久（137 ms）。
+- Microsoft Defender 的 `MsMpEng.exe` 和 `fshoster64.exe`，24 行裡一次都沒有列出來，就是每次都不到 2 ms。
+- 其他程式最忙的一個，在 `5c86d69` 那 7 行是 57～278 ms，每次不一樣，沒有跟著多等的時間走。
+- **多一個零位元組的副本不被等**，跟 `a2d7d1f` 一樣是 2 ms：這台電腦上結尾也有關係。
+- 沒有確認的：是哪個驅動程式；約一分鐘一次的那一種，這次每個檔案只連開 8 次、前後 1 秒多，看不到。
 
 **別的程式幾乎不用等**（Probe 3，各 4 次建成暫停的，中位數）：`cmd.exe` 5.9 ms、`git.exe` 6.5 ms、`hc.exe` 6.5 ms、`rustc.exe` 6.6 ms、`cargo.exe` 6.8 ms、`notepad.exe` 60.8 ms。`cargo.exe`（12.9 MB）和 `rustc.exe` 沒有簽章，也不用等，所以不是「沒簽章就等」。`bbs-app` 的除錯版（`target\debug\bbs-app.exe`，86 MB）也被等，四次是 1407、1099、525、520 ms。
 
@@ -683,10 +698,10 @@ notepad $result
 **所以**：
 
 - 多等的時間，是 F-Secure 的掃描服務（Avira 的引擎）在算：Windows 每次建會被等的那幾版，它都要先算一陣子，算完程式才建得起來。它在算什麼，看不到。這不是程式自己的程式碼跑得慢。哪一版會被挑上，九版裡看不出規則；改程式能不能避開，沒有試。
-- FS024 上，`W` 建程式的中位數是 387～427 ms，`N` 是 16～26 ms（Probe 2）。使用者的電腦上多等約 138 ms（#110 量的），是不是同一個程式在算，要照「[要真人試的](#要真人試的)」確認。
+- FS024 上，`W` 建程式的中位數是 387～427 ms，`N` 是 16～26 ms（Probe 2）。使用者的電腦上 `5c86d69` 是 140 ms、`a2d7d1f` 是 2 ms，多的 138 ms 也是它在算。
 - **簽章有沒有用，這裡不能下結論。** 沒有電腦信任的簽章就讓 `W` 不被等（頭一兩次還是等了約 365 ms），但多一個零位元組也一樣，所以看到的可能只是「檔案的結尾變了」。用受信任的憑證簽，沒有試。
-- **#113 寫的 `wpr` 沒有跑。** 它要系統管理員，FS024 的說明寫這種事請使用者做；這一節是用不必是系統管理員的做法查的，還沒有問過使用者要不要補跑。要知道是哪個驅動程式把執行緒留住、第一次開的那十幾秒在做什麼，就要請使用者用系統管理員在 FS024 上錄。
-- 處不處理，由使用者決定：當成已知的情況記下來、替執行檔簽章、向 F-Secure 回報，或是先補跑 `wpr`。
+- **#113 寫的 `wpr` 沒有跑。** 它要系統管理員，FS024 的說明寫這種事請使用者做；這一節是用不必是系統管理員的做法查的，後來也沒有補跑。要知道是哪個驅動程式把執行緒留住、第一次開的那十幾秒在做什麼，就要請使用者用系統管理員在 FS024 上錄。
+- **使用者決定暫不處理（2026-12-29）。** 當成已知的情況：裝了 F-Secure 的電腦上，有些版本的執行檔每次開會多等一下，啟動還是在 1 秒內。沒有做的有三件：替執行檔簽章、向 F-Secure 回報、補跑 `wpr`。以後要處理，從這三件開始。
 
 查這一節用的腳本留在 Mac 的 `/Users/crytropy/dev/_temp/issue-113/scripts/`。FS024 上留了三個不被等的副本，在 `C:\src\_issue-113\keep\`，其他副本量完就刪了。
 
@@ -752,10 +767,25 @@ working set 包含 D3D11、字型這些和別的程式共用的 DLL，所以比 
 
 > **還沒做的**：
 >
-> 1. 在使用者的電腦上確認，讓執行檔在開始跑之前多等的是不是同一個程式（#113），見下面。FS024 上查到的是 F-Secure 裡的 `endpointprotection.exe`。
-> 2. 開機後第一次開，見下面。
+> 1. 開機後第一次開，見下面。
 
-#### 讓執行檔多等的是不是同一個程式
+#### 開機後第一次開
+
+想量的話，在 2026-12-29 量過九版的那台 Windows 11 實體電腦上做（不是 FS024，也不是 Mac 裡的 Parallels）。執行檔和腳本用那次留在 `TEMP` 裡的，不會重新下載。重開機，第一件事打開開始功能表的「Windows PowerShell」，整段貼上。它只開一次 `5c86d69`，連設定裡第一個**站台**。在 FS024 上跑過，但沒有先重開機：
+
+```powershell
+cd $env:TEMP
+powershell -NoProfile -ExecutionPolicy Bypass -File measure-fixed.ps1 -Exe ptt-gpui-v11-52430694851\bbs-app.exe -Runs 1 -IdleSeconds 30
+```
+
+成功的樣子：印一行 `Run 1: window appeared after … ms; after 30 s idle: working set …; Start-Process returned after … ms`。把那一行貼給 agent。印的是別的（例如找不到檔案，`TEMP` 可能被清掉了），也全部貼給 agent，不用自己重來。
+
+### 已驗證的真人步驟（V-11）
+
+<details>
+<summary>讓執行檔多等的是不是同一個程式（已驗證，2026-12-29，#113）</summary>
+
+2026-12-29 在使用者的實體電腦上做過一次，結果在上面「[誰讓執行檔多等](#誰讓執行檔多等2026-12-29113)」的「使用者的電腦上也是它」。
 
 在 2026-12-29 量過九版的那台 Windows 11 實體電腦上做（不是 FS024，也不是 Mac 裡的 Parallels）。不用系統管理員。打開開始功能表的「Windows PowerShell」，整段貼上，約半分鐘。它不會真的開 `bbs-app`，不會有視窗跳出來，開著的 `bbs-app` 也不用關。兩個執行檔用那次留在 `TEMP` 裡的；被清掉了才重新下載，那要先裝好 `gh` 並用 `gh auth login` 登入。
 
@@ -785,7 +815,9 @@ working set 包含 D3D11、字型這些和別的程式共用的 DLL，所以比 
     [IO.File]::WriteAllBytes("$PWD\ptt-gpui-v11-who\5c86d69-one-byte-more\bbs-app.exe", $bytes)
   } catch { "STOP: the copies were not made: $_"; return }
   'antivirus: ' + ((Get-CimInstance AntiVirusProduct -Namespace root/SecurityCenter2 -ErrorAction SilentlyContinue).displayName -join ', ')
-  powershell -NoProfile -ExecutionPolicy Bypass -File watch-process-start.ps1 -Rounds 8 ptt-gpui-v11-who\a2d7d1f\bbs-app.exe ptt-gpui-v11-who\5c86d69\bbs-app.exe ptt-gpui-v11-who\5c86d69-one-byte-more\bbs-app.exe
+  $powershell = "$env:windir\sysnative\WindowsPowerShell\v1.0\powershell.exe"
+  if (-not (Test-Path $powershell)) { $powershell = 'powershell' }
+  & $powershell -NoProfile -ExecutionPolicy Bypass -File watch-process-start.ps1 -Rounds 8 ptt-gpui-v11-who\a2d7d1f\bbs-app.exe ptt-gpui-v11-who\5c86d69\bbs-app.exe ptt-gpui-v11-who\5c86d69-one-byte-more\bbs-app.exe
   if ($LASTEXITCODE) { 'STOP: the script gave up, the reason is above'; return }
   'DONE'
 }
@@ -796,7 +828,7 @@ working set 包含 D3D11、字型這些和別的程式共用的 DLL，所以比 
 1. 找 `a2d7d1f`（FS024 上不被等）和 `5c86d69`（被等）的正式版，`TEMP` 裡已經有就直接用。
 2. 下載 `scripts/watch-process-start.ps1`（commit c4bc1f1）。
 3. 兩版各複製一份，再做一份 `5c86d69` 結尾多一個零位元組的：FS024 上，多這一個位元組就不被等了。
-4. 三個檔案輪流建成暫停的程式，共 8 回，每次還沒跑就結束掉。每次印一行：建起來花多久，這段時間哪些程式用了 2 ms 以上的處理器時間。
+4. 用 64 位元的 PowerShell 跑那支腳本（貼進去的是 32 位元的也會自己去找）：三個檔案輪流建成暫停的程式，共 8 回，每次還沒跑就結束掉。每次印一行：建起來花多久，這段時間哪些程式用了 2 ms 以上的處理器時間。
 
 成功的樣子：一行 `antivirus: …`，24 行 `… round …, …\bbs-app.exe: made in … ms; processor: …`（`round 1` 到 `round 8`，每回三行），最後一行是 `DONE`，中間沒有 `STOP`。把全部的行貼給 agent。
 
@@ -806,6 +838,8 @@ working set 包含 D3D11、字型這些和別的程式共用的 DLL，所以比 
 - `STOP: the script was not downloaded`：同一行就是原因，通常是網路。
 - `STOP: the copies were not made`：同一行就是原因。
 - `STOP: the script gave up`：原因在它上面幾行。
+
+**在使用者的電腦上**：2026-12-29 第一次貼，印完 `antivirus: F-Secure, Windows Defender` 就印 `Run this in 64-bit PowerShell` 和 `STOP: the script gave up`：貼進去的 PowerShell 是 32 位元的，腳本只能在 64 位元的跑。那時這一段還直接叫 `powershell`。接著在同一個視窗貼最後幾行、改成先找 64 位元的 PowerShell，就跑到 `DONE`，24 行。現在這一段就是改過的；整段改過以後，使用者的電腦上沒有從頭再貼一次。
 
 **怎麼看結果**（這些規則是在使用者的電腦上做之前寫的）。丟掉 `round 1`：剛複製的檔案第一次建比較久，FS024 上約 1 秒。每個檔案剩 7 次，算 `made in` 的中位數。門檻用那台電腦上 #110 量到的：`5c86d69` 多等 138 ms，同一版自己的起伏約 21 ms。
 
@@ -822,7 +856,7 @@ working set 包含 D3D11、字型這些和別的程式共用的 DLL，所以比 
 
 照這些規則試算 FS024 自己的輸出（Probe 16）：`a2d7d1f` 的中位數 5 ms，`5c86d69` 363 ms、同一行的 `endpointprotection.exe` 是 367～755 ms，多一個位元組的 5 ms。是第一列，多一個位元組的也跟 `a2d7d1f` 一樣。
 
-**之前在 FS024 上試過**（2026-12-29，處理器慢）：把兩個執行檔先放進 `TEMP`，整段從標準輸入送進去，7 秒跑到 `DONE`，24 行（Probe 16，腳本是 commit c4bc1f1 的）。下面幾種是用前一版的腳本（commit 856ada6）試的，這一段指令除了 commit 沒有改：再送一次，上一次的複製檔會換掉；commit 不存在、執行檔不在而且沒有 `gh`，都印出對的 `STOP`（Probe 14、15）。腳本自己碰到不存在的檔案（Probe 13）、不是程式的檔案、32 位元的 PowerShell（Probe 16），會印原因、結束代碼是 1。
+**之前在 FS024 上試過**（2026-12-29，處理器慢）：把兩個執行檔先放進 `TEMP`，整段從標準輸入送進去，7 秒跑到 `DONE`，24 行（Probe 16，腳本是 commit c4bc1f1 的）。下面幾種是用前一版的腳本（commit 856ada6）試的，這一段指令除了 commit 沒有改：再送一次，上一次的複製檔會換掉；commit 不存在、執行檔不在而且沒有 `gh`，都印出對的 `STOP`（Probe 14、15）。腳本自己碰到不存在的檔案（Probe 13）、不是程式的檔案、32 位元的 PowerShell（Probe 16），會印原因、結束代碼是 1。改成會找 64 位元的 PowerShell 以後，整段從 32 位元的 PowerShell 送進去，8 秒跑到 `DONE`，24 行（Probe 18）；使用者看到的那個停法也重現了（Probe 17）。
 
 **沒試過**：
 
@@ -831,18 +865,7 @@ working set 包含 D3D11、字型這些和別的程式共用的 DLL，所以比 
 - `STOP: the copies were not made` 和 `STOP: the script gave up` 沒有印出來過。
 - 腳本結束不掉它建的那個暫停的程式時會停下來、印出要手動結束哪一個，這個沒有發生過。
 
-#### 開機後第一次開
-
-想量的話，在 2026-12-29 量過九版的那台 Windows 11 實體電腦上做（不是 FS024，也不是 Mac 裡的 Parallels）。執行檔和腳本用那次留在 `TEMP` 裡的，不會重新下載。重開機，第一件事打開開始功能表的「Windows PowerShell」，整段貼上。它只開一次 `5c86d69`，連設定裡第一個**站台**。在 FS024 上跑過，但沒有先重開機：
-
-```powershell
-cd $env:TEMP
-powershell -NoProfile -ExecutionPolicy Bypass -File measure-fixed.ps1 -Exe ptt-gpui-v11-52430694851\bbs-app.exe -Runs 1 -IdleSeconds 30
-```
-
-成功的樣子：印一行 `Run 1: window appeared after … ms; after 30 s idle: working set …; Start-Process returned after … ms`。把那一行貼給 agent。印的是別的（例如找不到檔案，`TEMP` 可能被清掉了），也全部貼給 agent，不用自己重來。
-
-### 已驗證的真人步驟（V-11）
+</details>
 
 <details>
 <summary>九版輪流量（已驗證，2026-12-29，#110）</summary>
