@@ -1,0 +1,94 @@
+# scripts/windows-test.sh on FS024 (real x64 Windows 11, slow processor, Intel UHD Graphics, display scale 150%), 2026-12-29, for #109.
+# Only the keyboard_on_windows part of each run is kept. Runs 1 and 2 ran that test alone; runs 3 and 4 ran the whole script.
+
+## 1. commit b0d9a56 (the test, before the fix): red
+
+     Running tests\keyboard_on_windows\main.rs (target\debug\build\bbs-app/82b03ab32622dfdb\out\keyboard_on_windows-82b03ab32622dfdb.exe)
+173 keys sent the right bytes
+both paste shortcuts paste
+both copy shortcuts copy
+338 reserved keys sent nothing
+AltGr and dead keys sent the right bytes
+the interceptor saw [Seen { key_char: Some("a"), input_preference: KeyBindings }, Seen { key_char: Some("^"), input_preference: CharacterInput }, Seen { key_char: Some("^"), input_preference: KeyBindings }, Seen { key_char: Some("^"), input_preference: CharacterInput }, Seen { key_char: Some("^b"), input_preference: KeyBindings }, Seen { key_char: Some("@"), input_preference: CharacterInput }, Seen { key_char: Some("{"), input_preference: CharacterInput }]
+the interceptor tells dead keys and AltGr from plain characters
+
+thread 'main' (9868) panicked at crates\bbs-app\tests\keyboard_on_windows\input_method.rs:149:9:
+assertion `left == right` failed: candidates keep off
+  left: 64
+ right: 128
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+error: test failed, to rerun pass `-p bbs-app --test keyboard_on_windows`
+
+Caused by:
+  process didn't exit successfully: `C:\src\ptt-gpui\target\debug\build\bbs-app/82b03ab32622dfdb\out\keyboard_on_windows-82b03ab32622dfdb.exe` (exit code: 0xc0000409, STATUS_STACK_BUFFER_OVERRUN)
+
+## 2. commit 4c159d5 with `#[cfg(not(windows))]` taken off the call to invalidate_character_coordinates (not committed): red
+
+ crates/bbs-app/src/grid_view.rs | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+     Running tests\keyboard_on_windows\main.rs (target\debug\build\bbs-app/82b03ab32622dfdb\out\keyboard_on_windows-82b03ab32622dfdb.exe)
+173 keys sent the right bytes
+both paste shortcuts paste
+both copy shortcuts copy
+338 reserved keys sent nothing
+AltGr and dead keys sent the right bytes
+the interceptor saw [Seen { key_char: Some("a"), input_preference: KeyBindings }, Seen { key_char: Some("^"), input_preference: CharacterInput }, Seen { key_char: Some("^"), input_preference: KeyBindings }, Seen { key_char: Some("^"), input_preference: CharacterInput }, Seen { key_char: Some("^b"), input_preference: KeyBindings }, Seen { key_char: Some("@"), input_preference: CharacterInput }, Seen { key_char: Some("{"), input_preference: CharacterInput }]
+the interceptor tells dead keys and AltGr from plain characters
+
+thread 'main' (8360) panicked at crates\bbs-app\tests\keyboard_on_windows\input_method.rs:153:9:
+assertion `left == right` failed: candidates keep off
+  left: 64
+ right: 128
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+error: test failed, to rerun pass `-p bbs-app --test keyboard_on_windows`
+
+Caused by:
+  process didn't exit successfully: `C:\src\ptt-gpui\target\debug\build\bbs-app/82b03ab32622dfdb\out\keyboard_on_windows-82b03ab32622dfdb.exe` (exit code: 0xc0000409, STATUS_STACK_BUFFER_OVERRUN)
+left after the run: []
+
+## 3. commit 4c159d5 (a window in the background tells the input method too): red
+
+     Running tests\keyboard_on_windows\main.rs (target\debug\build\bbs-app/18109caaba9a3634\out\keyboard_on_windows-18109caaba9a3634.exe)
+173 keys sent the right bytes
+both paste shortcuts paste
+both copy shortcuts copy
+338 reserved keys sent nothing
+AltGr and dead keys sent the right bytes
+the interceptor saw [Seen { key_char: Some("a"), input_preference: KeyBindings }, Seen { key_char: Some("^"), input_preference: CharacterInput }, Seen { key_char: Some("^"), input_preference: KeyBindings }, Seen { key_char: Some("^"), input_preference: CharacterInput }, Seen { key_char: Some("^b"), input_preference: KeyBindings }, Seen { key_char: Some("@"), input_preference: CharacterInput }, Seen { key_char: Some("{"), input_preference: CharacterInput }]
+the interceptor tells dead keys and AltGr from plain characters
+
+thread 'main' (4176) panicked at crates\bbs-app\tests\keyboard_on_windows\input_method.rs:174:5:
+assertion `left == right` failed: whole cells across
+  left: 0
+ right: 1422
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+error: test failed, to rerun pass `-p bbs-app --test keyboard_on_windows`
+
+Caused by:
+  process didn't exit successfully: `C:\src\ptt-gpui\target\debug\build\bbs-app/18109caaba9a3634\out\keyboard_on_windows-18109caaba9a3634.exe` (exit code: 0xc0000409, STATUS_STACK_BUFFER_OVERRUN)
+
+## 4. commit b5e0743 (only the active window tells the input method): green, and the whole script ended with `exit 0`
+
+     Running tests\keyboard_on_windows\main.rs (target\debug\build\bbs-app/18109caaba9a3634\out\keyboard_on_windows-18109caaba9a3634.exe)
+173 keys sent the right bytes
+both paste shortcuts paste
+both copy shortcuts copy
+338 reserved keys sent nothing
+AltGr and dead keys sent the right bytes
+the interceptor saw [Seen { key_char: Some("a"), input_preference: KeyBindings }, Seen { key_char: Some("^"), input_preference: CharacterInput }, Seen { key_char: Some("^"), input_preference: KeyBindings }, Seen { key_char: Some("^"), input_preference: CharacterInput }, Seen { key_char: Some("^b"), input_preference: KeyBindings }, Seen { key_char: Some("@"), input_preference: CharacterInput }, Seen { key_char: Some("{"), input_preference: CharacterInput }]
+the interceptor tells dead keys and AltGr from plain characters
+candidates keep off RECT { left: 0, top: 24, right: 18, bottom: 65 } for the first cell and RECT { left: 1422, top: 967, right: 1440, bottom: 1008 } for the last with font size None
+candidates keep off RECT { left: 240, top: 192, right: 252, bottom: 219 } for the first cell and RECT { left: 1188, top: 813, right: 1200, bottom: 840 } for the last with font size Some(16)
+key message to bytes handed to the connection, a character, nothing to draw: median 264.3µs, 99% 2.7615ms, slowest 3.1983ms (key 161 of 300)
+key message to bytes handed to the connection, a character, a new page to draw: median 4.1168ms, 99% 8.7957ms, slowest 14.3687ms (key 2 of 300)
+key message to bytes handed to the connection, an arrow key, nothing to draw: median 197.7µs, 99% 4.9781ms, slowest 5.7172ms (key 96 of 300)
+key message to bytes handed to the connection, an arrow key, a new page to draw: median 4.1473ms, 99% 8.8885ms, slowest 9.1684ms (key 16 of 300)
+40 bursts of 14 keys kept their order on the plain US layout
+Alt+F4 asked before closing a connected window
+40 bursts of 14 keys kept their order in Microsoft Bopomofo
+Microsoft Bopomofo wrote Chinese on the grid
+reconnecting dropped what Microsoft Bopomofo was composing
+40 bursts of Chinese and keys kept their order
+Microsoft Bopomofo wrote Chinese in a gpui-kit field
+leaving the grid took nothing Microsoft Bopomofo was composing along
+opening the site form took nothing Microsoft Bopomofo was composing along

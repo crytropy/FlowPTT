@@ -108,6 +108,15 @@ impl Element for GridElement {
             ElementInputHandler::new(placement.grid_bounds(), self.typed_into.clone()),
             cx,
         );
+        #[cfg(windows)]
+        if window.is_window_active()
+            && let Some(start) = self.typed_into.read(cx).composition_starts_at(cx)
+        {
+            crate::composed_cell::tell_the_input_method(
+                placement.cell_in_window_pixels(start),
+                window,
+            );
+        }
         follow_the_mouse(&self.typed_into, *placement, hitbox.clone(), window);
         let look = self.typed_into.read(cx).look().clone();
         let hsla = |color| look.hsla(color);

@@ -11,7 +11,8 @@
 ## V-03 中文輸入法能用嗎？
 
 > **結論**：**可以**（第一輪就過）  
-> **依據**：真人在 Windows 11 用微軟注音在**格子畫面**和 gpui-kit 輸入框都打過；其他輸入法未測（除 0c輸入法在**格子畫面**試過一次）。
+> **依據**：真人在 Windows 11 用微軟注音在**格子畫面**和 gpui-kit 輸入框都打過。其他輸入法只試過兩次：0c輸入法在**格子畫面**打過一次字，善解輸入法只看過選字視窗往上開的位置。  
+> **還沒好的**：選字視窗往上開時蓋住組字的上半截（2026-12-29 真人在實體 Windows 11 看到）。#109 的修正只在 FS024 用自動測試讀回過，微軟注音實際開在哪還沒有真人看過，見「[選字視窗往上開](#選字視窗往上開時蓋住組字2026-12-29109)」。
 
 ### 關鍵結果（真人實測）
 
@@ -46,9 +47,9 @@ Windows 11，縮放 200%，正式版以 `--fake-page --try-typing` 開啟（沒�
 
 #### 做法
 
-- 用 GPUI 的輸入處理介面（`EntityInputHandler`）直接接，沒有自己呼叫 Win32。`accepts_text_input` 回 `true`，GPUI 就會把視窗的輸入法打開。
+- 用 GPUI 的輸入處理介面（`EntityInputHandler`）直接接，沒有自己呼叫 Win32。`accepts_text_input` 回 `true`，GPUI 就會把視窗的輸入法打開。#109 起有一個例外：選字視窗的位置在 Windows 上由 app 自己呼叫 Win32 告訴輸入法，見「[選字視窗往上開](#選字視窗往上開時蓋住組字2026-12-29109)」。
 - 組字中的字不寫進**畫面模型**，畫的時候才疊在游標的位置上（藍底白字）。組字時有新**頁面**進來，**頁面**照常更新，組字中的字跟著游標走。超過第 80 欄時整段往左移。
-- 選字視窗的位置是用**格子畫面**實際畫出來的範圍除以 80×24 算的，不另外算格寬。
+- 選字視窗的位置是用**格子畫面**實際畫出來的範圍除以 80×24 算的，不另外算格寬。#109 起 Windows 上組字時改成直接給畫的時候算出來的那一格（實體像素），其他平台和還沒組字時照舊。
 - 確認的字轉成 Big5-UAO 送出。轉不過去的字不送，也不寫進 log，狀態列會寫出是哪些字；同一段的其他字照送。
 - 組字時按鍵不排隊。輸入法放過來的鍵，如果這時還在組字就丟掉，不送給**站台**。原因在 `docs/adr/0002-site-keys-first-characters-at-key-down.md`。
 - 按「重新連線」會丟掉組字中的字，輸入法那邊也一起清掉：讓 GPUI 以為**格子畫面**有一格時間不收文字，GPUI 就會叫輸入法結束組字，結束時送來的字不要。不然確認的字會跑進新連線的登入頁。
@@ -85,12 +86,54 @@ Windows 11 的 Parallels 虛擬機，dev profile，縮放 200%，commit 046ef9d�
 
 現在焦點一離開，就用跟「重新連線」一樣的做法讓輸入法結束組字，結束時送來的字不要。做法是多登記一個不收文字的輸入處理，蓋過新的輸入框一格時間。同一個測試現在是綠的，另外也測了組字到一半打開新增**站台**的表單，位址欄沒有變（`input_method.rs` 最後兩個測試，commit 91b64ce，輸出在 [review-windows-vm-tests.txt](../validation/review-windows-vm-tests.txt)）。真人還沒有試過。
 
+#### 選字視窗往上開時蓋住組字（2026-12-29，#109）
+
+**真人看到的**（實體 Windows 11，縮放 200%，`main` 的 `5c86d69`，CI run 52430694851，`bbs-app.exe --fake-page --try-typing`，#108）：游標那一行靠近螢幕底部時，用微軟注音打一個字、按「下」，選字視窗往上開，左邊對齊組字，下緣停在那一格的中間，蓋住字的上半截。善解輸入法也一樣。之前幾次只看過往下開。
+
+**原因**（讀 `gpui_platform_windows` 0.3.0 的原始碼）：GPUI 用 `CFS_CANDIDATEPOS` 只給輸入法一個點，位置是格子上緣加半個格高。輸入法不知道字有多高。
+
+**修正**：組字中每次畫**格子畫面**，app 自己把組字第一格的整格範圍告訴輸入法（`CFS_EXCLUDE`，位置給那一格的左下角；組字視窗的位置給左上角），寫法跟上游還沒合併的 [zed#67841](https://github.com/zed-industries/zed/pull/67841) 一樣。Windows 上組字時不再叫 GPUI 更新位置。組字剛開始那一下 GPUI 還是會設一次中間點，下一次畫就換掉。只有作用中的視窗會告訴輸入法：輸入法的 context 是整個執行緒共用的，背景的視窗如果也在組字，游標每閃一次就會把自己的格子蓋上去（下表第 3 列）。
+
+**自動測試**：`keyboard_on_windows` 的 `candidates_keep_off_the_cell_being_composed`，取代原本的 `candidates_belong_next_to_the_cursor`。它先送 `WM_IME_STARTCOMPOSITION` 讓 GPUI 設中間點，再從**格子畫面**的文字輸入介面送一個字進組字，畫一次，等 200 ms 讓後面幾幀跑完，然後用 `ImmGetCandidateWindow`、`ImmGetCompositionWindow` 讀回。游標在第一格和最後一格各開一個視窗，預設字型大小和 16 各一次。它不用真的輸入法，CI 也會跑。那一格在視窗裡的上下位置另外有不分平台的測試（`tests/grid_placement.rs` 的 `a_cell_is_found_in_whole_pixels_of_the_window`）。
+
+都在 FS024 跑（真的 Windows 11，螢幕縮放 150%），輸出在 [v03-candidate-area-fs024.txt](../validation/v03-candidate-area-fs024.txt)：
+
+| # | 跑的是什麼 | 結果 |
+| ---: | --- | --- |
+| 1 | 修正之前，commit `b0d9a56`（只有測試） | 紅：讀回的樣式是 64（`CFS_CANDIDATEPOS`），要的是 128（`CFS_EXCLUDE`） |
+| 2 | commit `4c159d5`，故意把「Windows 上不叫 GPUI 更新位置」拿掉（沒有提交） | 紅：一樣讀回 64，GPUI 在下一幀又設回中間點 |
+| 3 | commit `4c159d5`，背景的視窗也會告訴輸入法 | 紅：第二個視窗讀回的是第一個視窗的格子（兩格的左緣差 0，要差 1422） |
+| 4 | commit `b5e0743`，只有作用中的視窗告訴輸入法 | 綠：讀回的樣式是 `CFS_EXCLUDE`。預設字型大小時第一格是 (0, 24) 到 (18, 65)，最後一格是 (1422, 967) 到 (1440, 1008)，剛好差 79 格寬、23 行高；字型大小 16 時格寬 12。同一次跑裡，用真的微軟注音打字、連打、重新連線、移到輸入框的測試照舊都過，整套 `scripts/windows-test.sh` 是綠的 |
+
+這個測試只證明 app 告訴輸入法的是整格。**微軟注音照不照這個範圍開，還沒有真人看過**，看過之前 API 問題清單第 11 件還是「沒繞」。
+
+**要真人試的**（要等 #109 的程式合進 `main`、CI 綠了才有用）。在有 Windows 11 的實體電腦上，打開開始功能表的「Windows PowerShell」，整段貼上（要先裝好 `gh` 並用 `gh auth login` 登入）：
+
+```powershell
+cd $env:TEMP
+$run = gh run list -R crytropy/ptt-gpui --branch main --event push --workflow ci.yml --status success -L 1 --json databaseId -q '.[0].databaseId'
+$folder = "ptt-gpui-109-$run"
+if (-not (Test-Path "$folder\bbs-app.exe")) { gh run download $run -R crytropy/ptt-gpui -n bbs-app-windows -D $folder }
+$commit = gh run view $run -R crytropy/ptt-gpui --json headSha -q '.headSha'
+$commit
+gh api "repos/crytropy/ptt-gpui/contents/crates/bbs-app/src/composed_cell.rs?ref=$commit" -q '.name'
+& ".\$folder\bbs-app.exe" --fake-page --try-typing
+```
+
+成功的樣子：PowerShell 印出一串 40 個字的 commit（記下來），下一行印出 `composed_cell.rs`，然後跳出標題是 `ptt-gpui` 的視窗。第二行如果是 `gh: Not Found (HTTP 404)`，這一版還沒有 #109 的修正，先不要往下做。
+
+1. **往上開**：把視窗最大化，或拖到游標那一行貼近螢幕底部。切到微軟注音的中文模式，按 `s` `u` `3`，再按「下」。成功：選字視窗開在這一行的上面，下緣貼著這一行的上緣，整個藍底的「你」都看得到。**截圖**（Win+Shift+S）。
+2. **往下開**：按 Esc 關掉選字視窗，把視窗縮小、移到螢幕上半部，再按「下」。成功：選字視窗從這一行的下緣開始，沒有蓋到字，左邊對齊組字。**截圖**。
+3. 有裝善解輸入法的話，兩步各重做一次。
+
+把兩張截圖、commit 和螢幕的縮放比例告訴 agent，由它記進這一題。哪一步還是蓋住字，也照樣回報：#109 會進下一**輪**，換一種做法。
+
 ### 已知限制（知道但沒有處理的）
 
 - 登入前微軟注音要自己切到英文，程式不會幫忙切。
 - 組字時輸入法放過來的鍵會被丟掉。如果有輸入法取消組字卻沒有通知程式，藍底的字會留著，鍵也都送不出去；點「重新連線」或再組一次字才會好。測微軟注音時沒有碰到，別的輸入法沒有試過取消。
 - 已經轉成國字的組字，游標移到最前面時，**格子畫面**會把游標線畫在最後面：「你好」按一次「左」在兩字中間，再按一次，微軟注音回報的位置是 0，游標線卻跳到最右邊（實測）。GPUI 只在游標旁邊有還沒轉換的字時才用輸入法給的位置，其他時候一律當成在最後（`should_use_ime_cursor_position`）。
-- GPUI 告訴輸入法的位置是游標那一格的正中間，不是底部。微軟注音和 0c輸入法會自己閃開，別的輸入法可能會蓋住字。
+- GPUI 告訴輸入法的位置是游標那一格的正中間，不是底部。選字視窗往下開時微軟注音和 0c輸入法沒有蓋住字；往上開時微軟注音和善解輸入法都蓋住上半截。**格子畫面**的修正見「[選字視窗往上開](#選字視窗往上開時蓋住組字2026-12-29109)」；gpui-kit 的輸入框沒有處理。
 
 ### 要真人試的
 

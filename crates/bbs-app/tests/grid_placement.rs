@@ -1,4 +1,5 @@
 use bbs_app::grid_placement::GridPlacement;
+use bbs_app::paint_plan::PixelRect;
 use bbs_screen::Position;
 use gpui::{Bounds, Pixels, point, px, size};
 
@@ -46,6 +47,21 @@ fn a_cell_is_found_from_the_space_the_grid_is_given() {
     assert_eq!(
         placement.cell_bounds(position),
         bounds(24.0, 69.6, 12.0, 26.4)
+    );
+}
+
+#[test]
+fn a_cell_is_found_in_whole_pixels_of_the_window() {
+    let placement = GridPlacement::within(bounds(8.0, 40.0, 960.0, 720.0), 2.0);
+    let position = Position { row: 1, column: 2 };
+    assert_eq!(
+        placement.cell_in_window_pixels(position),
+        PixelRect {
+            x: 64,
+            y: 217,
+            width: 24,
+            height: 53,
+        }
     );
 }
 

@@ -11,10 +11,11 @@ use bbs_app::typing_trial::TypingTrial;
 use bbs_net::recording::{Chunk, Recording};
 use bbs_net::test_support::FakeServer;
 use bbs_screen::{COLUMNS, ROWS};
-use gpui::{AppContext, AsyncApp, Entity, Focusable};
+use gpui::{AppContext, AsyncApp, Entity, EntityInputHandler, Focusable};
 use gpui_kit::component::WindowExt;
 use windows::Win32::Foundation::RECT;
 use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, CoCreateInstance};
+use windows::Win32::UI::Input::Ime::{CFS_EXCLUDE, CFS_POINT};
 use windows::Win32::UI::Input::KeyboardAndMouse::*;
 use windows::Win32::UI::TextServices::{
     CLSID_TF_InputProcessorProfiles, ITfInputProcessorProfileMgr,
@@ -26,13 +27,15 @@ use windows::Win32::UI::WindowsAndMessaging::{
 use windows::core::{GUID, w};
 
 use crate::test_window::{
-    BURSTS, KeyWithHeld, TestWindow, assert_bursts_keep_their_order, connected_session, wait_until,
+    BURSTS, KeyWithHeld, TestWindow, ToldToTheInputMethod, assert_bursts_keep_their_order,
+    connected_session, wait_until,
 };
 
 const TRADITIONAL_CHINESE: u16 = 0x0404;
 const MICROSOFT_INPUT_METHODS: GUID = GUID::from_u128(0xb115690a_ea02_48d5_a231_e3578d2fdf80);
 const MICROSOFT_BOPOMOFO: GUID = GUID::from_u128(0xb2f9c502_1742_11d4_9790_0080c882687e);
 const LONG_ENOUGH_FOR_THE_INPUT_METHOD: Duration = Duration::from_millis(300);
+const LONG_ENOUGH_FOR_THE_NEXT_FRAMES: Duration = Duration::from_millis(200);
 const NI_HAO: [VIRTUAL_KEY; 6] = [VK_S, VK_U, VK_3, VK_C, VK_L, VK_3];
 const NI_HAO_SENT: &[u8] = b"\xa7\x41\xa6\x6e";
 
@@ -83,6 +86,15 @@ impl TypingInto {
         .unwrap()
     }
 
+    fn compose(&self, text: &str, cx: &mut AsyncApp) {
+        cx.update_window(self.window.gpui, |_, window, cx| {
+            self.grid.update(cx, |grid, cx| {
+                grid.replace_and_mark_text_in_range(None, text, None, window, cx);
+            });
+        })
+        .unwrap();
+    }
+
     fn page(&self, cx: &mut AsyncApp) -> String {
         self.grid
             .read_with(cx, |grid, cx| grid.shown_page(cx).snapshot())
@@ -111,37 +123,76 @@ fn keys(keys: &[VIRTUAL_KEY]) -> Vec<KeyWithHeld> {
     keys.iter().map(|key| (*key, None)).collect()
 }
 
-pub async fn candidates_belong_next_to_the_cursor(font_size: Option<u16>, cx: &mut AsyncApp) {
-    let mut positions = Vec::new();
+pub async fn candidates_keep_off_the_cell_being_composed(
+    font_size: Option<u16>,
+    cx: &mut AsyncApp,
+) {
+    let mut told = Vec::new();
     let mut client = RECT::default();
     let mut scale_factor = 1.0;
     for page in [&b"\x1b[1;1Hx\x1b[1;1H"[..], b"\x1b[24;80Hx\x1b[24;80H"] {
         let typing = TypingInto::open(page, cx).await;
         typing.wait_for_page_with("x|", cx).await;
-        scale_factor = typing.draw_with_font_size(font_size, cx);
         unsafe {
             SendMessageW(typing.window.win32, WM_IME_STARTCOMPOSITION, None, None);
             GetClientRect(typing.window.win32, &mut client).unwrap();
         }
-        positions.push(typing.window.candidate_position());
+        typing.compose("a", cx);
+        scale_factor = typing.draw_with_font_size(font_size, cx);
+        cx.background_executor()
+            .timer(LONG_ENOUGH_FOR_THE_NEXT_FRAMES)
+            .await;
+        told.push(typing.window.told_to_the_input_method());
     }
-    let [first, last] = positions[..] else {
-        unreachable!()
-    };
+    for ToldToTheInputMethod {
+        candidates,
+        composition,
+    } in &told
+    {
+        let cell = candidates.rcArea;
+        assert_eq!(candidates.dwStyle, CFS_EXCLUDE, "candidates keep off");
+        assert_eq!(
+            (candidates.ptCurrentPos.x, candidates.ptCurrentPos.y),
+            (cell.left, cell.bottom),
+            "candidates open below the cell"
+        );
+        assert_eq!(composition.dwStyle, CFS_POINT);
+        assert_eq!(
+            (composition.ptCurrentPos.x, composition.ptCurrentPos.y),
+            (cell.left, cell.top),
+            "the composition starts at the top of the cell"
+        );
+    }
+    let [first, last] = [told[0].candidates.rcArea, told[1].candidates.rcArea];
     let (columns, rows) = (COLUMNS as i32, ROWS as i32);
-    let (across, down) = (last.x - first.x, last.y - first.y);
-    let (cell_width, line_height) = (across / (columns - 1), down / (rows - 1));
-    assert_eq!(across, cell_width * (columns - 1), "whole cells across");
-    assert_eq!(down, line_height * (rows - 1), "whole cells down");
+    let (cell_width, line_height) = (first.right - first.left, first.bottom - first.top);
+    assert_eq!(
+        (last.right - last.left, last.bottom - last.top),
+        (cell_width, line_height),
+        "every cell is as large"
+    );
+    assert_eq!(
+        last.left - first.left,
+        cell_width * (columns - 1),
+        "whole cells across"
+    );
+    assert_eq!(
+        last.top - first.top,
+        line_height * (rows - 1),
+        "whole cells down"
+    );
     assert!((21..=24).contains(&(line_height * 10 / cell_width)));
     if let Some(font_size) = font_size {
         let half_an_em = f32::from(font_size) * scale_factor / 2.0;
         assert_eq!(cell_width, half_an_em as i32, "font size {font_size}");
     }
-    let right_margin = client.right - (last.x + cell_width);
-    assert!((first.x - right_margin).abs() <= 1, "the grid is centered");
+    let right_margin = client.right - last.right;
+    assert!(
+        (first.left - right_margin).abs() <= 1,
+        "the grid is centered"
+    );
     println!(
-        "candidates belong at {first:?} for the first cell and {last:?} for the last with font size {font_size:?}"
+        "candidates keep off {first:?} for the first cell and {last:?} for the last with font size {font_size:?}"
     );
 }
 

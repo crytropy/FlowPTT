@@ -2,6 +2,8 @@ pub mod app_data;
 pub mod blinking;
 pub mod bundled_font;
 pub mod close_prompt;
+#[cfg(windows)]
+mod composed_cell;
 pub mod composition;
 #[cfg(windows)]
 pub mod credential_manager;
@@ -50,5 +52,7 @@ mod system_menu;
 pub mod titled_window;
 pub mod typing_trial;
 pub mod upstream;
+#[cfg(windows)]
+mod win32_handle;
 #[cfg(all(windows, any(feature = "performance", feature = "screenshot")))]
 pub mod win32_window;

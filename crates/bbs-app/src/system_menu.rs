@@ -1,11 +1,12 @@
 use gpui::{App, Window};
-use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use windows::Win32::Foundation::{HWND, LPARAM, POINT, WPARAM};
 use windows::Win32::UI::WindowsAndMessaging::{
     EnableMenuItem, GetMessagePos, GetSystemMenu, IsZoomed, MF_BYCOMMAND, MF_ENABLED, MF_GRAYED,
     PostMessageW, SC_CLOSE, SC_MAXIMIZE, SC_MINIMIZE, SC_MOVE, SC_RESTORE, SC_SIZE, TPM_RETURNCMD,
     TPM_RIGHTBUTTON, TrackPopupMenu, WM_SYSCOMMAND,
 };
+
+use crate::win32_handle::win32_handle;
 
 pub fn show_where_the_mouse_was_released(window: &Window, cx: &mut App) {
     let Some(handle) = win32_handle(window) else {
@@ -20,13 +21,6 @@ fn where_the_last_message_happened() -> POINT {
     POINT {
         x: i32::from(packed as u16 as i16),
         y: i32::from((packed >> 16) as u16 as i16),
-    }
-}
-
-fn win32_handle(window: &Window) -> Option<HWND> {
-    match HasWindowHandle::window_handle(window).ok()?.as_raw() {
-        RawWindowHandle::Win32(handle) => Some(HWND(handle.hwnd.get() as *mut _)),
-        _ => None,
     }
 }
 

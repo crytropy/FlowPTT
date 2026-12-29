@@ -35,7 +35,7 @@ fn main() {
             posted_keys::german_characters_reach_the_site(cx).await;
             input_preference::interceptors_tell_keys_still_becoming_characters(cx).await;
             for font_size in [None, Some(16)] {
-                input_method::candidates_belong_next_to_the_cursor(font_size, cx).await;
+                input_method::candidates_keep_off_the_cell_being_composed(font_size, cx).await;
             }
             let is_fast_enough = latency::measure_latency(cx).await;
             input_method::use_the_plain_us_layout();
