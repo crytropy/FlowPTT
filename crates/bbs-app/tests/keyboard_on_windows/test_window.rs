@@ -27,8 +27,8 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
     VK_HOME, VK_LCONTROL, VK_LEFT, VK_MENU, VK_NEXT, VK_PRIOR, VK_RIGHT, VK_RMENU, VK_UP,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    GetForegroundWindow, PostMessageW, SetForegroundWindow, WM_KEYDOWN, WM_KEYUP, WM_SYSKEYDOWN,
-    WM_SYSKEYUP,
+    GetForegroundWindow, MSG, PM_NOREMOVE, PeekMessageW, PostMessageW, SetForegroundWindow,
+    WM_KEYDOWN, WM_KEYFIRST, WM_KEYLAST, WM_KEYUP, WM_SYSKEYDOWN, WM_SYSKEYUP,
 };
 use windows::core::w;
 
@@ -224,6 +224,20 @@ impl TestWindow {
                 )
                 .unwrap();
             }
+        }
+    }
+
+    pub fn has_key_or_character_messages_waiting(&self) -> bool {
+        let mut first = MSG::default();
+        unsafe {
+            PeekMessageW(
+                &mut first,
+                Some(self.win32),
+                WM_KEYFIRST,
+                WM_KEYLAST,
+                PM_NOREMOVE,
+            )
+            .as_bool()
         }
     }
 

@@ -1,7 +1,6 @@
 use std::cell::Cell;
 use std::marker::PhantomData;
 use std::rc::Rc;
-use std::time::Duration;
 
 use bbs_app::live_window::{LiveWindow, Paste};
 use bbs_app::mouse_selection::CopySelection;
@@ -19,8 +18,6 @@ use windows::Win32::UI::WindowsAndMessaging::{SendMessageW, WM_PAINT};
 use crate::test_window::{
     ALTGR, GermanLayout, TestWindow, connected_session, wait_until, window_typing_into,
 };
-
-const LONG_ENOUGH_TO_HANDLE_A_KEY: Duration = Duration::from_millis(50);
 
 type Press = (VIRTUAL_KEY, Vec<VIRTUAL_KEY>);
 
@@ -228,9 +225,11 @@ pub async fn reserved_keys_send_nothing(cx: &mut AsyncApp) {
     for (key, held) in &keys {
         let already_sent = site.upstream().len();
         window.post(*key, held);
-        cx.background_executor()
-            .timer(LONG_ENOUGH_TO_HANDLE_A_KEY)
-            .await;
+        let handled = format!("end of handling {key:?} with {held:?}");
+        wait_until(&handled, cx, |_| {
+            !window.has_key_or_character_messages_waiting()
+        })
+        .await;
         window.post(VK_RETURN, &[]);
         wait_until("Enter", cx, |_| {
             site.upstream()[already_sent..].ends_with(b"\r")
