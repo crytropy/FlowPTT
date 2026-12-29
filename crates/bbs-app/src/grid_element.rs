@@ -109,7 +109,9 @@ impl Element for GridElement {
             cx,
         );
         #[cfg(windows)]
-        if let Some(start) = self.typed_into.read(cx).composition_starts_at(cx) {
+        if window.is_window_active()
+            && let Some(start) = self.typed_into.read(cx).composition_starts_at(cx)
+        {
             crate::composed_cell::tell_the_input_method(
                 placement.cell_in_window_pixels(start),
                 window,
