@@ -9,21 +9,29 @@ $ErrorActionPreference = 'Stop'
 Add-Type -TypeDefinition @'
 using System;
 using System.Runtime.InteropServices;
+using System.Text;
 
 public static class VisibleWindow {
   delegate bool EnumWindowsProc(IntPtr window, IntPtr data);
   [DllImport("user32.dll")] static extern bool EnumWindows(EnumWindowsProc callback, IntPtr data);
   [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr window);
   [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr window, out uint processId);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassName(IntPtr window, StringBuilder name, int length);
   [DllImport("dwmapi.dll")] static extern int DwmGetWindowAttribute(IntPtr window, int attribute, out int value, int size);
   const int DWMWA_CLOAKED = 14;
+
+  static bool IsConsole(IntPtr window) {
+    var name = new StringBuilder(256);
+    GetClassName(window, name, name.Capacity);
+    return name.ToString() == "ConsoleWindowClass" || name.ToString() == "PseudoConsoleWindow";
+  }
 
   public static bool Shown(int processId) {
     bool found = false;
     EnumWindows((window, data) => {
       uint owner;
       GetWindowThreadProcessId(window, out owner);
-      if (owner != processId || !IsWindowVisible(window)) return true;
+      if (owner != processId || !IsWindowVisible(window) || IsConsole(window)) return true;
       int cloaked;
       if (DwmGetWindowAttribute(window, DWMWA_CLOAKED, out cloaked, 4) == 0 && cloaked != 0) return true;
       found = true;
