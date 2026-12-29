@@ -5,7 +5,7 @@
 V-10 的一部分。整理自本報告、`docs/adr/` 與合併的 PR，僅列 GPUI 與 gpui-kit 本身的問題，不包含 Windows 與 PTT 的問題。
 
 > **版本快照**：`gpui` 0.3.0、`gpui-kit` 1.0.0、Windows 11  
-> **統計結果**：共 **32** 個問題——**26** 個已繞過、**6** 個沒繞（其中 **1** 個 app 改不到：`#5`；**5** 個未處理：`#10`、`#11`、`#13`、`#17`、`#19`）。
+> **統計結果**：共 **32** 個問題——**27** 個已繞過、**5** 個沒繞（其中 **1** 個 app 改不到：`#5`；**4** 個未處理：`#10`、`#13`、`#17`、`#19`）。
 
 **「目前繞法」判定標準**：
 
@@ -26,10 +26,10 @@ V-10 的一部分。整理自本報告、`docs/adr/` 與合併的 PR，僅列 GP
 | --- | ---: | ---: | ---: |
 | [視窗、截圖與 Windows 平台](#視窗截圖與-windows-平台) | 10 | 9 | 1 |
 | [繪圖、字型與算圖](#繪圖字型與算圖) | 7 | 5 | 2 |
-| [輸入法與鍵盤事件](#輸入法與鍵盤事件) | 7 | 4 | 3 |
+| [輸入法與鍵盤事件](#輸入法與鍵盤事件) | 7 | 5 | 2 |
 | [`gpui-kit` 周邊元件](#gpui-kit-周邊元件) | 6 | 6 | 0 |
 | [其他 API 細節與建置相依](#其他-api-細節與建置相依) | 2 | 2 | 0 |
-| **合計** | **32** | **26** | **6** |
+| **合計** | **32** | **27** | **5** |
 
 ### 上游查到的
 
@@ -80,7 +80,7 @@ V-10 的一部分。整理自本報告、`docs/adr/` 與合併的 PR，僅列 GP
 | # | crate | 問題 | 目前繞法 | 上游 | 記在哪裡 |
 | ---: | --- | --- | --- | --- | --- |
 | 10 | `gpui` | 已轉換的組字，游標移到最前面時，GPUI 一律當成在最後（`should_use_ime_cursor_position`） | **沒繞（未處理）**｜游標線畫在最後面，接受現況 | 沒找到：這段是 [zed#46545](https://github.com/zed-industries/zed/pull/46545) 刻意加的，因為日文輸入法有時回報很遠的位置 | [V-03](02-input-and-interaction.md#v-03-中文輸入法能用嗎) |
-| 11 | `gpui` | 告訴輸入法的選字窗位置是格子正中間，不是底部。選字視窗往上開時，微軟注音和善解輸入法會蓋住組字的上半截（2026-12-29 真人實測） | **沒繞（未處理）**｜#109 讓 app 在**格子畫面**組字時自己用 `CFS_EXCLUDE` 把整格的範圍告訴輸入法，Windows 上不再叫 `invalidate_character_coordinates`。微軟注音照不照這個範圍開，還沒有真人看過，看過才改成繞了。gpui-kit 的輸入框沒有處理 | 有 issue：[gpui#165](https://github.com/zed-industries/gpui/issues/165) 是同一個問題；[zed#67841](https://github.com/zed-industries/zed/pull/67841) 改用 `CFS_EXCLUDE`。2026-12-29 重查，兩個都還開著，`gpui` 最新還是 0.3.0 | [V-03](02-input-and-interaction.md#v-03-中文輸入法能用嗎)；#109 |
+| 11 | `gpui` | 告訴輸入法的選字窗位置是格子正中間，不是底部。選字視窗往上開時，微軟注音和善解輸入法會蓋住組字的上半截（2026-12-29 真人實測） | **繞了**｜**格子畫面**組字時 app 自己用 `CFS_EXCLUDE` 把整格的範圍告訴輸入法，Windows 上不再叫 `invalidate_character_coordinates`（#109）。2026-12-29 真人在實體 Windows 11（縮放 200%）用微軟注音和善解輸入法看過，往上開、往下開都不蓋字。gpui-kit 的輸入框沒有處理，還是中間點 | 有 issue：[gpui#165](https://github.com/zed-industries/gpui/issues/165) 是同一個問題；[zed#67841](https://github.com/zed-industries/zed/pull/67841) 改用 `CFS_EXCLUDE`。2026-12-29 重查，兩個都還開著，`gpui` 最新還是 0.3.0 | [V-03](02-input-and-interaction.md#v-03-中文輸入法能用嗎)；#109 |
 | 12 | `gpui` | 沒有「取消組字」的 API | **繞了**｜多登記一個不收文字的輸入處理、維持一格時間，逼輸入法結束 | 有 issue：[gpui#218](https://github.com/zed-industries/gpui/issues/218) 提議加 `Window::cancel_ime`，還在談；[gpui-kit#4181](https://github.com/longbridge/gpui-kit/issues/4181) 在等它 | [V-03](02-input-and-interaction.md#v-03-中文輸入法能用嗎)；#46 |
 | 13 | `gpui` | `accepts_text_input` 只有全開或全關 | **沒繞（未處理）**｜一直開著，微軟注音停在中文模式時，登入前要自己按 Shift 切英文，程式不會幫忙切 | 沒找到 | [附錄：鍵盤](02-input-and-interaction.md#附錄鍵盤11) |
 | 14 | `gpui_platform_windows` | `run_foreground_task` 做滿 10 ms 會先處理鍵盤，`WM_CHAR` 落後 | **繞了**｜一般的字在 key down 時送 | 沒找到：main 改寫了這段，行為一樣 | [ADR 0002](../adr/0002-site-keys-first-characters-at-key-down.md)、[附錄：鍵盤](02-input-and-interaction.md#附錄鍵盤11)；#39 |
