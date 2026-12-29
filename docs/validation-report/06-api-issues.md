@@ -80,7 +80,7 @@ V-10 的一部分。整理自本報告、`docs/adr/` 與合併的 PR，僅列 GP
 | # | crate | 問題 | 目前繞法 | 上游 | 記在哪裡 |
 | ---: | --- | --- | --- | --- | --- |
 | 10 | `gpui` | 已轉換的組字，游標移到最前面時，GPUI 一律當成在最後（`should_use_ime_cursor_position`） | **沒繞（未處理）**｜游標線畫在最後面，接受現況 | 沒找到：這段是 [zed#46545](https://github.com/zed-industries/zed/pull/46545) 刻意加的，因為日文輸入法有時回報很遠的位置 | [V-03](02-input-and-interaction.md#v-03-中文輸入法能用嗎) |
-| 11 | `gpui` | 告訴輸入法的選字窗位置是格子正中間，不是底部 | **沒繞（未處理）**｜微軟注音和 0c輸入法會自己閃開，別的輸入法可能蓋住字，接受現況 | 有 issue：[gpui#165](https://github.com/zed-industries/gpui/issues/165) 是同一個問題，還開著；[zed#67841](https://github.com/zed-industries/zed/pull/67841) 改用 `CFS_EXCLUDE`，還沒合併 | [V-03](02-input-and-interaction.md#v-03-中文輸入法能用嗎) |
+| 11 | `gpui` | 告訴輸入法的選字窗位置是格子正中間，不是底部。選字視窗往上開時，微軟注音和善解輸入法會蓋住組字的上半截（2026-12-29 真人實測） | **沒繞（未處理）**｜#109 讓 app 在**格子畫面**組字時自己用 `CFS_EXCLUDE` 把整格的範圍告訴輸入法，Windows 上不再叫 `invalidate_character_coordinates`。微軟注音照不照這個範圍開，還沒有真人看過，看過才改成繞了。gpui-kit 的輸入框沒有處理 | 有 issue：[gpui#165](https://github.com/zed-industries/gpui/issues/165) 是同一個問題；[zed#67841](https://github.com/zed-industries/zed/pull/67841) 改用 `CFS_EXCLUDE`。2026-12-29 重查，兩個都還開著，`gpui` 最新還是 0.3.0 | [V-03](02-input-and-interaction.md#v-03-中文輸入法能用嗎)；#109 |
 | 12 | `gpui` | 沒有「取消組字」的 API | **繞了**｜多登記一個不收文字的輸入處理、維持一格時間，逼輸入法結束 | 有 issue：[gpui#218](https://github.com/zed-industries/gpui/issues/218) 提議加 `Window::cancel_ime`，還在談；[gpui-kit#4181](https://github.com/longbridge/gpui-kit/issues/4181) 在等它 | [V-03](02-input-and-interaction.md#v-03-中文輸入法能用嗎)；#46 |
 | 13 | `gpui` | `accepts_text_input` 只有全開或全關 | **沒繞（未處理）**｜一直開著，微軟注音停在中文模式時，登入前要自己按 Shift 切英文，程式不會幫忙切 | 沒找到 | [附錄：鍵盤](02-input-and-interaction.md#附錄鍵盤11) |
 | 14 | `gpui_platform_windows` | `run_foreground_task` 做滿 10 ms 會先處理鍵盤，`WM_CHAR` 落後 | **繞了**｜一般的字在 key down 時送 | 沒找到：main 改寫了這段，行為一樣 | [ADR 0002](../adr/0002-site-keys-first-characters-at-key-down.md)、[附錄：鍵盤](02-input-and-interaction.md#附錄鍵盤11)；#39 |
@@ -123,6 +123,7 @@ V-10 的一部分。整理自本報告、`docs/adr/` 與合併的 PR，僅列 GP
   所以攔截器分得出 dead key 和 AltGr。字還是沒有改走攔截器，因為保留鍵和輸入法重設那一格還是要靠 `on_key_down`，見 [ADR 0002](../adr/0002-site-keys-first-characters-at-key-down.md)。鍵盤測試的 `interceptors_tell_keys_still_becoming_characters` 會在 GPUI 升版改了這個行為時變紅。
 - **升版前要知道的。** gpui-kit 的 main 還鎖 `gpui = "=0.3.0"`，所以 GPUI 的修正要等兩個 crate 都發新版。升上去之後：
   - #1、#3、#32 的繞法可以拿掉。
+  - #11：新版如果包含 [zed#67841](https://github.com/zed-industries/zed/pull/67841)，**格子畫面**自己告訴輸入法範圍的那一段（#109）可以拿掉，改回叫 `invalidate_character_coordinates`。
   - #18 的繞法不受影響：#78 已經從 DWM cloak 改成把視窗放在螢幕外面，#358 只停掉被 cloak 的視窗。升版後跑一次 `cargo measure-performance`，每段都有數字就在第 18 件的「上游」欄記下「升到 x.y.z 後確認過」；印出「Windows drew no frames」就是上游連螢幕外的視窗也不畫了，那時再考慮離屏算圖器。
   - #25 的 `NoAction` 可以拿掉；位址欄靠 `on_ok` 回 `false` 擋 Enter 的那段要留。
   - #2 的截圖型別、#9 的字型功能要改寫法。
