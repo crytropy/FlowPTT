@@ -58,6 +58,7 @@ foreach ($run in 1..$Runs) {
   } else {
     Start-Process $path -PassThru
   }
+  $returnedAfter = $clock.ElapsedMilliseconds
   $null = $started.Handle
   while (-not [ProgramWindow]::IsVisible($started.Id)) {
     if ($started.HasExited) { "Run ${run}: bbs-app exited with $($started.ExitCode) before showing its $([ProgramWindow]::ClassName) window."; exit 1 }
@@ -67,8 +68,8 @@ foreach ($run in 1..$Runs) {
   $shownAfter = $clock.ElapsedMilliseconds
   Start-Sleep -Seconds $IdleSeconds
   $started.Refresh()
-  'Run {0}: window appeared after {1} ms; after {2} s idle: working set {3}, private {4}, peak working set {5}' -f $run, $shownAfter, $IdleSeconds,
-    (& $megabytes $started.WorkingSet64), (& $megabytes $started.PrivateMemorySize64), (& $megabytes $started.PeakWorkingSet64)
+  'Run {0}: window appeared after {1} ms; after {2} s idle: working set {3}, private {4}, peak working set {5}; Start-Process returned after {6} ms' -f $run, $shownAfter, $IdleSeconds,
+    (& $megabytes $started.WorkingSet64), (& $megabytes $started.PrivateMemorySize64), (& $megabytes $started.PeakWorkingSet64), $returnedAfter
   Stop-Process -Id $started.Id
   $started.WaitForExit()
 }
