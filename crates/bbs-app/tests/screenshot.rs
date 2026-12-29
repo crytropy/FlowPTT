@@ -108,10 +108,13 @@ fn fake_page_in_every_window() -> Vec<Screenshot> {
 }
 
 fn in_every_window(page: &[&str]) -> Vec<Screenshot> {
-    WINDOWS
-        .iter()
-        .map(|window| take_screenshot(window, page))
-        .collect()
+    std::thread::scope(|scope| {
+        WINDOWS
+            .each_ref()
+            .map(|window| scope.spawn(move || take_screenshot(window, page)))
+            .map(|drawing| drawing.join().unwrap())
+            .into()
+    })
 }
 
 fn file_for_the_test(name: &str, content: &str) -> String {
