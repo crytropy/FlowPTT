@@ -23,7 +23,7 @@ fn where_the_last_message_happened() -> POINT {
     }
 }
 
-fn win32_handle(window: &Window) -> Option<HWND> {
+pub(crate) fn win32_handle(window: &Window) -> Option<HWND> {
     match HasWindowHandle::window_handle(window).ok()?.as_raw() {
         RawWindowHandle::Win32(handle) => Some(HWND(handle.hwnd.get() as *mut _)),
         _ => None,

@@ -2,6 +2,8 @@ pub mod app_data;
 pub mod blinking;
 pub mod bundled_font;
 pub mod close_prompt;
+#[cfg(windows)]
+mod composed_cell;
 pub mod composition;
 #[cfg(windows)]
 pub mod credential_manager;

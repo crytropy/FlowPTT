@@ -1,6 +1,6 @@
 use std::{borrow::Cow, ops::Range};
 
-use bbs_screen::{DEFAULT_BACKGROUND, ScreenModel, Selection};
+use bbs_screen::{DEFAULT_BACKGROUND, Position, ScreenModel, Selection};
 use gpui::{
     App, Bounds, ClipboardItem, Context, ElementInputHandler, Entity, EntityInputHandler,
     FocusHandle, Focusable, InteractiveElement, IntoElement, KeyDownEvent, KeystrokeEvent,
@@ -224,6 +224,13 @@ impl GridView {
         self.composition.is_some()
     }
 
+    pub fn composition_starts_at(&self, cx: &App) -> Option<Position> {
+        let cursor = self.model.read(cx).cursor();
+        self.composition
+            .as_ref()
+            .map(|composition| composition.position_of(0, cursor))
+    }
+
     fn set_composition(&mut self, composition: Option<Composition>, cx: &mut Context<Self>) {
         if self.composition.is_some() || composition.is_some() {
             self.composition = composition;
@@ -244,6 +251,7 @@ impl Render for GridView {
             self.reset_the_input_method(window, cx);
             cx.defer_in(window, |this, _, cx| this.set_composition(None, cx));
         }
+        #[cfg(not(windows))]
         if self.composition.is_some() {
             window.invalidate_character_coordinates();
         }
