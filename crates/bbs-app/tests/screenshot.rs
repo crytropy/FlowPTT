@@ -1,6 +1,8 @@
+use std::collections::HashMap;
 use std::ops::Range;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
+use std::sync::{Arc, LazyLock, Mutex, OnceLock, PoisonError};
 use std::time::Duration;
 
 use bbs_net::recording::{Chunk, Recording};
@@ -64,7 +66,7 @@ const TINY_WINDOW: WindowSize = resized("240x160", "1", 2, 5);
 
 struct Screenshot {
     window: String,
-    image: RgbaImage,
+    image: Arc<RgbaImage>,
     cell_width: u32,
     line_height: u32,
 }
@@ -101,50 +103,77 @@ fn screenshot_command(arguments: &[&str]) -> Output {
         .unwrap()
 }
 
-fn fake_page_in_every_window(test: &str) -> Vec<Screenshot> {
-    in_every_window(test, &[])
+fn fake_page_in_every_window() -> Vec<Screenshot> {
+    in_every_window(&[])
 }
 
-fn in_every_window(test: &str, page: &[&str]) -> Vec<Screenshot> {
-    WINDOWS
-        .iter()
-        .map(|window| take_screenshot(test, window, page))
-        .collect()
+fn in_every_window(page: &[&str]) -> Vec<Screenshot> {
+    std::thread::scope(|scope| {
+        WINDOWS
+            .each_ref()
+            .map(|window| scope.spawn(move || take_screenshot(window, page)))
+            .map(|drawing| drawing.join().unwrap())
+            .into()
+    })
 }
 
 fn file_for_the_test(name: &str, content: &str) -> String {
+    static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
     let path = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(name);
-    std::fs::write(&path, content).unwrap();
+    let _turn = ONE_AT_A_TIME.lock().unwrap_or_else(PoisonError::into_inner);
+    if std::fs::read_to_string(&path).ok().as_deref() != Some(content) {
+        std::fs::write(&path, content).unwrap();
+    }
     path.to_str().unwrap().to_owned()
 }
 
-fn take_screenshot(test: &str, window: &WindowSize, page: &[&str]) -> Screenshot {
-    let mut arguments = [page, &["--scale", window.scale]].concat();
-    let mut name = format!("{test}-{}", window.scale);
+fn take_screenshot(window: &WindowSize, page: &[&str]) -> Screenshot {
+    let mut request = [page, &["--scale", window.scale]].concat();
     if let Some(size) = window.size {
-        arguments.extend(["--size", size]);
-        name = format!("{name}-{size}");
+        request.extend(["--size", size]);
     }
-    let path = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("{name}.png"));
-    let _ = std::fs::remove_file(&path);
-    arguments.push(path.to_str().unwrap());
-    let output = screenshot_command(&arguments);
-    assert!(
-        output.status.success(),
-        "{}",
-        String::from_utf8_lossy(&output.stderr)
-    );
     Screenshot {
-        window: name,
-        image: image::open(&path).unwrap().into_rgba8(),
+        window: name_of(&request),
+        image: drawn_once(&request),
         cell_width: window.cell_width,
         line_height: window.line_height,
     }
 }
 
+fn name_of(request: &[&str]) -> String {
+    let words: Vec<_> = request
+        .iter()
+        .map(|argument| Path::new(argument).file_name().unwrap().to_str().unwrap())
+        .map(|argument| argument.trim_start_matches('-'))
+        .collect();
+    words.join("-")
+}
+
+type DrawnOnce = Arc<OnceLock<Arc<RgbaImage>>>;
+
+fn drawn_once(request: &[&str]) -> Arc<RgbaImage> {
+    static PICTURES: LazyLock<Mutex<HashMap<Vec<String>, DrawnOnce>>> =
+        LazyLock::new(Mutex::default);
+    let key = request.iter().copied().map(str::to_owned).collect();
+    let picture = PICTURES.lock().unwrap().entry(key).or_default().clone();
+    picture.get_or_init(|| Arc::new(draw(request))).clone()
+}
+
+fn draw(request: &[&str]) -> RgbaImage {
+    let path = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("{}.png", name_of(request)));
+    let _ = std::fs::remove_file(&path);
+    let output = screenshot_command(&[request, &[path.to_str().unwrap()]].concat());
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    image::open(&path).unwrap().into_rgba8()
+}
+
 #[test]
 fn the_png_is_as_large_as_the_window() {
-    let sizes: Vec<_> = fake_page_in_every_window("size")
+    let sizes: Vec<_> = fake_page_in_every_window()
         .iter()
         .map(|page| page.image.dimensions())
         .collect();
@@ -167,7 +196,7 @@ fn a_png_with_the_title_bar_is_as_large_as_the_whole_first_window() {
     let sizes: Vec<_> = WINDOWS
         .iter()
         .filter(|window| window.size.is_none())
-        .map(|window| take_screenshot("size-with-title-bar", window, &["--title-bar"]))
+        .map(|window| take_screenshot(window, &["--title-bar"]))
         .map(|page| page.image.dimensions())
         .collect();
     assert_eq!(sizes, [(960, 752), (1200, 940), (1440, 1128), (1920, 1504)]);
@@ -223,20 +252,20 @@ fn assert_border_lines_continue(page: &Screenshot, tables: &[Table]) {
 
 #[test]
 fn border_lines_continue_across_every_cell_boundary() {
-    for page in fake_page_in_every_window("borders") {
+    for page in fake_page_in_every_window() {
         assert_border_lines_continue(&page, &TABLES);
     }
 }
 
 #[test]
 fn single_border_lines_continue_even_when_the_window_is_tiny() {
-    let page = take_screenshot("borders", &TINY_WINDOW, &[]);
+    let page = take_screenshot(&TINY_WINDOW, &[]);
     assert_border_lines_continue(&page, &[TABLE_WITH_SINGLE_LINES]);
 }
 
 #[test]
 fn shades_are_painted_in_their_share_of_the_color() {
-    for page in fake_page_in_every_window("shades") {
+    for page in fake_page_in_every_window() {
         for (cells, share) in [(51..53, 64), (53..55, 128), (55..57, 191), (57..59, 255)] {
             for column in cells {
                 let expected = std::iter::repeat([share, 0, share, 255]);
@@ -252,7 +281,7 @@ fn shades_are_painted_in_their_share_of_the_color() {
 
 #[test]
 fn triangles_and_diagonals_are_painted() {
-    for page in fake_page_in_every_window("triangles") {
+    for page in fake_page_in_every_window() {
         let (columns, lines) = (page.columns(4..6), page.lines(18..19));
         let outside = page.image.get_pixel(columns.start, lines.start).0;
         let inside = page.image.get_pixel(columns.end - 1, lines.end - 1).0;
@@ -274,7 +303,7 @@ fn triangles_and_diagonals_are_painted() {
 
 #[test]
 fn colored_cells_start_and_end_exactly_on_the_grid() {
-    for page in fake_page_in_every_window("backgrounds") {
+    for page in fake_page_in_every_window() {
         let y = page.lines(12..13).end - 1;
         for (index, color) in (1..).zip(BACKGROUNDS_AFTER_BLACK) {
             let first = 5 + index * 4;
@@ -292,7 +321,7 @@ fn colored_cells_start_and_end_exactly_on_the_grid() {
 
 #[test]
 fn a_full_width_character_leaves_the_blank_cell_after_it_empty() {
-    for page in fake_page_in_every_window("blank-after-wide") {
+    for page in fake_page_in_every_window() {
         for row in ROWS_STARTING_WITH_TWO_WIDE_CHARACTERS_AND_A_BLANK {
             assert!(page.has_ink(row, 2..3), "left half in row {row}");
             assert!(page.has_ink(row, 3..4), "right half in row {row}");
@@ -307,7 +336,7 @@ fn a_full_width_character_leaves_the_blank_cell_after_it_empty() {
 
 #[test]
 fn a_full_width_character_and_the_letter_after_it_fill_their_own_cells() {
-    for page in fake_page_in_every_window("text") {
+    for page in fake_page_in_every_window() {
         for first in (9..69).step_by(4) {
             assert!(page.has_ink(11, first..first + 1), "left half at {first}");
             assert!(
@@ -342,7 +371,7 @@ fn characters_next_to_each_other_look_the_same_as_alone() {
     };
     let path = file_for_the_test("side-by-side.rec", &recording.to_text());
     let window = resized("960x720", "1", 12, 27);
-    let page = take_screenshot("side-by-side", &window, &["--replay", &path]);
+    let page = take_screenshot(&window, &["--replay", &path]);
     for (column, character) in (0..).zip(together.chars()) {
         assert_eq!(page.has_ink(0, column..column + 1), character != ' ');
         assert!(
@@ -466,8 +495,8 @@ fn replaying(page: RecordedPage) -> [String; 4] {
     ["--replay".into(), recording, "--at".into(), millis]
 }
 
-fn recorded_page_in_every_window(test: &str, page: RecordedPage) -> Vec<Screenshot> {
-    in_every_window(test, &replaying(page).each_ref().map(String::as_str))
+fn recorded_page_in_every_window(page: RecordedPage) -> Vec<Screenshot> {
+    in_every_window(&replaying(page).each_ref().map(String::as_str))
 }
 
 #[track_caller]
@@ -476,7 +505,7 @@ fn assert_every_cell_shows_only_the_colors_in_its_snapshot(recorded: RecordedPag
     let cells = snapshot_cells(recorded);
     let (cursor_row, cursor_column) = snapshot_cursor(recorded);
     let mut wrong = Vec::new();
-    for page in recorded_page_in_every_window(name, recorded) {
+    for page in recorded_page_in_every_window(recorded) {
         for (row, column) in (0..24).flat_map(|row| (0..80).map(move |column| (row, column))) {
             if row == cursor_row && u32::abs_diff(column, cursor_column) <= 1 {
                 continue;
@@ -527,7 +556,7 @@ fn both_halves_of_a_replayed_two_colored_chinese_character_have_ink() {
         .map(|(row, column)| cells[*row as usize][*column as usize].character)
         .collect();
     assert_eq!(characters, "寂寞");
-    for page in recorded_page_in_every_window("two-colored-characters", RecordedPage::MAIN_MENU) {
+    for page in recorded_page_in_every_window(RecordedPage::MAIN_MENU) {
         for (row, column) in &two_colored {
             assert!(page.has_ink(*row, *column..column + 1), "left half");
             assert!(page.has_ink(*row, column + 1..column + 2), "right half");
@@ -542,7 +571,7 @@ const CURSOR_ON_THE_RIGHT_HALF_OF_A_CIRCLE: (u32, Range<u32>) = (3, 0..2);
 fn the_cursor_is_a_line_under_the_whole_character_it_is_on() {
     let (row, cells) = CURSOR_ON_THE_RIGHT_HALF_OF_A_CIRCLE;
     assert_eq!(snapshot_cursor(RecordedPage::BOARD_LIST), (3, 1));
-    for page in recorded_page_in_every_window("cursor", RecordedPage::BOARD_LIST) {
+    for page in recorded_page_in_every_window(RecordedPage::BOARD_LIST) {
         let bottom = page.lines(row..row + 1).end - 1;
         let white: Vec<u32> = (0..page.image.width())
             .filter(|x| page.image.get_pixel(*x, bottom).0 == WHITE)
@@ -568,9 +597,9 @@ fn only_the_cursor_and_blinking_text_go_away() {
     let hidden = [&shown[..], &["--blinked-out"]].concat();
     let cells = snapshot_cells(RecordedPage::MAIN_MENU);
     let (cursor_row, cursor_column) = snapshot_cursor(RecordedPage::MAIN_MENU);
-    let pairs = in_every_window("shown", &shown)
+    let pairs = in_every_window(&shown)
         .into_iter()
-        .zip(in_every_window("hidden", &hidden));
+        .zip(in_every_window(&hidden));
     for (shown, hidden) in pairs {
         let mut changed: Vec<(u32, u32)> = (0..24)
             .flat_map(|row| (0..80).map(move |column| (row, column)))
@@ -598,8 +627,8 @@ fn only_the_cursor_and_blinking_text_go_away() {
 
 #[test]
 fn every_selected_cell_and_no_other_looks_different() {
-    let plain = fake_page_in_every_window("not-selected");
-    let selected = in_every_window("selected", &["--select", "11,66-14,5"]);
+    let plain = fake_page_in_every_window();
+    let selected = in_every_window(&["--select", "11,66-14,5"]);
     for (plain, selected) in plain.into_iter().zip(selected) {
         for (row, column) in (0..24).flat_map(|row| (0..80).map(move |column| (row, column))) {
             let is_selected = match row {
@@ -672,7 +701,7 @@ fn the_grid_is_drawn_with_the_chosen_palette_and_font_size() {
         "palette = \"campbell\"\n[font]\nsize = 16\n",
     );
     let window = resized("960x720", "1", 8, 18);
-    let page = take_screenshot("chosen-look", &window, &["--settings", &settings]);
+    let page = take_screenshot(&window, &["--settings", &settings]);
     let (left, top) = (page.columns(0..1).start, page.lines(0..1).start);
     assert_eq!((left, top), (160, 144));
     assert_eq!(page.image.get_pixel(left - 1, top).0, CAMPBELL_BLACK);
@@ -692,21 +721,20 @@ fn the_grid_is_drawn_with_the_chosen_palette_and_font_size() {
     assert_eq!(page.image.get_pixel(cursor.0, cursor.1).0, CAMPBELL_BLACK);
 }
 
-fn fake_page_in_font(test: &str, family: &str) -> Screenshot {
-    let name = format!("{test}-{}", family.replace(' ', "-"));
+fn fake_page_in_font(family: &str) -> Screenshot {
     let settings = file_for_the_test(
-        &format!("{name}.toml"),
+        &format!("font-{}.toml", family.replace(' ', "-")),
         &format!("[font]\nfamily = \"{family}\"\n"),
     );
     let window = resized("960x720", "1", 12, 27);
-    take_screenshot(&name, &window, &["--settings", &settings])
+    take_screenshot(&window, &["--settings", &settings])
 }
 
 #[test]
 fn a_chosen_font_is_drawn_in_the_same_cells() {
     let (row, letter, blank_after_it) = (11, 11, 12);
-    let bundled = fake_page_in_font("chosen-font", "Sarasa Mono TC");
-    let chosen = fake_page_in_font("chosen-font", "Arial");
+    let bundled = fake_page_in_font("Sarasa Mono TC");
+    let chosen = fake_page_in_font("Arial");
     assert!(chosen.has_ink(row, letter..letter + 1));
     assert!(!chosen.pixels(row, letter).eq(bundled.pixels(row, letter)));
     assert!(!chosen.has_ink(row, blank_after_it..blank_after_it + 1));
@@ -720,16 +748,16 @@ fn a_chosen_font_is_drawn_in_the_same_cells() {
 
 #[test]
 fn a_font_that_is_not_installed_is_replaced_by_the_bundled_one() {
-    let bundled = fake_page_in_font("missing-font", "Sarasa Mono TC");
-    let missing = fake_page_in_font("missing-font", "No Such Font");
+    let bundled = fake_page_in_font("Sarasa Mono TC");
+    let missing = fake_page_in_font("No Such Font");
     assert!(bundled.image == missing.image);
 }
 
 #[test]
 fn the_settings_page_covers_the_middle_of_the_grid() {
     let window = resized("960x720", "1", 12, 27);
-    let closed = take_screenshot("settings-page-closed", &window, &[]);
-    let open = take_screenshot("settings-page-open", &window, &["--settings-page"]);
+    let closed = take_screenshot(&window, &[]);
+    let open = take_screenshot(&window, &["--settings-page"]);
     let differs = |x, y| closed.image.get_pixel(x, y) != open.image.get_pixel(x, y);
     let changed = (200..760)
         .flat_map(|x| (150..550).map(move |y| (x, y)))
