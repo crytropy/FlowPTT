@@ -40,7 +40,7 @@
 | [V-08](validation-report/03-windows-shell-and-ui.md#v-08-gpui-kit-夠做本專案的周邊介面嗎) gpui-kit 夠不夠做周邊介面 | **可以但要繞路** | Windows 11 虛擬機；真人用正式版改過設定、用存的密碼登入 |
 | [V-09](validation-report/03-windows-shell-and-ui.md#v-09-單一執行個體做得到嗎) 單一執行個體 | **可以但要繞路** | Parallels 虛擬機的自動測試，加上真人在實體 Windows |
 | [V-10](validation-report/05-dev-and-ai-experience.md#v-10-開發體驗如何) 開發體驗 | **可以但要繞路** | Mac 容器裡量編譯時間；增量編譯比門檻多約 1 秒 |
-| [V-11](validation-report/04-runtime-and-performance.md#v-11-資源用量多少) 資源用量 | **可以** | 真人在實體 Windows 用正式版連正式**站台**；`5c86d69` 啟動都在 1 秒內，九版 171 次裡有一次 2759 ms（`b71ea31`）；有幾版的執行檔在程式開始跑之前會被多等，不是程式自己的程式碼變慢（#110）；在 FS024（處理器慢）上查到是 F-Secure 的掃描服務，每次建會被等的那幾版時都要先算約 0.4 秒，使用者的電腦上還沒確認（#113） |
+| [V-11](validation-report/04-runtime-and-performance.md#v-11-資源用量多少) 資源用量 | **可以** | 真人在實體 Windows 用正式版連正式**站台**；`5c86d69` 啟動都在 1 秒內，九版 171 次裡有一次 2759 ms（`b71ea31`）；有幾版的執行檔在程式開始跑之前會被多等，不是程式自己的程式碼變慢（#110）；查到是 F-Secure 的掃描服務，每次建會被等的那幾版時都要先算一陣子：使用者的電腦上約 0.14 秒，FS024（處理器慢）上約 0.4 秒（#113） |
 
 ### 尚未驗證的範圍
 
