@@ -270,6 +270,22 @@ pub async fn double_clicking_the_title_bar_maximizes_and_restores(cx: &mut Async
     println!("double clicking the title bar maximized and restored the window");
 }
 
+pub async fn two_clicks_on_the_title_bar_are_not_a_double_click(cx: &mut AsyncApp) {
+    let window = open_in_front(cx).await;
+    let before = window.outer();
+    let at = middle_of(&window, HTCAPTION);
+    click(at, cx).await;
+    click(at, cx).await;
+    cx.background_executor().timer(LONG_ENOUGH_TO_SNAP).await;
+    assert!(
+        !is_maximized(&window),
+        "two clicks became a double click: the window is maximized"
+    );
+    assert_eq!(window.outer(), before);
+    window.close(cx);
+    println!("two clicks on one spot of the title bar were not a double click");
+}
+
 pub async fn the_buttons_minimize_maximize_restore_and_close(
     dialog: Option<Dialog>,
     cx: &mut AsyncApp,
