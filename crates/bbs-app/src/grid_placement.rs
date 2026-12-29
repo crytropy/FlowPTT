@@ -50,7 +50,7 @@ impl GridPlacement {
         self.bounds(self.metrics.cells_rect(position, 1))
     }
 
-    pub fn cell_in_the_window(&self, position: Position) -> PixelRect {
+    pub fn cell_in_window_pixels(&self, position: Position) -> PixelRect {
         let cell = self.metrics.cells_rect(position, 1);
         PixelRect {
             x: self.origin.0 + cell.x,

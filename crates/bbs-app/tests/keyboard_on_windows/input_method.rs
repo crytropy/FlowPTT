@@ -35,6 +35,7 @@ const TRADITIONAL_CHINESE: u16 = 0x0404;
 const MICROSOFT_INPUT_METHODS: GUID = GUID::from_u128(0xb115690a_ea02_48d5_a231_e3578d2fdf80);
 const MICROSOFT_BOPOMOFO: GUID = GUID::from_u128(0xb2f9c502_1742_11d4_9790_0080c882687e);
 const LONG_ENOUGH_FOR_THE_INPUT_METHOD: Duration = Duration::from_millis(300);
+const LONG_ENOUGH_FOR_THE_NEXT_FRAMES: Duration = Duration::from_millis(200);
 const NI_HAO: [VIRTUAL_KEY; 6] = [VK_S, VK_U, VK_3, VK_C, VK_L, VK_3];
 const NI_HAO_SENT: &[u8] = b"\xa7\x41\xa6\x6e";
 
@@ -138,6 +139,9 @@ pub async fn candidates_keep_off_the_cell_being_composed(
         }
         typing.compose("a", cx);
         scale_factor = typing.draw_with_font_size(font_size, cx);
+        cx.background_executor()
+            .timer(LONG_ENOUGH_FOR_THE_NEXT_FRAMES)
+            .await;
         told.push(typing.window.told_to_the_input_method());
     }
     for ToldToTheInputMethod {

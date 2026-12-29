@@ -6,7 +6,7 @@ use windows::Win32::UI::Input::Ime::{
 };
 
 use crate::paint_plan::PixelRect;
-use crate::system_menu::win32_handle;
+use crate::win32_handle::win32_handle;
 
 const FIRST_CANDIDATE_LIST: u32 = 0;
 
@@ -42,8 +42,12 @@ pub fn tell_the_input_method(cell: PixelRect, window: &Window) {
         if context.is_invalid() {
             return;
         }
-        let _ = ImmSetCompositionWindow(context, &composition);
-        let _ = ImmSetCandidateWindow(context, &candidates);
+        if !ImmSetCompositionWindow(context, &composition).as_bool() {
+            tracing::error!("could not tell the input method where the composition starts");
+        }
+        if !ImmSetCandidateWindow(context, &candidates).as_bool() {
+            tracing::error!("could not tell the input method which cell candidates keep off");
+        }
         let _ = ImmReleaseContext(handle, context);
     }
 }
