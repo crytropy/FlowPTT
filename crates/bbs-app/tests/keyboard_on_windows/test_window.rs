@@ -12,11 +12,12 @@ use gpui::{
     WindowOptions, point, px, size,
 };
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
-use windows::Win32::Foundation::{HWND, LPARAM, POINT, WPARAM};
+use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
 use windows::Win32::UI::Input::Ime::{
-    CANDIDATEFORM, HIMC, IME_CMODE_ALPHANUMERIC, IME_CMODE_NATIVE, IME_CONVERSION_MODE,
-    IME_SENTENCE_MODE, ImmGetCandidateWindow, ImmGetContext, ImmGetConversionStatus,
-    ImmGetOpenStatus, ImmReleaseContext, ImmSetConversionStatus,
+    CANDIDATEFORM, COMPOSITIONFORM, HIMC, IME_CMODE_ALPHANUMERIC, IME_CMODE_NATIVE,
+    IME_CONVERSION_MODE, IME_SENTENCE_MODE, ImmGetCandidateWindow, ImmGetCompositionWindow,
+    ImmGetContext, ImmGetConversionStatus, ImmGetOpenStatus, ImmReleaseContext,
+    ImmSetConversionStatus,
 };
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     ActivateKeyboardLayout, GetFocus, GetKeyboardLayout, HKL, INPUT, INPUT_0, INPUT_KEYBOARD,
@@ -70,6 +71,12 @@ impl Drop for GermanLayout {
 pub struct TestWindow {
     pub win32: HWND,
     pub gpui: AnyWindowHandle,
+}
+
+#[derive(Clone, Copy, Default)]
+pub struct ToldToTheInputMethod {
+    pub candidates: CANDIDATEFORM,
+    pub composition: COMPOSITIONFORM,
 }
 
 impl TestWindow {
@@ -177,11 +184,12 @@ impl TestWindow {
         .await;
     }
 
-    pub fn candidate_position(&self) -> POINT {
+    pub fn told_to_the_input_method(&self) -> ToldToTheInputMethod {
         self.with_input_method(|context| unsafe {
-            let mut form = CANDIDATEFORM::default();
-            ImmGetCandidateWindow(context, 0, &mut form).unwrap();
-            form.ptCurrentPos
+            let mut told = ToldToTheInputMethod::default();
+            ImmGetCandidateWindow(context, 0, &mut told.candidates).unwrap();
+            ImmGetCompositionWindow(context, &mut told.composition).unwrap();
+            told
         })
     }
 
