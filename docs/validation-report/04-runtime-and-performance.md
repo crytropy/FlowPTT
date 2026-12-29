@@ -785,7 +785,9 @@ working set 包含 D3D11、字型這些和別的程式共用的 DLL，所以比 
     [IO.File]::WriteAllBytes("$PWD\ptt-gpui-v11-who\5c86d69-one-byte-more\bbs-app.exe", $bytes)
   } catch { "STOP: the copies were not made: $_"; return }
   'antivirus: ' + ((Get-CimInstance AntiVirusProduct -Namespace root/SecurityCenter2 -ErrorAction SilentlyContinue).displayName -join ', ')
-  powershell -NoProfile -ExecutionPolicy Bypass -File watch-process-start.ps1 -Rounds 8 ptt-gpui-v11-who\a2d7d1f\bbs-app.exe ptt-gpui-v11-who\5c86d69\bbs-app.exe ptt-gpui-v11-who\5c86d69-one-byte-more\bbs-app.exe
+  $powershell = "$env:windir\sysnative\WindowsPowerShell\v1.0\powershell.exe"
+  if (-not (Test-Path $powershell)) { $powershell = 'powershell' }
+  & $powershell -NoProfile -ExecutionPolicy Bypass -File watch-process-start.ps1 -Rounds 8 ptt-gpui-v11-who\a2d7d1f\bbs-app.exe ptt-gpui-v11-who\5c86d69\bbs-app.exe ptt-gpui-v11-who\5c86d69-one-byte-more\bbs-app.exe
   if ($LASTEXITCODE) { 'STOP: the script gave up, the reason is above'; return }
   'DONE'
 }
@@ -796,7 +798,7 @@ working set 包含 D3D11、字型這些和別的程式共用的 DLL，所以比 
 1. 找 `a2d7d1f`（FS024 上不被等）和 `5c86d69`（被等）的正式版，`TEMP` 裡已經有就直接用。
 2. 下載 `scripts/watch-process-start.ps1`（commit c4bc1f1）。
 3. 兩版各複製一份，再做一份 `5c86d69` 結尾多一個零位元組的：FS024 上，多這一個位元組就不被等了。
-4. 三個檔案輪流建成暫停的程式，共 8 回，每次還沒跑就結束掉。每次印一行：建起來花多久，這段時間哪些程式用了 2 ms 以上的處理器時間。
+4. 用 64 位元的 PowerShell 跑那支腳本（貼進去的是 32 位元的也會自己去找）：三個檔案輪流建成暫停的程式，共 8 回，每次還沒跑就結束掉。每次印一行：建起來花多久，這段時間哪些程式用了 2 ms 以上的處理器時間。
 
 成功的樣子：一行 `antivirus: …`，24 行 `… round …, …\bbs-app.exe: made in … ms; processor: …`（`round 1` 到 `round 8`，每回三行），最後一行是 `DONE`，中間沒有 `STOP`。把全部的行貼給 agent。
 
@@ -806,6 +808,8 @@ working set 包含 D3D11、字型這些和別的程式共用的 DLL，所以比 
 - `STOP: the script was not downloaded`：同一行就是原因，通常是網路。
 - `STOP: the copies were not made`：同一行就是原因。
 - `STOP: the script gave up`：原因在它上面幾行。
+
+**在使用者的電腦上**：2026-12-29 第一次貼，印完 `antivirus: F-Secure, Windows Defender` 就印 `Run this in 64-bit PowerShell` 和 `STOP: the script gave up`：貼進去的 PowerShell 是 32 位元的，腳本只能在 64 位元的跑。那時這一段還直接叫 `powershell`；現在會先找 64 位元的那一個。
 
 **怎麼看結果**（這些規則是在使用者的電腦上做之前寫的）。丟掉 `round 1`：剛複製的檔案第一次建比較久，FS024 上約 1 秒。每個檔案剩 7 次，算 `made in` 的中位數。門檻用那台電腦上 #110 量到的：`5c86d69` 多等 138 ms，同一版自己的起伏約 21 ms。
 
@@ -822,7 +826,7 @@ working set 包含 D3D11、字型這些和別的程式共用的 DLL，所以比 
 
 照這些規則試算 FS024 自己的輸出（Probe 16）：`a2d7d1f` 的中位數 5 ms，`5c86d69` 363 ms、同一行的 `endpointprotection.exe` 是 367～755 ms，多一個位元組的 5 ms。是第一列，多一個位元組的也跟 `a2d7d1f` 一樣。
 
-**之前在 FS024 上試過**（2026-12-29，處理器慢）：把兩個執行檔先放進 `TEMP`，整段從標準輸入送進去，7 秒跑到 `DONE`，24 行（Probe 16，腳本是 commit c4bc1f1 的）。下面幾種是用前一版的腳本（commit 856ada6）試的，這一段指令除了 commit 沒有改：再送一次，上一次的複製檔會換掉；commit 不存在、執行檔不在而且沒有 `gh`，都印出對的 `STOP`（Probe 14、15）。腳本自己碰到不存在的檔案（Probe 13）、不是程式的檔案、32 位元的 PowerShell（Probe 16），會印原因、結束代碼是 1。
+**之前在 FS024 上試過**（2026-12-29，處理器慢）：把兩個執行檔先放進 `TEMP`，整段從標準輸入送進去，7 秒跑到 `DONE`，24 行（Probe 16，腳本是 commit c4bc1f1 的）。下面幾種是用前一版的腳本（commit 856ada6）試的，這一段指令除了 commit 沒有改：再送一次，上一次的複製檔會換掉；commit 不存在、執行檔不在而且沒有 `gh`，都印出對的 `STOP`（Probe 14、15）。腳本自己碰到不存在的檔案（Probe 13）、不是程式的檔案、32 位元的 PowerShell（Probe 16），會印原因、結束代碼是 1。改成會找 64 位元的 PowerShell 以後，整段從 32 位元的 PowerShell 送進去，8 秒跑到 `DONE`，24 行（Probe 18）；使用者看到的那個停法也重現了（Probe 17）。
 
 **沒試過**：
 
