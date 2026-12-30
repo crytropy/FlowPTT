@@ -15,6 +15,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
     WS_EX_TOPMOST, WindowFromPoint,
 };
 
+use crate::borrowed_resolution::{BorrowedResolution, other_resolutions};
 use crate::live_mode::site;
 use crate::real_input::{click, double_click, drag};
 use crate::test_window::{TestWindow, wait_until};
@@ -25,6 +26,9 @@ const TRIES_TO_ENTER: usize = 30;
 const LONG_ENOUGH_TO_TAKE_ITS_PLACE: Duration = Duration::from_millis(500);
 const LONG_ENOUGH_TO_SETTLE: Duration = Duration::from_millis(300);
 const JUST_INSIDE_THE_EDGE: i32 = 3;
+const LONG_ENOUGH_FOR_THE_SCREEN_TO_CHANGE: Duration = Duration::from_secs(2);
+const ENOUGH_OTHER_SCALES: usize = 2;
+const MAY_CHANGE_THE_DISPLAY: &str = "PTT_GPUI_MAY_CHANGE_THE_DISPLAY";
 const FAR_OUTSIDE_EVERY_SCREEN: i32 = 30_000;
 
 struct Reader {
@@ -110,6 +114,21 @@ impl Reader {
         }
     }
 
+    fn comes_into_sight(&self) {
+        let (outer, screen) = (self.window.outer(), self.window.work_area());
+        let (x, y) = (
+            (outer.left + outer.right) / 2,
+            (outer.top + outer.bottom) / 2,
+        );
+        let is_in_sight =
+            (screen.left..screen.right).contains(&x) && (screen.top..screen.bottom).contains(&y);
+        if !is_in_sight {
+            self.window
+                .place_at((screen.left, screen.top), size_of_rect(outer));
+            println!("the window was out of sight at {outer:?}, so the test moved it");
+        }
+    }
+
     fn has_state(&self) -> &'static str {
         if unsafe { IsIconic(self.window.win32) }.as_bool() {
             "minimized"
@@ -124,12 +143,18 @@ impl Reader {
 struct Browser(TestWindow);
 
 impl Browser {
-    async fn behind(reader: &Reader, cx: &mut AsyncApp) -> Self {
+    async fn filling_the_screen(cx: &mut AsyncApp) -> Self {
         let options = cx.update(|cx| bbs_app::titled_window::options(cx));
         let window = TestWindow::open_in_front(options, cx).await;
-        let screen = reader.window.work_area();
-        window.place_at((screen.left, screen.top), size_of_rect(screen));
-        Self(window)
+        let browser = Self(window);
+        browser.fills_the_screen();
+        browser
+    }
+
+    fn fills_the_screen(&self) {
+        let screen = self.0.work_area();
+        self.0
+            .place_at((screen.left, screen.top), size_of_rect(screen));
     }
 
     async fn covers_everything_but(&self, reader: &Reader, after: &str, cx: &mut AsyncApp) {
@@ -187,7 +212,7 @@ pub async fn live_mode_stays_on_top_and_gives_the_place_back(cx: &mut AsyncApp) 
     let picture = Path::new(env!("CARGO_TARGET_TMPDIR")).join("live-mode-at-its-first-size.png");
     live.picture(cx).save(&picture).unwrap();
 
-    let browser = Browser::behind(&reader, cx).await;
+    let browser = Browser::filling_the_screen(cx).await;
     browser
         .covers_everything_but(&reader, "entering live mode", cx)
         .await;
@@ -373,4 +398,72 @@ pub async fn a_hang_up_while_minimized_gives_the_place_back_once_restored(cx: &m
     .await;
     reader.window.close(cx);
     println!("a hang-up while minimized left the window minimized and gave its place back");
+}
+
+pub async fn a_real_change_of_the_display_scale_keeps_live_mode_on_top(cx: &mut AsyncApp) {
+    if std::env::var_os(MAY_CHANGE_THE_DISPLAY).is_none() {
+        println!("skipped: only {MAY_CHANGE_THE_DISPLAY}=1 lets a test change the resolution");
+        return;
+    }
+    let reader = Reader::open("", cx).await;
+    reader.enter(cx).await;
+    let browser = Browser::filling_the_screen(cx).await;
+    let live = &reader.window;
+    let (own_dpi, own_client) = (live.dpi(), live.client_size());
+    let own_screen = live.work_area();
+    let mut dpis = vec![own_dpi];
+    for (width, height) in other_resolutions() {
+        let Some(borrowed) = BorrowedResolution::until_dropped((width, height)) else {
+            println!("Windows refused {width}x{height}");
+            continue;
+        };
+        cx.background_executor()
+            .timer(LONG_ENOUGH_FOR_THE_SCREEN_TO_CHANGE)
+            .await;
+        let dpi = live.dpi();
+        println!(
+            "at {width}x{height} the window has {dpi} dpi, was {own_dpi}; {:?}, client {:?}",
+            live.outer(),
+            live.client_size()
+        );
+        if !dpis.contains(&dpi) {
+            dpis.push(dpi);
+            browser.fills_the_screen();
+            reader.comes_into_sight();
+            browser
+                .covers_everything_but(
+                    &reader,
+                    &format!("a real change from {own_dpi} to {dpi} dpi"),
+                    cx,
+                )
+                .await;
+        }
+        drop(borrowed);
+        wait_until("own resolution", cx, || {
+            live.dpi() == own_dpi && live.work_area() == own_screen
+        })
+        .await;
+        cx.background_executor()
+            .timer(LONG_ENOUGH_FOR_THE_SCREEN_TO_CHANGE)
+            .await;
+        if dpi != own_dpi {
+            browser.fills_the_screen();
+            reader.comes_into_sight();
+            browser
+                .covers_everything_but(
+                    &reader,
+                    &format!("a real change from {dpi} back to {own_dpi} dpi"),
+                    cx,
+                )
+                .await;
+            println!("client {:?}, was {own_client:?}", live.client_size());
+        }
+        if dpis.len() > ENOUGH_OTHER_SCALES {
+            break;
+        }
+    }
+    println!("the display really had {dpis:?} dpi");
+    reader.leave(cx).await;
+    reader.window.close(cx);
+    browser.0.close(cx);
 }

@@ -2,6 +2,8 @@
 #[path = "../big5/mod.rs"]
 mod big5;
 #[cfg(windows)]
+mod borrowed_resolution;
+#[cfg(windows)]
 mod changing_scale;
 #[cfg(windows)]
 mod floating;
@@ -56,6 +58,7 @@ fn main() {
             floating::a_remembered_place_off_every_screen_comes_back(cx).await;
             floating::a_maximized_window_is_maximized_again_after_live_mode(cx).await;
             floating::a_hang_up_while_minimized_gives_the_place_back_once_restored(cx).await;
+            floating::a_real_change_of_the_display_scale_keeps_live_mode_on_top(cx).await;
             mouse_and_keys::windows_key_and_arrows_work_as_with_a_system_title_bar(cx).await;
             exit(0);
         })

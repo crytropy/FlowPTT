@@ -225,9 +225,12 @@ impl TestWindow {
             .unwrap_or(false)
     }
 
+    pub fn dpi(&self) -> u32 {
+        unsafe { GetDpiForWindow(self.win32) }
+    }
+
     pub fn scaled(&self, length: f32) -> i32 {
-        let dpi = unsafe { GetDpiForWindow(self.win32) };
-        (length * dpi as f32 / USER_DEFAULT_SCREEN_DPI as f32).round() as i32
+        (length * self.dpi() as f32 / USER_DEFAULT_SCREEN_DPI as f32).round() as i32
     }
 
     pub fn client_size(&self) -> (i32, i32) {
