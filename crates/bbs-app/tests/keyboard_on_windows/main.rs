@@ -1,4 +1,7 @@
 #[cfg(windows)]
+#[path = "../article_on_a_site/mod.rs"]
+mod article_on_a_site;
+#[cfg(windows)]
 #[path = "../big5/mod.rs"]
 mod big5;
 #[cfg(windows)]
@@ -63,6 +66,7 @@ fn main() {
                 }
                 comment_box::keys_while_composing_a_comment_belong_to_bopomofo(cx).await;
                 comment_box::leaving_live_mode_takes_no_composition_along(cx).await;
+                comment_box::typing_on_when_live_mode_ends_by_itself_reaches_nobody(cx).await;
             }
             exit(if is_fast_enough { 0 } else { 1 });
         })

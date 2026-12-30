@@ -29,11 +29,13 @@ pub const PUSH_BUTTON: &str = "comment-push";
 pub const BOO_BUTTON: &str = "comment-boo";
 pub const ARROW_BUTTON: &str = "comment-arrow";
 
-const KINDS: [(CommentKind, &str, &str); 3] = [
-    (CommentKind::Push, PUSH_BUTTON, "推"),
-    (CommentKind::Boo, BOO_BUTTON, "噓"),
-    (CommentKind::Arrow, ARROW_BUTTON, "→"),
-];
+const fn button_of(kind: CommentKind) -> &'static str {
+    match kind {
+        CommentKind::Push => PUSH_BUTTON,
+        CommentKind::Boo => BOO_BUTTON,
+        CommentKind::Arrow => ARROW_BUTTON,
+    }
+}
 
 pub struct EnterPressed;
 
@@ -41,6 +43,13 @@ pub struct EnterPressed;
 pub struct Unsent {
     pub kind: CommentKind,
     pub text: String,
+}
+
+impl Unsent {
+    pub fn starts_like(&self, content: &str) -> bool {
+        let without_spaces = |text: &str| -> String { text.split_whitespace().collect() };
+        without_spaces(&self.text).starts_with(&without_spaces(content))
+    }
 }
 
 impl From<Draft> for Unsent {
@@ -107,7 +116,7 @@ impl CommentBox {
         self.most_columns
     }
 
-    pub fn has_room_for(&mut self, columns: usize, cx: &mut Context<Self>) {
+    pub fn set_most_columns(&mut self, columns: usize, cx: &mut Context<Self>) {
         if self.most_columns != columns {
             self.most_columns = columns;
             cx.notify();
@@ -219,9 +228,10 @@ impl CommentBox {
     fn kinds(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         ButtonGroup::new("comment-kind")
             .small()
-            .children(KINDS.map(|(kind, selector, mark)| {
+            .children(CommentKind::ALL.map(|kind| {
+                let selector = button_of(kind);
                 Button::new(selector)
-                    .label(mark)
+                    .label(kind.mark().to_string())
                     .map(|button| {
                         if self.kind == kind {
                             button.primary().selected(true)
@@ -233,7 +243,7 @@ impl CommentBox {
             }))
             .on_click(cx.listener(|this, clicked: &Vec<usize>, _, cx| {
                 if let Some(index) = clicked.first() {
-                    this.kind = KINDS[*index].0;
+                    this.kind = CommentKind::ALL[*index];
                     cx.notify();
                 }
             }))

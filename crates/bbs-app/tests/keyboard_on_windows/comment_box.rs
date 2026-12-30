@@ -1,26 +1,28 @@
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::path::Path;
 use std::time::Duration;
 
 use bbs_app::article_page::text_in;
 use bbs_app::live_window::LiveWindow;
+use bbs_app::session::Session;
 use bbs_app::settings::LiveSettings;
-use bbs_net::recording::{Chunk, Recording};
 use bbs_net::test_support::FakeServer;
+use bbs_screen::ScreenModel;
 use gpui::{AppContext, AsyncApp, Entity, Keystroke};
 use windows::Win32::Foundation::{POINT, RECT};
 use windows::Win32::Graphics::Gdi::ClientToScreen;
 use windows::Win32::UI::Input::KeyboardAndMouse::*;
 use windows::Win32::UI::WindowsAndMessaging::{
-    SPI_GETWORKAREA, SWP_NOACTIVATE, SWP_NOZORDER, SetWindowPos, SystemParametersInfoW,
+    GetWindowRect, SPI_GETWORKAREA, SWP_NOACTIVATE, SWP_NOZORDER, SetWindowPos,
+    SystemParametersInfoW,
 };
 
+use crate::article_on_a_site::site_showing;
 use crate::big5::big5;
 use crate::screen_picture::{picture_of_the_screen, share_of_the_writing_gone, share_that_changed};
 use crate::test_window::{TestWindow, connected_session, wait_until};
 
-const LEFT: &[u8] = b"\x1b[D";
-const RIGHT: &[u8] = b"\x1b[C";
 const LONG_ENOUGH_FOR_THE_INPUT_METHOD: Duration = Duration::from_millis(500);
+const LONG_ENOUGH_TO_HAVE_STOPPED_TYPING: Duration = Duration::from_millis(1200);
 const LONG_ENOUGH_FOR_CANDIDATES_TO_OPEN: Duration = Duration::from_millis(1500);
 const A_SECOND: u16 = 1;
 const A_MINUTE: u16 = 60;
@@ -31,12 +33,10 @@ const HEIGHT_CANDIDATES_TAKE_AT_LEAST: i32 = 200;
 const WIDTH_OF_THE_CARET: i32 = 4;
 const AS_GOOD_AS_NOTHING: f32 = 0.02;
 const LEAST_OF_THE_SCREEN_CANDIDATES_TAKE: f32 = 0.2;
-const LIST: &str = "\x1b[H\x1b[2J【板主:somebody】 list of articles 看板《Test》\
-    \x1b[5;1H●12345 + 112/15 somebody     □ a title\x1b[5;2H";
 const NI: [VIRTUAL_KEY; 3] = [VK_S, VK_U, VK_3];
 const HAO: [VIRTUAL_KEY; 3] = [VK_C, VK_L, VK_3];
 
-fn article() -> Vec<u8> {
+fn article() -> String {
     let comments: String = (4..=23)
         .map(|row| {
             format!(
@@ -45,34 +45,11 @@ fn article() -> Vec<u8> {
             )
         })
         .collect();
-    big5(&format!(
+    format!(
         "\x1b[H\x1b[2J 作者  somebody (Some Body)            看板  Test\
          \x1b[2;1H 標題  a title\x1b[3;1H※ 發信站: 批踢踢實業坊(ptt.cc){comments}\
          \x1b[24;1H  瀏覽 第 1/1 頁 (100%)  目前顯示: 第 01~23 行\x1b[24;80H"
-    ))
-}
-
-fn site() -> FakeServer {
-    let first_page = Recording {
-        chunks: vec![Chunk {
-            at: Duration::ZERO,
-            bytes: article(),
-        }],
-    };
-    let is_on_the_list = AtomicBool::new(false);
-    FakeServer::start_answering(first_page, move |key| {
-        match (key, is_on_the_list.load(Ordering::SeqCst)) {
-            (LEFT, false) => {
-                is_on_the_list.store(true, Ordering::SeqCst);
-                big5(LIST)
-            }
-            (RIGHT, true) => {
-                is_on_the_list.store(false, Ordering::SeqCst);
-                article()
-            }
-            _ => Vec::new(),
-        }
-    })
+    )
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -83,15 +60,16 @@ pub enum At {
 
 struct Typing {
     site: FakeServer,
+    session: Entity<Session>,
     window: TestWindow,
     live: Entity<LiveWindow>,
 }
 
 impl Typing {
     async fn in_live_mode(seconds_between_updates: u16, cx: &mut AsyncApp) -> Self {
-        let site = site();
+        let site = site_showing(&article());
         let session = connected_session(&site, cx).await;
-        let opened = cx.new(|_| None);
+        let (opened, on_the_line) = (cx.new(|_| None), session.clone());
         let opening = opened.clone();
         let window = TestWindow::open_in_front(cx, move |window, cx| {
             let built = cx.new(|cx| LiveWindow::new(session, window, cx));
@@ -109,7 +87,12 @@ impl Typing {
                 grid.set_live_settings(settings, cx);
             });
         });
-        let typing = Self { site, window, live };
+        let typing = Self {
+            site,
+            session: on_the_line,
+            window,
+            live,
+        };
         wait_until("live mode", cx, |cx| {
             if !typing.is_live(cx) {
                 typing.toggle_live_mode(cx);
@@ -196,6 +179,22 @@ impl Typing {
         let keys: Vec<_> = keys.iter().map(|key| (*key, None)).collect();
         self.window.type_at_once(&keys);
         self.rest(cx).await;
+    }
+
+    fn site_shows_an_unknown_page(&self, cx: &mut AsyncApp) {
+        let page = self
+            .session
+            .read_with(cx, |session, _| session.model().clone());
+        page.update(cx, |page, cx| {
+            *page = ScreenModel::new();
+            cx.notify();
+        });
+    }
+
+    fn picture_of_the_window(&self) -> image::RgbaImage {
+        let mut outer = RECT::default();
+        unsafe { GetWindowRect(self.window.win32, &mut outer) }.unwrap();
+        picture_of_the_screen(outer)
     }
 
     fn written_on_the_screen(&self, cx: &mut AsyncApp) -> RECT {
@@ -330,4 +329,36 @@ pub async fn leaving_live_mode_takes_no_composition_along(cx: &mut AsyncApp) {
         "only Enter reaches the site"
     );
     println!("leaving live mode took nothing Microsoft Bopomofo was composing along");
+}
+
+pub async fn typing_on_when_live_mode_ends_by_itself_reaches_nobody(cx: &mut AsyncApp) {
+    let typing = Typing::in_live_mode(A_MINUTE, cx).await;
+    typing.press(&NI, cx).await;
+    assert!(typing.is_composing(cx));
+    let sent = typing.site.upstream();
+    typing.site_shows_an_unknown_page(cx);
+    let rest_of_the_typing = [&HAO[..], &[VK_RETURN, VK_Y, VK_RETURN, VK_ESCAPE, VK_1]].concat();
+    typing.press(&rest_of_the_typing, cx).await;
+    assert!(!typing.is_live(cx));
+    typing.press(&[VK_RETURN], cx).await;
+    let picture = Path::new(env!("CARGO_TARGET_TMPDIR")).join("live-mode-ended-by-itself.png");
+    typing.picture_of_the_window().save(&picture).unwrap();
+    assert_eq!(typing.site.upstream(), sent, "typing reached the site");
+
+    cx.background_executor()
+        .timer(LONG_ENOUGH_TO_HAVE_STOPPED_TYPING)
+        .await;
+    typing.press(&[VK_ESCAPE], cx).await;
+    assert_eq!(typing.site.upstream(), sent, "Esc reached the site");
+    typing.press(&NI, cx).await;
+    let is_composing = typing
+        .live
+        .read_with(cx, |live, cx| live.grid().read(cx).is_composing());
+    assert!(is_composing, "Bopomofo composes on the grid again");
+    typing.press(&[VK_RETURN], cx).await;
+    assert_eq!(
+        typing.site.upstream().escape_ascii().to_string(),
+        [sent, big5("你")].concat().escape_ascii().to_string()
+    );
+    println!("typing on when live mode ended by itself reached nobody until Esc");
 }

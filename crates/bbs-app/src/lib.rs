@@ -33,6 +33,7 @@ pub mod grid_placement;
 pub mod grid_view;
 pub mod keys;
 pub mod launch;
+pub mod leave_out_prompt;
 pub mod live_mode;
 pub mod live_window;
 pub mod log_file;
@@ -46,7 +47,6 @@ pub mod palette;
 pub mod passwords;
 #[cfg(feature = "screenshot")]
 pub mod passwords_in_memory;
-pub mod paste_prompt;
 pub mod pasted_text;
 #[cfg(any(feature = "performance", feature = "screenshot"))]
 pub mod performance;

@@ -4,12 +4,12 @@ use bbs_app::comment_box::{ARROW_BUTTON, BOO_BUTTON, PUSH_BUTTON};
 use bbs_app::comment_list_view::{COMMENT_LIST, NEW_COMMENTS_BUTTON};
 use bbs_app::destination::Destination;
 use bbs_app::grid_view::PATIENCE;
+use bbs_app::leave_out_prompt::{CANCEL_BUTTON, LEAVE_OUT_BUTTON, PROMPT};
 use bbs_app::live_mode::{LONG_ENOUGH_FOR_THE_REST_OF_A_PAGE, PAUSE_BUTTON};
 use bbs_app::live_window::{LIVE_MODE_BUTTON, LIVE_MODE_ENDED_NOTICE};
-use bbs_app::paste_prompt::{CANCEL_BUTTON, LEAVE_OUT_BUTTON, PROMPT};
 use bbs_app::session::ConnectionStatus;
 use bbs_net::ConnectOptions;
-use gpui::{ClipboardItem, EntityInputHandler, TestAppContext, WindowVisibility};
+use gpui::{ClipboardItem, TestAppContext, WindowVisibility};
 
 use crate::big5::big5;
 use crate::comment_prompts::{CommentPrompts, Offers, Refuses};
@@ -28,10 +28,11 @@ const ENTER: &[u8] = b"\r";
 const RIGHT: &[u8] = b"\x1b[C";
 const END: &[u8] = b"\x1b[4~";
 const SENDS: &str = "送出中";
+pub(crate) const SENDS_AND_THEN_LEAVES: &str = "送出中，送完就離開";
 const BANNED: &str = "抱歉, 禁止推薦";
-const SAYS_BANNED: &str = "推不出去：抱歉, 禁止推薦";
+const SAYS_BANNED: &str = "推文送不出去：抱歉, 禁止推薦";
 
-fn site() -> Site {
+pub(crate) fn site() -> Site {
     site_offering(Offers::EveryKind)
 }
 
@@ -41,34 +42,29 @@ fn site_offering(offers: Offers) -> Site {
     Site::with(pager)
 }
 
-fn site_refusing(when: Refuses) -> Site {
+pub(crate) fn site_refusing(when: Refuses) -> Site {
     let site = site();
     site.prompts(|prompts| prompts.refusal = Some((when, BANNED)));
     site
 }
 
 impl Site {
-    fn prompts(&self, change: impl FnOnce(&mut CommentPrompts)) {
+    pub(crate) fn prompts(&self, change: impl FnOnce(&mut CommentPrompts)) {
         change(self.pager.lock().unwrap().prompts.as_mut().unwrap());
     }
 }
 
-fn one_comment(kind: &[u8], content: &str) -> Vec<u8> {
+pub(crate) fn one_comment(kind: &[u8], content: &str) -> Vec<u8> {
     [LEFT, b"X", kind, &big5(content), b"\ry\r", RIGHT, END].concat()
 }
 
 impl Client<'_> {
-    fn typed(&mut self) -> String {
-        self.cx.run_until_parked();
-        self.live.read_with(self.cx, |live, cx| {
-            let live = live.live_mode().expect("live mode is on").read(cx);
-            live.comment_box().read(cx).text(cx).to_string()
-        })
-    }
-
-    fn finish_sending(&mut self) {
+    pub(crate) fn finish_sending(&mut self) {
         let deadline = Instant::now() + TIMEOUT;
-        while self.shows(SENDS) || self.shows(UPDATES) {
+        while [SENDS, SENDS_AND_THEN_LEAVES, UPDATES]
+            .into_iter()
+            .any(|status| self.shows(status))
+        {
             assert!(
                 Instant::now() < deadline,
                 "still sending at\n{}",
@@ -86,7 +82,7 @@ impl Client<'_> {
 }
 
 impl Client<'_> {
-    fn gets_the_answer_to(&mut self, keys: &[u8], site: &Site) {
+    pub(crate) fn gets_the_answer_to(&mut self, keys: &[u8], site: &Site) {
         site.server
             .wait_for_upstream(|sent| sent.ends_with(keys), TIMEOUT);
         self.page_gets(&site.would_answer(keys));
@@ -100,11 +96,11 @@ impl Client<'_> {
         self.page_gets(&site.would_answer(keys));
     }
 
-    fn last_listed(&mut self) -> String {
+    pub(crate) fn last_listed(&mut self) -> String {
         self.listed().pop().unwrap()
     }
 
-    fn write(&mut self, content: &str) {
+    pub(crate) fn write(&mut self, content: &str) {
         self.cx.simulate_input(content);
         self.key("enter");
         self.settle();
@@ -341,7 +337,7 @@ fn a_refusal_that_waits_for_no_key_gets_none(cx: &mut TestAppContext) {
     client.page_gets(&big5("\x1b[24;1H\x1b[K不能在這裡推文\x1b[5;2H"));
     client.pass(PATIENCE);
     client.settle();
-    assert!(client.shows("推不出去：不能在這裡推文"));
+    assert!(client.shows("推文送不出去：不能在這裡推文"));
     assert_eq!(client.typed(), "a word");
     assert_eq!(site.sent_since_entering(), [LEFT, b"X", RIGHT].concat());
 }
@@ -358,7 +354,7 @@ fn a_return_to_the_list_without_a_question_is_a_refusal(cx: &mut TestAppContext)
     client.settle();
     client.page_gets(&list);
     client.settle();
-    assert!(client.shows("推不出去，PTT 沒有說原因"));
+    assert!(client.shows("推文送不出去，PTT 沒有說原因"));
     assert_eq!(client.typed(), "a word");
     assert_eq!(site.sent_since_entering(), [LEFT, b"X1", RIGHT].concat());
 }
@@ -370,7 +366,7 @@ fn a_question_that_comes_after_enter_is_left_without_a_comment(cx: &mut TestAppC
     site.stops_answering();
     client.write("a word");
     client.gets_the_answer_to(LEFT, &site);
-    client.page_gets(b"\x1b[24;1H\x1b[K");
+    client.page_gets(&big5("\x1b[24;1H\x1b[K請稍候"));
     client.pass(LONG_ENOUGH_FOR_THE_REST_OF_A_PAGE);
     client.settle();
     client.page_gets(&site.would_answer(b"X"));
@@ -413,7 +409,7 @@ fn refused_text_does_not_replace_what_was_typed_after_it(cx: &mut TestAppContext
     client.pass(LONG_ENOUGH_FOR_THE_REST_OF_A_PAGE);
     client.finish_sending();
     assert_eq!(client.typed(), "second");
-    assert!(client.shows("推不出去：抱歉, 禁止推薦（輸入框清空後，沒送出的字會放回來）"));
+    assert!(client.shows("推文送不出去：抱歉, 禁止推薦（輸入框清空後，沒送出的字會放回來）"));
     site.prompts(|prompts| prompts.refusal = None);
     client.key("enter");
     client.finish_sending();
@@ -679,26 +675,6 @@ fn a_comment_cut_short_comes_back_unless_it_was_confirmed(cx: &mut TestAppContex
     }
 }
 
-impl Client<'_> {
-    fn compose_in_the_box(&mut self, text: &str, is_done: bool) {
-        let field = self.live.read_with(self.cx, |live, cx| {
-            let live = live.live_mode().expect("live mode is on").read(cx);
-            live.comment_box().read(cx).field().clone()
-        });
-        self.cx.update(|window, cx| {
-            field.update(cx, |field, cx| {
-                if is_done {
-                    field.replace_text_in_range(None, text, window, cx);
-                } else {
-                    let end = text.encode_utf16().count();
-                    field.replace_and_mark_text_in_range(None, text, Some(end..end), window, cx);
-                }
-            });
-        });
-        self.cx.run_until_parked();
-    }
-}
-
 #[gpui::test]
 fn the_box_shows_how_much_still_fits_and_takes_no_more(cx: &mut TestAppContext) {
     let site = site();
@@ -751,15 +727,15 @@ fn text_being_composed_is_only_cut_once_it_is_done(cx: &mut TestAppContext) {
     let written = "中".repeat(23);
     client.cx.simulate_input(&written);
     for composed in ["ㄋ", "ㄋㄧ", "你", "你ㄏㄠ", "你好"] {
-        client.compose_in_the_box(composed, false);
+        client.compose_in_the_comment_box(composed);
         assert_eq!(client.typed(), format!("{written}{composed}"));
         assert!(client.shows("剩 2 欄"));
     }
-    client.compose_in_the_box("你好", true);
+    client.confirm_in_the_comment_box("你好");
     assert_eq!(client.typed(), format!("{written}你"));
     assert!(client.shows("剩 0 欄"));
-    client.compose_in_the_box("ㄏㄠ", false);
-    client.compose_in_the_box("", false);
+    client.compose_in_the_comment_box("ㄏㄠ");
+    client.compose_in_the_comment_box("");
     assert_eq!(client.typed(), format!("{written}你"));
 }
 

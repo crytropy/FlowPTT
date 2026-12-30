@@ -1,4 +1,7 @@
 #[cfg(windows)]
+#[path = "../article_on_a_site/mod.rs"]
+mod article_on_a_site;
+#[cfg(windows)]
 #[path = "../big5/mod.rs"]
 mod big5;
 #[cfg(windows)]

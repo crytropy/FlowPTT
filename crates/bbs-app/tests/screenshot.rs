@@ -1028,5 +1028,32 @@ fn the_box_for_a_comment_is_drawn_under_the_comments() {
             .filter(|(x, y)| both.image.get_pixel(*x, *y) != list.image.get_pixel(*x, *y))
             .count();
         assert!(changed > 500, "no box in {name}");
+        let refused = take_screenshot(
+            &window,
+            &[
+                "--live",
+                "--comment-box",
+                "--refusal",
+                "a made up reason",
+                "--replay",
+                &recording,
+            ],
+        );
+        let red_under_the_comments = |image: &RgbaImage| {
+            image
+                .enumerate_pixels()
+                .filter(|(_, y, _)| *y >= 10 * window.line_height)
+                .filter(|(_, _, pixel)| {
+                    let [red, green, blue, _] = pixel.0;
+                    red > green.saturating_add(80) && red > blue.saturating_add(80)
+                })
+                .count()
+        };
+        assert_eq!(red_under_the_comments(&both.image), 0, "{name}");
+        assert!(
+            red_under_the_comments(&refused.image) > 50,
+            "no red notice in {}",
+            refused.request_name
+        );
     }
 }

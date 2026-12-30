@@ -22,14 +22,26 @@ impl Client<'_> {
         result
     }
 
-    fn compose_in_the_comment_box(&mut self, text: &str) {
+    pub(crate) fn compose_in_the_comment_box(&mut self, text: &str) {
+        let end = text.encode_utf16().count();
         self.in_the_comment_box(|field, window, cx| {
-            field.replace_and_mark_text_in_range(None, text, None, window, cx);
+            field.replace_and_mark_text_in_range(None, text, Some(end..end), window, cx);
         });
     }
 
-    fn written(&mut self) -> (String, bool) {
-        self.in_the_comment_box(|field, _, _| (field.value().to_string(), field.is_composing()))
+    pub(crate) fn confirm_in_the_comment_box(&mut self, text: &str) {
+        self.in_the_comment_box(|field, window, cx| {
+            field.replace_text_in_range(None, text, window, cx);
+        });
+    }
+
+    pub(crate) fn typed(&mut self) -> String {
+        self.cx.run_until_parked();
+        self.in_the_comment_box(|field, _, _| field.value().to_string())
+    }
+
+    fn is_composing_a_comment(&mut self) -> bool {
+        self.in_the_comment_box(|field, _, _| field.is_composing())
     }
 }
 
@@ -58,16 +70,16 @@ fn keys_the_input_method_lets_through_while_composing_do_nothing(cx: &mut TestAp
     ] {
         client.cx.simulate_keystrokes(key);
         client.settle();
-        assert_eq!(client.written(), ("aㄏㄠ".to_owned(), true), "{key}");
+        assert_eq!(client.typed(), "aㄏㄠ", "{key}");
+        assert!(client.is_composing_a_comment(), "{key}");
         assert_eq!(client.listed(), listed, "{key}");
         assert!(client.is_live(), "{key}");
     }
     assert_eq!(site.sent_since_entering(), b"");
 
-    client.in_the_comment_box(|field, window, cx| {
-        field.replace_text_in_range(None, "好", window, cx);
-    });
-    assert_eq!(client.written(), ("a好".to_owned(), false));
+    client.confirm_in_the_comment_box("好");
+    assert_eq!(client.typed(), "a好");
+    assert!(!client.is_composing_a_comment());
 }
 
 #[gpui::test]

@@ -1,7 +1,7 @@
 use std::time::Duration;
 
+use bbs_app::leave_out_prompt::{CANCEL_BUTTON, LEAVE_OUT_BUTTON, PROMPT};
 use bbs_app::live_window::{PASTE_NOTICE, STOP_PASTING_BUTTON};
-use bbs_app::paste_prompt::{CANCEL_BUTTON, LEAVE_OUT_BUTTON, PROMPT};
 use bbs_app::pasted_text::BYTES_PER_PIECE;
 use bbs_app::session::ConnectionStatus;
 use bbs_app::upstream::PAUSE_BETWEEN_PIECES;

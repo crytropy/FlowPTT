@@ -20,7 +20,7 @@ usage:
                  [--settings SETTINGS.toml] [--settings-page] [--title-bar]
                  [--site-list | --site-form | --site-removal]
                  [--replay RECORDING [--at MILLIS] [--from MILLIS]] [--scroll ROWS]
-                 [--live] [--comment-box]
+                 [--live] [--comment-box [--refusal WHY]]
                  [--picture PICTURE] OUT.png
       Draws a page in the background and saves it as a PNG.
       Without --replay, it is the fake page.
@@ -32,7 +32,10 @@ usage:
       With --live, the comments on the last page of the article are drawn as in live mode.
       With --live and --scroll, the comments are scrolled on the first last page, and the last
       pages after it are then read as updates.
-      With --live and --comment-box, the box to write a comment in is drawn under them.
+      With --live and --comment-box, the box to write a comment in and the status of the
+      updates are drawn under them.
+      With --refusal, the notice that PTT did not take the comment, for the reason WHY, is
+      drawn above the box.
       With --picture, every address of a picture in the article shows the file PICTURE.
       Nothing is downloaded. Without it, no picture opens.
       FACTOR is the display scale: 1 (default), 1.25, 1.5, 2...
@@ -64,6 +67,7 @@ struct Request {
     rows_to_scroll: f64,
     in_live_mode: bool,
     with_comment_box: bool,
+    refusal: Option<String>,
     picture: Option<PathBuf>,
     path: PathBuf,
 }
@@ -83,6 +87,7 @@ fn parse(mut arguments: impl Iterator<Item = String>) -> Option<Request> {
     let mut rows_to_scroll = 0.0;
     let mut in_live_mode = false;
     let mut with_comment_box = false;
+    let mut refusal = None;
     let mut picture = None;
     let mut path = None;
     while let Some(argument) = arguments.next() {
@@ -108,6 +113,7 @@ fn parse(mut arguments: impl Iterator<Item = String>) -> Option<Request> {
             "--scroll" => rows_to_scroll = arguments.next()?.parse().ok()?,
             "--live" => in_live_mode = true,
             "--comment-box" => with_comment_box = true,
+            "--refusal" => refusal = Some(arguments.next()?),
             "--picture" => picture = Some(PathBuf::from(arguments.next()?)),
             flag if flag.starts_with("--") => return None,
             _ if path.is_some() => return None,
@@ -115,7 +121,8 @@ fn parse(mut arguments: impl Iterator<Item = String>) -> Option<Request> {
         }
     }
     let stops_without_a_recording = (until.is_some() || from.is_some()) && recording.is_none();
-    if stops_without_a_recording || !(0.5..=4.0).contains(&scale_factor) {
+    let refuses_without_a_box = refusal.is_some() && !with_comment_box;
+    if stops_without_a_recording || refuses_without_a_box || !(0.5..=4.0).contains(&scale_factor) {
         return None;
     }
     Some(Request {
@@ -133,6 +140,7 @@ fn parse(mut arguments: impl Iterator<Item = String>) -> Option<Request> {
         rows_to_scroll,
         in_live_mode,
         with_comment_box,
+        refusal,
         picture,
         path: path?,
     })
@@ -194,6 +202,7 @@ fn run(request: &Request) -> Result<()> {
         rows_to_scroll: request.rows_to_scroll,
         in_live_mode: request.in_live_mode,
         with_comment_box: request.with_comment_box,
+        refusal: request.refusal.clone(),
         picture: match &request.picture {
             Some(path) => Some(std::fs::read(path).with_context(|| path.display().to_string())?),
             None => None,

@@ -46,6 +46,7 @@ impl Whereabouts {
 pub enum Next {
     Waits,
     WaitsForTheRest,
+    WaitsAgain,
     Sends(Cow<'static, [u8]>),
     HasSentTheComment {
         next_key: &'static [u8],
@@ -82,6 +83,7 @@ pub struct CommentUpdate {
     header: ArticleHeader,
     comment: Option<Draft>,
     is_for_a_comment: bool,
+    has_sent_the_comment: bool,
     step: Step,
 }
 
@@ -94,6 +96,7 @@ impl CommentUpdate {
         let mut update = Self {
             header: header.clone(),
             is_for_a_comment: comment.is_some(),
+            has_sent_the_comment: false,
             comment,
             step: Step::LeavingTheArticle,
         };
@@ -106,6 +109,10 @@ impl CommentUpdate {
 
     pub fn is_for_a_comment(&self) -> bool {
         self.is_for_a_comment
+    }
+
+    pub fn has_sent_the_comment(&self) -> bool {
+        self.has_sent_the_comment
     }
 
     pub fn has_confirmed_the_comment(&self) -> bool {
@@ -204,8 +211,10 @@ impl CommentUpdate {
         match progress {
             Progress::Waits => Next::Waits,
             Progress::WaitsForTheRest => Next::WaitsForTheRest,
+            Progress::WaitsAgain => Next::WaitsAgain,
             Progress::Sends(keys) => Next::Sends(keys),
             Progress::Sent => {
+                self.has_sent_the_comment = true;
                 self.step = Step::EnteringTheArticle;
                 Next::HasSentTheComment { next_key: RIGHT }
             }

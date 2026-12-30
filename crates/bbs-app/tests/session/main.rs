@@ -1,8 +1,10 @@
+mod after_live_mode_ends;
 #[path = "../big5/mod.rs"]
 mod big5;
 mod choosing_a_site;
 mod closing;
 mod comment_prompts;
+mod comments_in_doubt;
 mod composing_a_comment;
 mod input_method;
 mod keyboard;

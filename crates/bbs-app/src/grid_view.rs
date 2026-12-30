@@ -1,4 +1,9 @@
-use std::{borrow::Cow, ops::Range, sync::Arc, time::Duration};
+use std::{
+    borrow::Cow,
+    ops::Range,
+    sync::Arc,
+    time::{Duration, Instant},
+};
 
 use bbs_screen::{COLUMNS, Cell, Cells, DEFAULT_BACKGROUND, Position, ScreenModel, Selection};
 use gpui::{
@@ -40,7 +45,9 @@ pub const GRID: &str = "grid";
 
 pub const PATIENCE: Duration = Duration::from_secs(5);
 pub const PATIENCE_WITH_A_KEY: Duration = Duration::from_secs(1);
+const PAUSE_THAT_ENDS_TYPING: Duration = Duration::from_secs(1);
 
+const ESCAPE: &str = "escape";
 const ABOVE_EVERY_FIELD: usize = usize::MAX;
 
 type TypedListener = Box<dyn Fn(Vec<u8>, &mut App)>;
@@ -75,6 +82,7 @@ pub struct GridView {
     on_typed: Option<TypedListener>,
     encoding: Option<EncodingSource>,
     text_input_is_busy: bool,
+    last_key_ignored_at: Option<Instant>,
     composition: Option<Composition>,
     is_resetting_the_input_method: bool,
     characters_not_sent: Vec<char>,
@@ -120,6 +128,7 @@ impl GridView {
             on_typed: None,
             encoding: None,
             text_input_is_busy: false,
+            last_key_ignored_at: None,
             composition: None,
             is_resetting_the_input_method: false,
             characters_not_sent: Vec::new(),
@@ -620,6 +629,7 @@ impl GridView {
         self.patience = None;
         self.patience_with_a_key = None;
         self.text_input_is_busy = false;
+        self.last_key_ignored_at = None;
         if self.composition.is_some() {
             self.set_composition(None, cx);
             self.reset_the_input_method(window, cx);
@@ -635,6 +645,37 @@ impl GridView {
                 cx.notify();
             });
         });
+    }
+
+    pub fn ignores_typing(&self) -> bool {
+        self.last_key_ignored_at.is_some()
+    }
+
+    pub fn ignore_typing(&mut self, cx: &mut Context<Self>) {
+        self.last_key_ignored_at = Some(cx.background_executor().now());
+        cx.notify();
+    }
+
+    pub fn listen_to_typing(&mut self, cx: &mut Context<Self>) {
+        if self.last_key_ignored_at.take().is_some() {
+            cx.notify();
+        }
+    }
+
+    fn ignore_or_listen_again(&mut self, key: &str, cx: &mut Context<Self>) {
+        let now = cx.background_executor().now();
+        let has_paused = self
+            .last_key_ignored_at
+            .is_some_and(|last| now.duration_since(last) >= PAUSE_THAT_ENDS_TYPING);
+        if key != ESCAPE {
+            self.ignore_typing(cx);
+        } else if has_paused {
+            self.listen_to_typing(cx);
+        }
+    }
+
+    fn accepts_text(&self) -> bool {
+        !self.is_resetting_the_input_method && !self.is_zoomed() && !self.ignores_typing()
     }
 
     pub fn encoding_from(mut self, source: impl Fn(&App) -> Encoding + 'static) -> Self {
@@ -675,9 +716,13 @@ impl GridView {
         if let Some(bytes) = keys::bytes_for_key(&event.keystroke) {
             cx.stop_propagation();
             if self.is_zoomed() {
-                if event.keystroke.key == "escape" {
+                if event.keystroke.key == ESCAPE {
                     self.stop_zooming(cx);
                 }
+                return;
+            }
+            if self.ignores_typing() {
+                self.ignore_or_listen_again(&event.keystroke.key, cx);
                 return;
             }
             if self.composition.is_none() && !self.scrolls_with(&event.keystroke, &bytes, cx) {
@@ -689,6 +734,11 @@ impl GridView {
     fn take_character(&mut self, event: &KeyDownEvent, _: &mut Window, cx: &mut Context<Self>) {
         if self.is_zoomed() {
             cx.stop_propagation();
+            return;
+        }
+        if self.ignores_typing() {
+            cx.stop_propagation();
+            self.ignore_or_listen_again(&event.keystroke.key, cx);
             return;
         }
         match keys::character_key(event) {
@@ -813,7 +863,7 @@ fn keep_text_input_from_any_other_field(grid: Entity<GridView>) -> impl IntoElem
 
 impl EntityInputHandler for GridView {
     fn accepts_text_input(&self, _window: &mut Window, _cx: &mut Context<Self>) -> bool {
-        !self.is_resetting_the_input_method && !self.is_zoomed()
+        self.accepts_text()
     }
 
     fn replace_text_in_range(
@@ -825,8 +875,7 @@ impl EntityInputHandler for GridView {
     ) {
         self.text_input_is_busy = false;
         self.set_composition(None, cx);
-        if !self.is_resetting_the_input_method
-            && !self.is_zoomed()
+        if self.accepts_text()
             && !(text == keys::SPACE
                 && self.press_scroll_key(ScrollKey::PageDown, text.as_bytes(), cx))
         {
@@ -843,7 +892,7 @@ impl EntityInputHandler for GridView {
         _window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.is_resetting_the_input_method || self.is_zoomed() {
+        if !self.accepts_text() {
             return;
         }
         let caret = new_selected_range.map(|range| range.end);

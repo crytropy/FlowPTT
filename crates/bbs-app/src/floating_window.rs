@@ -3,7 +3,7 @@ use std::{cell::Cell, rc::Rc};
 
 use gpui::{App, Pixels, Size, Window};
 
-use crate::window_place::{FIRST_SIZE_IN_LIVE_MODE, WindowPlace};
+use crate::window_place::{FIRST_SIZE_IN_LIVE_MODE, WindowPlace, in_pixels};
 
 #[cfg(windows)]
 mod on_windows;
@@ -40,12 +40,13 @@ impl FloatingWindow {
             Platform::Windows(handle, before) => on_windows::place(*handle, before.get()?),
             Platform::Elsewhere { .. } => {
                 let bounds = window.bounds();
-                let whole = |length: Pixels| f32::from(length).round() as i32;
+                let at_scale = |length: Pixels, scale| in_pixels(length.into(), scale);
+                let scale_factor = window.scale_factor();
                 Some(WindowPlace {
-                    x: whole(bounds.origin.x),
-                    y: whole(bounds.origin.y),
-                    width: whole(bounds.size.width),
-                    height: whole(bounds.size.height),
+                    left_in_pixels: at_scale(bounds.origin.x, scale_factor),
+                    top_in_pixels: at_scale(bounds.origin.y, scale_factor),
+                    width_at_100_percent: at_scale(bounds.size.width, 1.0),
+                    height_at_100_percent: at_scale(bounds.size.height, 1.0),
                 })
             }
         }

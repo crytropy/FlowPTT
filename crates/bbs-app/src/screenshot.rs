@@ -11,8 +11,10 @@ use crate::{
     article_reader::LastPage,
     comment_box::CommentBox,
     comment_list_view::CommentListView,
+    comment_sending::Refusal,
     following_settings::grid_follows,
     grid_view::{GridView, INITIAL_HEIGHT, INITIAL_WIDTH},
+    live_mode::{pause_button, told, under_the_comments, updates_every},
     long_page::LongPage,
     paint_plan::Visible,
     passwords::{Password, Passwords},
@@ -43,6 +45,7 @@ pub struct Shot {
     pub rows_to_scroll: f64,
     pub in_live_mode: bool,
     pub with_comment_box: bool,
+    pub refusal: Option<String>,
     pub picture: Option<Vec<u8>>,
     pub visible: Visible,
     pub selection: Option<Selection>,
@@ -103,6 +106,7 @@ fn window_content(
     }
     let store = cx.new(|_| SettingsStore::unsaved(shot.settings));
     grid_follows(&grid, &store, true, cx);
+    let seconds_between_updates = grid.read(cx).live_settings().seconds_between_updates;
     if shot.with_settings_page {
         window.defer(cx, move |window, cx| {
             open_dialogs(&store, shot.site_dialog, window, cx);
@@ -135,6 +139,8 @@ fn window_content(
             let both = cx.new(|_| CommentsAndTheBox {
                 comments,
                 comment_box,
+                refusal: shot.refusal.map(|why| Refusal::BySite { why: Some(why) }),
+                seconds_between_updates,
             });
             root(both, shot.title_bar, window, cx)
         } else {
@@ -148,16 +154,26 @@ fn window_content(
 struct CommentsAndTheBox {
     comments: Entity<CommentListView>,
     comment_box: Entity<CommentBox>,
+    refusal: Option<Refusal>,
+    seconds_between_updates: u16,
 }
 
 impl Render for CommentsAndTheBox {
-    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let most_columns = self.comment_box.read(cx).most_columns();
+        let refusal = self.refusal.as_ref();
         div()
             .size_full()
             .flex()
             .flex_col()
             .child(div().flex_1().min_h_0().child(self.comments.clone()))
-            .child(self.comment_box.clone())
+            .child(under_the_comments(
+                refusal.map(|refusal| told(refusal, most_columns)),
+                &self.comment_box,
+                updates_every(self.seconds_between_updates),
+                pause_button(false),
+                cx,
+            ))
     }
 }
 

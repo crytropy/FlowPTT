@@ -292,7 +292,10 @@ pub async fn live_mode_stays_on_top_and_gives_the_place_back(cx: &mut AsyncApp) 
     reader.leave(cx).await;
     assert_eq!(live.outer(), before);
     let place = reader.remembered().expect("the place is saved");
-    assert_eq!((place.x, place.y), (floating.left, floating.top));
+    assert_eq!(
+        (place.left_in_pixels, place.top_in_pixels),
+        (floating.left, floating.top)
+    );
     assert_eq!(
         browser.window_over(&reader),
         browser.0.win32,
@@ -351,7 +354,12 @@ pub async fn live_mode_stays_on_top_and_gives_the_place_back(cx: &mut AsyncApp) 
     .await;
     let place = reader.remembered().expect("the place is saved");
     assert_eq!(
-        (place.x, place.y, place.width, place.height),
+        (
+            place.left_in_pixels,
+            place.top_in_pixels,
+            place.width_at_100_percent,
+            place.height_at_100_percent,
+        ),
         (smallest.left, smallest.top, 240, 200)
     );
     println!("closing in live mode asked first and saved {place:?}");
@@ -424,8 +432,14 @@ pub async fn a_hang_up_while_minimized_gives_the_place_back_once_restored(cx: &m
     cx.background_executor().timer(LONG_ENOUGH_TO_SETTLE).await;
     assert_eq!(reader.has_state(), "minimized");
     let place = reader.remembered().expect("the place is saved");
-    assert_eq!((place.x, place.y), (floating.left, floating.top));
-    assert_eq!((place.width, place.height), (360, 600));
+    assert_eq!(
+        (place.left_in_pixels, place.top_in_pixels),
+        (floating.left, floating.top)
+    );
+    assert_eq!(
+        (place.width_at_100_percent, place.height_at_100_percent),
+        (360, 600)
+    );
     let _ = unsafe { ShowWindow(reader.window.win32, SW_RESTORE) };
     wait_until("window at its old place", cx, || {
         reader.window.outer() == before

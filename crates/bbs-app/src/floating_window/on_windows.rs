@@ -46,10 +46,10 @@ pub fn place(window: Handle, before: Before) -> Option<WindowPlace> {
         };
         let whole = |length: i32| (length as f32 / scale_factor).round() as i32;
         WindowPlace {
-            x: area.left,
-            y: area.top,
-            width: whole(area.width() - beside),
-            height: whole(area.height() - below),
+            left_in_pixels: area.left,
+            top_in_pixels: area.top,
+            width_at_100_percent: whole(area.width() - beside),
+            height_at_100_percent: whole(area.height() - below),
         }
     })
 }
@@ -73,7 +73,9 @@ fn float_and_remember(window: Handle, remembered: Option<WindowPlace>) -> Result
         frame_while_floating: (0, 0),
     };
     restore(window);
-    let corner = remembered.map_or((area.left, area.top), |place| (place.x, place.y));
+    let corner = remembered.map_or((area.left, area.top), |place| {
+        (place.left_in_pixels, place.top_in_pixels)
+    });
     let size = remembered.map_or(FIRST_SIZE_IN_LIVE_MODE, |place| place.size());
     logged(move_to(window, corner, |scale_factor| {
         with_the_frame(window, size, scale_factor)

@@ -1,13 +1,13 @@
 use std::sync::Mutex;
 use std::sync::mpsc::{Sender, channel};
 
+use bbs_app::leave_out_prompt::PROMPT;
 use bbs_app::live_window::{
     LOGIN_NOTICE, LOGIN_STAYS_ON_NOTICE, PASSWORD_NOTICE, SEND_PASSWORD_BUTTON,
 };
 use bbs_app::palette::Palette;
 use bbs_app::passwords::{Password, PasswordStore, Passwords};
 use bbs_app::passwords_in_memory::PasswordsInMemory;
-use bbs_app::paste_prompt::PROMPT;
 use bbs_app::settings_store::SettingsStore;
 use bbs_app::upstream::PAUSE_BETWEEN_PIECES;
 use bbs_net::telnet::TelnetFilter;

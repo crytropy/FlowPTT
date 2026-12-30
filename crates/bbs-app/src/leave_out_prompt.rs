@@ -15,7 +15,7 @@ use crate::{
     pasted_text::names_of,
 };
 
-pub const PROMPT: &str = "paste-prompt";
+pub const PROMPT: &str = "leave-out-prompt";
 pub const LEAVE_OUT_BUTTON: &str = "leave-out";
 pub const CANCEL_BUTTON: &str = "leave-nothing-out";
 const TALLEST_LIST: f32 = 200.0;
@@ -33,8 +33,8 @@ pub const PASTING: Wording = Wording {
 };
 
 pub const SENDING_A_COMMENT: Wording = Wording {
-    title: "有些字推不出去",
-    question: "Big5-UAO 沒有下面這些字。要去掉它們，只送出其他的字嗎？在你決定之前什麼都不會送出。",
+    title: "有些字送不出去",
+    question: "Big5-UAO 沒有下面這些字。要去掉它們，只送出其他的字嗎？在你決定之前，這則推文不會送出。",
     agree: "去掉這些字再送出",
 };
 

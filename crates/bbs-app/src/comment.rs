@@ -16,6 +16,18 @@ pub enum CommentKind {
     Arrow,
 }
 
+impl CommentKind {
+    pub const ALL: [Self; 3] = [Self::Push, Self::Boo, Self::Arrow];
+
+    pub const fn mark(self) -> char {
+        match self {
+            Self::Push => '推',
+            Self::Boo => '噓',
+            Self::Arrow => '→',
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Comment {
     pub kind: CommentKind,
@@ -27,12 +39,10 @@ pub struct Comment {
 }
 
 pub fn read_comment(row: &[Cell]) -> Option<Comment> {
-    let kind = match row.first()?.glyph {
-        Glyph::WideLeft('推') => CommentKind::Push,
-        Glyph::WideLeft('噓') => CommentKind::Boo,
-        Glyph::WideLeft('→') => CommentKind::Arrow,
-        _ => return None,
-    };
+    let first = row.first()?.glyph;
+    let kind = CommentKind::ALL
+        .into_iter()
+        .find(|kind| first == Glyph::WideLeft(kind.mark()))?;
     let colon = COLUMN_OF_THE_AUTHOR
         + row
             .get(COLUMN_OF_THE_AUTHOR..)?

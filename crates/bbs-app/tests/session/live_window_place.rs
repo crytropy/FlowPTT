@@ -7,7 +7,6 @@ use bbs_app::passwords::Passwords;
 use bbs_app::passwords_in_memory::PasswordsInMemory;
 use bbs_app::settings_store::{SettingsFile, SettingsStore};
 use bbs_app::titled_window::TITLE;
-use bbs_app::window_place::WindowPlace;
 use gpui::{Pixels, Size, px, size};
 use tempfile::TempDir;
 
@@ -66,7 +65,7 @@ impl<'a> Reader<'a> {
         settings
             .live
             .window
-            .map(|WindowPlace { width, height, .. }| (width, height))
+            .map(|place| (place.width_at_100_percent, place.height_at_100_percent))
     }
 }
 
@@ -198,10 +197,13 @@ fn the_comment_field_and_the_buttons_are_inside_the_window_at_every_size(cx: &mu
             LIVE_MODE_BUTTON,
         ] {
             let place = reader.client.cx.debug_bounds(what).expect(what);
-            println!("{what}: {place:?} in {width}x{height}");
-            assert!(place.size.width > px(0.0) && place.size.height > px(0.0));
-            assert!(place.left() >= px(0.0) && place.right() <= px(width));
-            assert!(place.top() >= px(0.0) && place.bottom() <= px(height));
+            let is_inside = place.size.width > px(0.0)
+                && place.size.height > px(0.0)
+                && place.left() >= px(0.0)
+                && place.right() <= px(width)
+                && place.top() >= px(0.0)
+                && place.bottom() <= px(height);
+            assert!(is_inside, "{what}: {place:?} in {width}x{height}");
         }
     }
 }

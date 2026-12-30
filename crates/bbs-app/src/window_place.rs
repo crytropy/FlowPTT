@@ -9,15 +9,23 @@ const TITLE_BAR_TO_GRAB: f32 = 4.0 * TITLE_BAR_HEIGHT;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct WindowPlace {
-    pub x: i32,
-    pub y: i32,
-    pub width: i32,
-    pub height: i32,
+    #[serde(rename = "x")]
+    pub left_in_pixels: i32,
+    #[serde(rename = "y")]
+    pub top_in_pixels: i32,
+    #[serde(rename = "width")]
+    pub width_at_100_percent: i32,
+    #[serde(rename = "height")]
+    pub height_at_100_percent: i32,
 }
 
 impl WindowPlace {
     pub fn size(&self) -> Size<Pixels> {
-        size(px(self.width as f32), px(self.height as f32)).max(&SMALLEST_SIZE)
+        size(
+            px(self.width_at_100_percent as f32),
+            px(self.height_at_100_percent as f32),
+        )
+        .max(&SMALLEST_SIZE)
     }
 }
 

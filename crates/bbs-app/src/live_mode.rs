@@ -17,7 +17,7 @@ use crate::{
     comment_update::{CommentUpdate, Next, Stopped, Whereabouts},
     grid_view::{GridView, PATIENCE},
     keys::bytes_for_key,
-    paste_prompt::{SENDING_A_COMMENT, ask_to_leave_out},
+    leave_out_prompt::{SENDING_A_COMMENT, ask_to_leave_out},
     session::Session,
     status_bar::status_bar,
 };
@@ -50,8 +50,16 @@ pub struct ReadyToLeave;
 
 #[derive(Clone, Debug, Default)]
 pub struct LeftOver {
-    pub unsent: Vec<Unsent>,
+    pub not_confirmed: Option<Unsent>,
+    pub in_the_box: Vec<Unsent>,
     pub most_columns: Option<usize>,
+    pub may_have_been_sent: bool,
+}
+
+impl LeftOver {
+    pub fn keeps_text(&self) -> bool {
+        self.not_confirmed.is_some() || !self.in_the_box.is_empty()
+    }
 }
 
 pub struct LiveMode {
@@ -63,6 +71,7 @@ pub struct LiveMode {
     refusal: Option<Refusal>,
     question: Option<DialogId>,
     leaves_after_the_comment: bool,
+    comment_may_have_been_sent: bool,
     header: Option<ArticleHeader>,
     phase: Phase,
     pause: Option<Pause>,
@@ -95,8 +104,12 @@ impl LiveMode {
         });
         let comment_box = cx.new(|cx| {
             let mut comment_box = CommentBox::new(window, cx);
-            comment_box.has_room_for(most_columns, cx);
-            for unsent in left_over.unsent {
+            comment_box.set_most_columns(most_columns, cx);
+            for unsent in left_over
+                .not_confirmed
+                .into_iter()
+                .chain(left_over.in_the_box)
+            {
                 comment_box.put_back(unsent, cx);
             }
             comment_box
@@ -134,6 +147,7 @@ impl LiveMode {
             refusal: None,
             question: None,
             leaves_after_the_comment: false,
+            comment_may_have_been_sent: false,
             comments: cx.new(|cx| CommentListView::new(grid.clone(), cx)),
             session,
             grid,
@@ -224,14 +238,14 @@ impl LiveMode {
         self.question.take()
     }
 
-    pub fn left_over(&mut self, cx: &App) -> LeftOver {
+    pub fn take_what_is_left_over(&mut self, cx: &App) -> LeftOver {
         self.forget_a_confirmed_comment();
         let comment_box = self.comment_box.read(cx);
         LeftOver {
-            unsent: (self.comment.take().map(Unsent::from).into_iter())
-                .chain(comment_box.unsent())
-                .collect(),
+            not_confirmed: self.comment.take().map(Unsent::from),
+            in_the_box: comment_box.unsent().collect(),
             most_columns: Some(comment_box.most_columns()),
+            may_have_been_sent: self.comment_may_have_been_sent,
         }
     }
 
@@ -240,12 +254,16 @@ impl LiveMode {
             && update.has_confirmed_the_comment()
         {
             self.comment = None;
+            self.comment_may_have_been_sent = true;
         }
     }
 
-    pub fn may_leave_now(&mut self) -> bool {
+    pub fn leave_once_the_comment_is_sent(&mut self, cx: &mut Context<Self>) {
         let is_asked_again = std::mem::replace(&mut self.leaves_after_the_comment, true);
-        self.comment.is_none() || is_asked_again
+        if self.comment.is_none() || is_asked_again {
+            cx.emit(ReadyToLeave);
+        }
+        cx.notify();
     }
 
     pub fn take_over_at_the_last_page(&mut self, cx: &mut Context<Self>) {
@@ -442,14 +460,16 @@ impl LiveMode {
             return;
         };
         let was_paused = *was_paused;
-        let is_for_a_comment = update.is_for_a_comment();
+        let has_sent_a_comment = update.has_sent_the_comment();
         if let Some(columns) = update.most_columns() {
-            self.comment_box
-                .update(cx, |comment_box, cx| comment_box.has_room_for(columns, cx));
+            self.comment_box.update(cx, |comment_box, cx| {
+                comment_box.set_most_columns(columns, cx)
+            });
         }
         match next {
             Next::Waits => {}
             Next::WaitsForTheRest => self.wait_for_the_rest_of_the_page(cx),
+            Next::WaitsAgain => self.wait_for_an_answer(cx),
             Next::Sends(keys) => self.send(&keys, cx),
             Next::HasSentTheComment { next_key } => {
                 self.comment = None;
@@ -472,7 +492,7 @@ impl LiveMode {
             Next::HasRead { article, gap } => {
                 let new_comments = self.comments.update(cx, |comments, cx| {
                     let new_comments = comments.go_on_with(&article, gap, cx);
-                    if is_for_a_comment {
+                    if has_sent_a_comment {
                         comments.scroll_to_the_bottom(cx);
                     }
                     new_comments
@@ -553,16 +573,9 @@ impl LiveMode {
         over_the_comments(button, "已暫停，按一下繼續").top_2()
     }
 
-    fn refusal_notice(&self, cx: &App) -> Option<String> {
+    fn notice_of_the_refusal(&self, cx: &App) -> Option<String> {
         let comment_box = self.comment_box.read(cx);
-        let notice = match self.refusal.as_ref()? {
-            Refusal::BySite { why: Some(why) } => format!("推不出去：{why}"),
-            Refusal::BySite { why: None } => "推不出去，PTT 沒有說原因".to_owned(),
-            Refusal::TooLong => format!(
-                "太長了，還沒送出：這裡一則最多 {} 欄",
-                comment_box.most_columns()
-            ),
-        };
+        let notice = told(self.refusal.as_ref()?, comment_box.most_columns());
         Some(if comment_box.holds_text_back() {
             format!("{notice}（輸入框清空後，沒送出的字會放回來）")
         } else {
@@ -576,9 +589,12 @@ impl LiveMode {
 
     fn status(&self, cx: &App) -> String {
         match self.phase {
+            _ if self.comment.is_some() && self.leaves_after_the_comment => {
+                "送出中，送完就離開".to_owned()
+            }
             _ if self.comment.is_some() => "送出中".to_owned(),
             _ if self.is_held() => "已暫停".to_owned(),
-            Phase::Resting { .. } => format!("每 {} 秒更新", self.seconds_between_updates(cx)),
+            Phase::Resting { .. } => updates_every(self.seconds_between_updates(cx)),
             _ => "更新中".to_owned(),
         }
     }
@@ -592,17 +608,8 @@ impl Focusable for LiveMode {
 
 impl Render for LiveMode {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let status = self.status(cx);
-        let selector = status.clone();
-        let pause = Button::new(PAUSE_BUTTON)
-            .small()
-            .label(if self.pause.is_some() {
-                "繼續"
-            } else {
-                "暫停"
-            })
+        let pause = pause_button(self.pause.is_some())
             .disabled(matches!(self.phase, Phase::WaitingForTheLastPage))
-            .debug_selector(|| PAUSE_BUTTON.to_owned())
             .on_click(cx.listener(|this, _, _, cx| this.pause_or_go_on(cx)));
         let is_without_new_comments = self.pause == Some(Pause::WithoutNewComments);
         div()
@@ -620,20 +627,59 @@ impl Render for LiveMode {
                         list.child(self.continue_notice(cx))
                     }),
             )
-            .when_some(self.refusal_notice(cx), |live, notice| {
-                let selector = notice.clone();
-                live.child(
-                    div()
-                        .debug_selector(move || selector)
-                        .flex_shrink_0()
-                        .px_2()
-                        .pt_1()
-                        .font_family(bundled_font::FAMILY)
-                        .text_color(cx.theme().danger)
-                        .child(notice),
-                )
-            })
-            .child(self.comment_box.clone())
-            .child(status_bar(div().debug_selector(move || selector).child(status)).right(pause))
+            .child(under_the_comments(
+                self.notice_of_the_refusal(cx),
+                &self.comment_box,
+                self.status(cx),
+                pause,
+                cx,
+            ))
     }
+}
+
+pub(crate) fn pause_button(is_paused: bool) -> Button {
+    Button::new(PAUSE_BUTTON)
+        .small()
+        .label(if is_paused { "繼續" } else { "暫停" })
+        .debug_selector(|| PAUSE_BUTTON.to_owned())
+}
+
+pub(crate) fn updates_every(seconds: u16) -> String {
+    format!("每 {seconds} 秒更新")
+}
+
+pub(crate) fn told(refusal: &Refusal, most_columns: usize) -> String {
+    match refusal {
+        Refusal::BySite { why: Some(why) } => format!("推文送不出去：{why}"),
+        Refusal::BySite { why: None } => "推文送不出去，PTT 沒有說原因".to_owned(),
+        Refusal::TooLong => format!("太長了，還沒送出：這裡一則最多 {most_columns} 欄"),
+    }
+}
+
+pub(crate) fn under_the_comments(
+    refusal: Option<String>,
+    comment_box: &Entity<CommentBox>,
+    status: String,
+    pause: Button,
+    cx: &App,
+) -> impl IntoElement + use<> {
+    let selector = status.clone();
+    div()
+        .flex()
+        .flex_col()
+        .flex_shrink_0()
+        .when_some(refusal, |bottom, refusal| {
+            let selector = refusal.clone();
+            bottom.child(
+                div()
+                    .debug_selector(move || selector)
+                    .px_2()
+                    .pt_1()
+                    .font_family(bundled_font::FAMILY)
+                    .text_color(cx.theme().danger)
+                    .child(refusal),
+            )
+        })
+        .child(comment_box.clone())
+        .child(status_bar(div().debug_selector(move || selector).child(status)).right(pause))
 }
