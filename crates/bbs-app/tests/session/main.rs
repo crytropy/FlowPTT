@@ -2,6 +2,7 @@ mod choosing_a_site;
 mod closing;
 mod input_method;
 mod keyboard;
+mod links;
 mod logging_in;
 mod long_page;
 mod over_ssh;

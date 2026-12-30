@@ -1,6 +1,8 @@
 mod connected_glyphs;
 mod metrics;
 
+use std::ops::Range;
+
 use bbs_screen::{
     COLUMNS, Cell, Color, DEFAULT_BACKGROUND, Glyph, Position, Row, ScreenModel, Style,
 };
@@ -88,6 +90,7 @@ pub struct PaintPlan {
     pub backgrounds: Vec<(PixelRect, Color)>,
     pub shapes: Vec<PaintedShape>,
     pub text_runs: Vec<TextRun>,
+    pub underlines: Vec<(PixelRect, Color)>,
     pub cursor: Vec<(PixelRect, Color)>,
 }
 
@@ -180,6 +183,32 @@ impl PaintPlan {
             self.add_cursor(palette, model, metrics);
         }
         self
+    }
+
+    pub fn underline(
+        &mut self,
+        cells: &Row,
+        row: usize,
+        columns: Range<usize>,
+        metrics: CellMetrics,
+    ) {
+        for column in columns {
+            let color = cells[column].style.visible_foreground();
+            let cell = metrics.cells_rect(Position { row, column }, 1);
+            let below = PixelRect {
+                y: cell.y + metrics.baseline + metrics.stroke,
+                height: metrics.stroke,
+                ..cell
+            };
+            match self.underlines.last_mut() {
+                Some((line, same))
+                    if *same == color && line.y == below.y && line.x + line.width == below.x =>
+                {
+                    line.width += below.width;
+                }
+                _ => self.underlines.push((below, color)),
+            }
+        }
     }
 
     fn add_cursor(&mut self, palette: Palette, model: &ScreenModel, metrics: CellMetrics) {

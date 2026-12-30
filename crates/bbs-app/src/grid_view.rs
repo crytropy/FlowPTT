@@ -9,7 +9,7 @@ use gpui::{
 };
 
 use crate::{
-    article_page::ROWS_OF_TEXT,
+    article_page::{ROWS_OF_TEXT, has_a_wrap_mark},
     article_pictures::ArticlePictures,
     article_reader::{ArticleReader, HeldKey, Pressed, ScrollKey},
     blinking::Blinking,
@@ -30,6 +30,7 @@ use crate::{
     picture_store::PictureStore,
     settings::PictureSettings,
     site::Encoding,
+    web_address::{RowOfALine, WebLink, links_in_a_line},
 };
 
 pub const INITIAL_WIDTH: f32 = 960.0;
@@ -190,6 +191,35 @@ impl GridView {
             } else {
                 cell.column
             },
+        }
+    }
+
+    pub fn web_links(&self, cx: &App) -> Vec<WebLink> {
+        if let Some((long, top)) = self.long_page(cx) {
+            let rows = long.rows_in_sight(top);
+            return match (rows.first(), rows.last()) {
+                (Some(first), Some(last)) => long.web_links_around(first.number, last.number),
+                _ => Vec::new(),
+            };
+        }
+        let page = self.shown_page(cx);
+        page.rows()
+            .iter()
+            .enumerate()
+            .flat_map(|(number, cells)| {
+                links_in_a_line(&[RowOfALine {
+                    number,
+                    cells,
+                    goes_on_below: has_a_wrap_mark(cells),
+                }])
+            })
+            .collect()
+    }
+
+    pub(crate) fn open_link_at(&self, cell: Position, cx: &App) {
+        let links = self.web_links(cx);
+        if let Some(link) = links.iter().find(|link| link.covers(cell.row, cell.column)) {
+            cx.open_url(&link.address);
         }
     }
 
