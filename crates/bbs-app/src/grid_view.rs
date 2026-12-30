@@ -1,11 +1,17 @@
-use std::{borrow::Cow, ops::Range, time::Duration};
+use std::{
+    borrow::Cow,
+    collections::{BTreeMap, HashMap},
+    ops::Range,
+    sync::Arc,
+    time::Duration,
+};
 
-use bbs_screen::{Cell, Cells, DEFAULT_BACKGROUND, Position, ROWS, ScreenModel, Selection};
+use bbs_screen::{COLUMNS, Cell, Cells, DEFAULT_BACKGROUND, Position, ScreenModel, Selection};
 use gpui::{
-    App, Bounds, ClipboardItem, Context, ElementInputHandler, Entity, EntityInputHandler,
-    FocusHandle, Focusable, InteractiveElement, IntoElement, KeyDownEvent, Keystroke,
-    KeystrokeEvent, ParentElement, Pixels, Point, Render, Styled, Subscription, Task,
-    UTF16Selection, Window, canvas, deferred, div, prelude::FluentBuilder,
+    App, AppContext, Bounds, ClipboardItem, Context, ElementInputHandler, Entity,
+    EntityInputHandler, FocusHandle, Focusable, InteractiveElement, IntoElement, KeyDownEvent,
+    Keystroke, KeystrokeEvent, ParentElement, Pixels, Point, Render, RenderImage, Styled,
+    Subscription, Task, UTF16Selection, Window, canvas, deferred, div, prelude::FluentBuilder,
 };
 
 use crate::{
@@ -17,10 +23,16 @@ use crate::{
     grid_element::GridElement,
     grid_placement::GridPlacement,
     keys::{self, CharacterKey, TextToSend},
-    long_page::LongPage,
+    long_page::{Link, LongPage},
     look::Look,
     mouse_selection::{CopySelection, KEY_CONTEXT, MouseSelection},
-    paint_plan::{Visible, has_blinking_text},
+    paint_plan::{CellMetrics, PixelRect, Visible, has_blinking_text},
+    picture_address::PictureAddress,
+    picture_element::{PlacedPicture, Shown, zoomed_picture},
+    picture_file::{self, Animation},
+    picture_size::{self, PictureSize},
+    picture_store::{MOST_BYTES_KEPT, PictureStore, Seen},
+    settings::PictureSettings,
     site::Encoding,
 };
 
@@ -54,6 +66,16 @@ impl Cells for Surface<'_> {
     }
 }
 
+struct OpenedLink {
+    link: Link,
+    size: PictureSize,
+}
+
+struct Zoomed {
+    image: Option<Arc<RenderImage>>,
+    _drawing: Task<()>,
+}
+
 pub struct GridView {
     model: Entity<ScreenModel>,
     focus: FocusHandle,
@@ -72,15 +94,30 @@ pub struct GridView {
     patience_with_a_key: Option<Task<()>>,
     article_with_the_selection: Option<usize>,
     _sees_keys_before_shortcuts: Subscription,
+    pictures: Entity<PictureStore>,
+    picture_settings: PictureSettings,
+    links: Vec<OpenedLink>,
+    article_with_the_links: Option<usize>,
+    metrics: Option<CellMetrics>,
+    zoomed: Option<Zoomed>,
     _follows_the_site: Subscription,
+    _follows_the_pictures: Subscription,
 }
 
 impl GridView {
     pub fn new(model: Entity<ScreenModel>, cx: &mut Context<Self>) -> Self {
         let this = cx.weak_entity();
+        let pictures = cx.new(|_| PictureStore::default());
         let mut view = Self {
             blinking: Blinking::new(model.read(cx).cursor()),
             _follows_the_site: cx.observe(&model, |this, _, cx| this.follow_the_site(cx)),
+            _follows_the_pictures: cx.observe(&pictures, |this, _, cx| this.make_room(cx)),
+            pictures,
+            picture_settings: PictureSettings::default(),
+            links: Vec::new(),
+            article_with_the_links: None,
+            metrics: None,
+            zoomed: None,
             model,
             look: Look::default(),
             reader: ArticleReader::default(),
@@ -136,7 +173,7 @@ impl GridView {
     pub fn select_in_sight(&mut self, selection: Selection, cx: &mut Context<Self>) {
         let rows_above = self
             .long_page(cx)
-            .map_or(0, |(_, top)| top.floor() as usize);
+            .map_or(0, |(long, top)| long.first_row_from(top));
         self.select(selection.moved_down(rows_above), cx);
     }
 
@@ -158,10 +195,16 @@ impl GridView {
             return cell;
         };
         let last_row = ROWS_OF_TEXT as f64 - 1.0;
-        let row = (top + placement.rows_below_the_top(point)).clamp(top, top + last_row);
+        let height = (top + placement.rows_below_the_top(point)).clamp(top, top + last_row);
+        let row = long.row_at(height);
+        let is_on_a_picture = height >= (long.height_down_to(row) + 1) as f64;
         Position {
-            row: (row as usize).min(long.last_number()),
-            ..cell
+            row,
+            column: if is_on_a_picture {
+                COLUMNS - 1
+            } else {
+                cell.column
+            },
         }
     }
 
@@ -178,8 +221,214 @@ impl GridView {
         if self.reader.long_page().map(|(_, top)| top) != before {
             self.glide.stop();
         }
+        self.open_links(cx);
         self.send_for_the_reader(key, cx);
         self.follow_page(cx);
+    }
+
+    pub fn set_pictures(&mut self, settings: PictureSettings, cx: &mut Context<Self>) {
+        if self.picture_settings != settings {
+            self.picture_settings = settings;
+            self.links.clear();
+            self.pictures
+                .update(cx, |store, cx| store.set_animates(settings.animate, cx));
+            self.open_links(cx);
+            self.follow_page(cx);
+        }
+    }
+
+    pub fn pictures(&self) -> &Entity<PictureStore> {
+        &self.pictures
+    }
+
+    pub(crate) fn set_metrics(&mut self, metrics: CellMetrics, cx: &mut Context<Self>) {
+        if self.metrics != Some(metrics) {
+            self.metrics = Some(metrics);
+            self.open_links(cx);
+        }
+    }
+
+    fn open_links(&mut self, cx: &mut Context<Self>) {
+        let article = self.reader.article();
+        let number = article.map(|(number, _)| number);
+        if self.article_with_the_links != number {
+            self.article_with_the_links = number;
+            self.links.clear();
+            self.pictures
+                .update(cx, |store, _| store.forget_everything());
+        }
+        let Some(((_, long), metrics)) = self.reader.article().zip(self.metrics) else {
+            return;
+        };
+        let mut opened: HashMap<(usize, PictureAddress), PictureSize> = self
+            .links
+            .drain(..)
+            .map(|opened| ((opened.link.row, opened.link.address), opened.size))
+            .collect();
+        for link in long.links() {
+            let size = opened
+                .remove(&(link.row, link.address.clone()))
+                .unwrap_or_else(|| self.picture_settings.size_in(link.section));
+            if let Some(room) = size.most_room(metrics) {
+                self.pictures
+                    .update(cx, |store, cx| store.want(&link.address, room, cx));
+                self.links.push(OpenedLink { link, size });
+            }
+        }
+        self.make_room(cx);
+    }
+
+    fn make_room(&mut self, cx: &mut Context<Self>) {
+        let Some(metrics) = self.metrics else {
+            return;
+        };
+        let mut below = BTreeMap::new();
+        for opened in &self.links {
+            let (_, rows) = self.drawn(opened, metrics, cx);
+            if rows > 0 {
+                *below.entry(opened.link.row).or_insert(0) += rows;
+            }
+        }
+        self.reader.set_rows_of_pictures(below);
+        cx.notify();
+    }
+
+    fn drawn(
+        &self,
+        opened: &OpenedLink,
+        metrics: CellMetrics,
+        cx: &App,
+    ) -> (picture_size::Pixels, usize) {
+        let whole_row = picture_size::Pixels {
+            width: metrics.grid_width() as u32,
+            height: metrics.line_height as u32,
+        };
+        let original = match self.pictures.read(cx).see(&opened.link.address) {
+            Seen::NotYet => return (picture_size::Pixels::default(), 0),
+            Seen::TooLarge | Seen::Broken => return (whole_row, 1),
+            Seen::Picture { original, .. } | Seen::WithoutItsPicture { original } => original,
+        };
+        let size = opened
+            .size
+            .most_room(metrics)
+            .map_or(whole_row, |room| original.shrunk_into(room));
+        (size, size.height.div_ceil(whole_row.height) as usize)
+    }
+
+    pub(crate) fn pictures_in_sight(
+        &self,
+        placement: GridPlacement,
+        cx: &App,
+    ) -> Vec<PlacedPicture> {
+        let Some((long, top)) = self.long_page(cx) else {
+            return Vec::new();
+        };
+        let metrics = placement.metrics;
+        let mut placed = Vec::new();
+        let mut last_row = None;
+        let mut rows_above = 0;
+        for (order, opened) in self.links.iter().enumerate() {
+            let row = opened.link.row;
+            if last_row != Some(row) {
+                rows_above = 0;
+                last_row = Some(row);
+            }
+            let (size, rows) = self.drawn(opened, metrics, cx);
+            let first = (long.height_down_to(row) + 1 + rows_above) as f64 - top;
+            rows_above += rows;
+            if rows == 0 || first + rows as f64 <= 0.0 || first >= ROWS_OF_TEXT as f64 {
+                continue;
+            }
+            let shown = match self.pictures.read(cx).see(&opened.link.address) {
+                Seen::NotYet | Seen::WithoutItsPicture { .. } => Shown::Nothing,
+                Seen::TooLarge => Shown::TooLarge,
+                Seen::Broken => Shown::Broken,
+                Seen::Picture { original, image } => Shown::Picture {
+                    image: image.clone(),
+                    percent: (f64::from(size.width) / f64::from(original.width) * 100.0).round()
+                        as u32,
+                },
+            };
+            let bounds = placement.bounds(PixelRect {
+                x: (metrics.grid_width() - size.width as i32) / 2,
+                y: (first * f64::from(metrics.line_height)).round() as i32,
+                width: size.width as i32,
+                height: size.height as i32,
+            });
+            placed.push(PlacedPicture {
+                order,
+                address: opened.link.address.clone(),
+                bounds,
+                shown,
+            });
+        }
+        placed
+    }
+
+    pub(crate) fn try_picture_again(&mut self, address: &PictureAddress, cx: &mut Context<Self>) {
+        self.pictures
+            .update(cx, |store, cx| store.try_again(address, cx));
+    }
+
+    pub(crate) fn load_large_picture(&mut self, address: &PictureAddress, cx: &mut Context<Self>) {
+        self.pictures
+            .update(cx, |store, cx| store.load_however_large(address, cx));
+    }
+
+    pub(crate) fn zoom(
+        &mut self,
+        address: &PictureAddress,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some((file, original)) = self.pictures.read(cx).file(address) else {
+            return;
+        };
+        let device = |length: Pixels| (f32::from(length) * window.scale_factor()) as u32;
+        let viewport = window.viewport_size();
+        let size = original.shrunk_into(picture_size::Pixels {
+            width: device(viewport.width),
+            height: device(viewport.height),
+        });
+        let animation = if self.picture_settings.animate {
+            Animation::Plays {
+                most_bytes: MOST_BYTES_KEPT,
+            }
+        } else {
+            Animation::StaysOnTheFirstFrame
+        };
+        let drawing = cx.spawn(async move |this, cx| {
+            let drawn = cx
+                .background_spawn(async move { picture_file::draw(&file, size, animation) })
+                .await;
+            let _ = this.update(cx, |this, cx| {
+                match (&mut this.zoomed, drawn) {
+                    (Some(zoomed), Ok(image)) => zoomed.image = Some(image),
+                    _ => this.zoomed = None,
+                }
+                cx.notify();
+            });
+        });
+        self.zoomed = Some(Zoomed {
+            image: None,
+            _drawing: drawing,
+        });
+        window.focus(&self.focus, cx);
+        cx.notify();
+    }
+
+    pub(crate) fn stop_zooming(&mut self, cx: &mut Context<Self>) {
+        if let Some(Zoomed {
+            image: Some(image), ..
+        }) = self.zoomed.take()
+        {
+            cx.drop_image(image, None);
+        }
+        cx.notify();
+    }
+
+    pub fn is_zoomed(&self) -> bool {
+        self.zoomed.is_some()
     }
 
     fn send_for_the_reader(&mut self, key: Option<Vec<u8>>, cx: &mut Context<Self>) {
@@ -275,8 +524,9 @@ impl GridView {
         let cursor = page.cursor();
         let text_blinks = match self.long_page(cx) {
             Some((long, top)) => has_blinking_text(
-                rows_in_sight(top)
-                    .filter_map(|number| long.row(number))
+                long.rows_in_sight(top)
+                    .into_iter()
+                    .filter_map(|row| long.row(row.number))
                     .chain([&page.rows()[ROWS_OF_TEXT]]),
             ),
             None => has_blinking_text(page.rows()),
@@ -301,6 +551,8 @@ impl GridView {
         self.characters_not_sent.clear();
         self.mouse_selection = MouseSelection::default();
         self.reader = ArticleReader::default();
+        self.stop_zooming(cx);
+        self.open_links(cx);
         self.glide.stop();
         self.patience = None;
         self.patience_with_a_key = None;
@@ -353,6 +605,12 @@ impl GridView {
         }
         if let Some(bytes) = keys::bytes_for_key(&event.keystroke) {
             cx.stop_propagation();
+            if self.is_zoomed() {
+                if event.keystroke.key == "escape" {
+                    self.stop_zooming(cx);
+                }
+                return;
+            }
             if self.composition.is_none() && !self.scrolls_with(&event.keystroke, &bytes, cx) {
                 self.send(TextToSend::all(bytes), cx);
             }
@@ -360,6 +618,10 @@ impl GridView {
     }
 
     fn take_character(&mut self, event: &KeyDownEvent, _: &mut Window, cx: &mut Context<Self>) {
+        if self.is_zoomed() {
+            cx.stop_propagation();
+            return;
+        }
         match keys::character_key(event) {
             Some(CharacterKey::Typed(_)) if self.composition.is_some() => cx.stop_propagation(),
             Some(CharacterKey::Typed(text)) if !self.text_input_is_busy => {
@@ -430,6 +692,12 @@ impl Render for GridView {
             self.reset_the_input_method(window, cx);
             cx.defer_in(window, |this, _, cx| this.set_composition(None, cx));
         }
+        let no_longer_drawn = self
+            .pictures
+            .update(cx, |store, _| store.take_what_is_no_longer_drawn());
+        for image in no_longer_drawn {
+            cx.drop_image(image, Some(window));
+        }
         if !self.glide.is_over(cx.background_executor().now()) {
             window.request_animation_frame();
         }
@@ -446,15 +714,13 @@ impl Render for GridView {
             .size_full()
             .bg(self.look.hsla(DEFAULT_BACKGROUND))
             .child(GridElement::new(cx.entity(), self.visible()))
+            .when_some(self.zoomed.as_ref(), |grid, zoomed| {
+                grid.child(zoomed_picture(zoomed.image.clone(), cx.entity(), window))
+            })
             .when(self.is_resetting_the_input_method, |grid| {
                 grid.child(keep_text_input_from_any_other_field(cx.entity()))
             })
     }
-}
-
-pub(crate) fn rows_in_sight(top: f64) -> Range<usize> {
-    let first = top.floor() as usize;
-    first..first + ROWS
 }
 
 fn keep_text_input_from_any_other_field(grid: Entity<GridView>) -> impl IntoElement {
@@ -484,6 +750,7 @@ impl EntityInputHandler for GridView {
         self.text_input_is_busy = false;
         self.set_composition(None, cx);
         if !self.is_resetting_the_input_method
+            && !self.is_zoomed()
             && !(text == keys::SPACE
                 && self.press_scroll_key(ScrollKey::PageDown, text.as_bytes(), cx))
         {
@@ -500,7 +767,7 @@ impl EntityInputHandler for GridView {
         _window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.is_resetting_the_input_method {
+        if self.is_resetting_the_input_method || self.is_zoomed() {
             return;
         }
         let caret = new_selected_range.map(|range| range.end);

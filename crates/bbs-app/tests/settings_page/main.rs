@@ -12,8 +12,9 @@ use bbs_app::{
     palette::Palette,
     passwords::Passwords,
     passwords_in_memory::PasswordsInMemory,
+    picture_size::PictureSize,
     session::Session,
-    settings::Settings,
+    settings::{PictureSettings, Settings},
     settings_page::{PROBLEM, SETTINGS_BUTTON, SITES_BUTTON},
     settings_store::{Problem, SettingsStore},
     site::{ConnectionKind, Encoding, Site},
@@ -194,6 +195,29 @@ fn a_chosen_palette_and_font_size_reach_the_grid_and_are_there_after_a_restart(
     program.click("跟著視窗大小");
     assert_eq!(program.look().font_size, None);
     assert_eq!(program.after_a_restart().font.size, None);
+}
+
+#[gpui::test]
+fn picture_sizes_are_chosen_for_each_part_of_an_article(cx: &mut TestAppContext) {
+    let mut program = Program::start(cx);
+    assert_eq!(program.settings().pictures, PictureSettings::default());
+    program.open_settings();
+    program.click("圖片");
+    program.click("本文: 一般");
+    program.click("迷你");
+    program.click("簽名檔: 不開");
+    program.click("一般");
+    program.click("推文: 迷你");
+    program.click("不開");
+    program.click("GIF 自動播放");
+    let chosen = PictureSettings {
+        body: PictureSize::Small,
+        signature: PictureSize::Normal,
+        comments: PictureSize::Off,
+        animate: false,
+    };
+    assert_eq!(program.settings().pictures, chosen);
+    assert_eq!(program.after_a_restart().pictures, chosen);
 }
 
 #[gpui::test]

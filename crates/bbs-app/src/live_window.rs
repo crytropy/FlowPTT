@@ -186,6 +186,7 @@ impl LiveWindow {
     fn can_send(&self, cx: &App) -> bool {
         self.session.read(cx).status() == ConnectionStatus::Connected
             && !self.grid.read(cx).is_composing()
+            && !self.grid.read(cx).is_zoomed()
     }
 
     fn follow_the_connection(&mut self, window: &mut Window, cx: &mut Context<Self>) {

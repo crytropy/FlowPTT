@@ -1,8 +1,9 @@
-use std::collections::VecDeque;
+use std::collections::{BTreeMap, VecDeque};
 
 use bbs_screen::{Cell, Cells, Position, Row};
 
 use crate::article_page::{ArticlePage, Place, PlacedRow, ROWS_OF_TEXT, text_of};
+use crate::picture_address::{PictureAddress, addresses_in};
 
 const NUMBER_OF_THE_FIRST_ROW: usize = 1 << 24;
 
@@ -19,11 +20,35 @@ pub enum Expected {
     SomeChangedLines,
 }
 
+const SIGNATURE_STARTS_BELOW: &str = "--";
+const COMMENTS_START_BELOW: &str = "※ 發信站";
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Section {
+    Body,
+    Signature,
+    Comments,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Link {
+    pub row: usize,
+    pub section: Section,
+    pub address: PictureAddress,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct RowInSight {
+    pub on_screen: usize,
+    pub number: usize,
+}
+
 #[derive(Clone, Debug)]
 pub struct LongPage {
     rows: VecDeque<PlacedRow>,
     first_number: usize,
     reaches_the_end: bool,
+    rows_of_pictures_below: BTreeMap<usize, usize>,
 }
 
 impl LongPage {
@@ -33,6 +58,7 @@ impl LongPage {
             rows: page.rows.into(),
             first_number: NUMBER_OF_THE_FIRST_ROW,
             reaches_the_end: page.is_the_end,
+            rows_of_pictures_below: BTreeMap::new(),
         }
     }
 
@@ -65,7 +91,7 @@ impl LongPage {
             return Joining::DifferentText;
         }
         for (index, row) in shared {
-            self.rows[index].cells = row.cells;
+            self.rows[index] = row.clone();
         }
         for row in page.rows.iter().rev().filter(|row| row.place < first) {
             self.rows.push_front(row.clone());
@@ -107,7 +133,8 @@ impl LongPage {
     }
 
     pub fn lowest_top(&self) -> usize {
-        self.first_number + self.rows.len().saturating_sub(ROWS_OF_TEXT)
+        let pictures: usize = self.rows_of_pictures_below.values().sum();
+        self.first_number + (self.rows.len() + pictures).saturating_sub(ROWS_OF_TEXT)
     }
 
     pub fn last_number(&self) -> usize {
@@ -116,6 +143,85 @@ impl LongPage {
 
     pub fn number_of(&self, place: Place) -> Option<usize> {
         Some(self.first_number + self.index_of(place)?)
+    }
+
+    pub fn set_rows_of_pictures(&mut self, below: BTreeMap<usize, usize>) {
+        self.rows_of_pictures_below = below;
+    }
+
+    pub fn rows_of_pictures(&self) -> &BTreeMap<usize, usize> {
+        &self.rows_of_pictures_below
+    }
+
+    pub fn height_down_to(&self, number: usize) -> usize {
+        let pictures: usize = self
+            .rows_of_pictures_below
+            .range(..number)
+            .map(|(_, rows)| rows)
+            .sum();
+        number + pictures
+    }
+
+    pub fn row_at(&self, height: f64) -> usize {
+        let (first, last) = (self.first_number, self.last_number());
+        let mut pictures = 0;
+        for (number, rows) in &self.rows_of_pictures_below {
+            if height < (number + pictures + 1) as f64 {
+                break;
+            }
+            if height < (number + pictures + 1 + rows) as f64 {
+                return *number;
+            }
+            pictures += rows;
+        }
+        (height as usize)
+            .saturating_sub(pictures)
+            .clamp(first, last)
+    }
+
+    pub fn first_row_from(&self, height: f64) -> usize {
+        let row = self.row_at(height);
+        if (self.height_down_to(row) as f64) < height && row < self.last_number() {
+            row + 1
+        } else {
+            row
+        }
+    }
+
+    pub fn rows_in_sight(&self, top: f64) -> Vec<RowInSight> {
+        let top = top.floor() as usize;
+        (self.row_at(top as f64)..=self.last_number())
+            .map(|number| (self.height_down_to(number), number))
+            .skip_while(|(height, _)| *height < top)
+            .take_while(|(height, _)| *height <= top + ROWS_OF_TEXT)
+            .map(|(height, number)| RowInSight {
+                on_screen: height - top,
+                number,
+            })
+            .collect()
+    }
+
+    pub fn links(&self) -> Vec<Link> {
+        let mut section = Section::Body;
+        let mut links = Vec::new();
+        for (index, row) in self.rows.iter().enumerate() {
+            let text = text_of(&row.cells);
+            links.extend(
+                addresses_in(&text, row.goes_on_below)
+                    .into_iter()
+                    .map(|address| Link {
+                        row: self.first_number + index,
+                        section,
+                        address,
+                    }),
+            );
+            if text.starts_with(COMMENTS_START_BELOW) {
+                section = Section::Comments;
+            } else if text == SIGNATURE_STARTS_BELOW && section == Section::Body {
+                section = Section::Signature;
+            }
+        }
+        links
     }
 
     pub fn row(&self, number: usize) -> Option<&Row> {

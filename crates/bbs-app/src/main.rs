@@ -17,6 +17,7 @@ use bbs_app::{
     single_instance::{self, Claim, Doorbell},
     start_up, titled_window,
     typing_trial::TypingTrial,
+    web_client::WebClient,
 };
 use gpui::{AnyWindowHandle, App, AppContext, AsyncApp, Entity, Render, Task, Window};
 
@@ -146,6 +147,10 @@ fn run(launch: Launch, doorbell: Option<Doorbell>, log: Option<PathBuf>) {
         .run(move |cx| {
             start_up::set_up(cx).expect("the bundled font loads");
             mouse_selection::bind_keys(cx);
+            match WebClient::start() {
+                Ok(client) => cx.set_http_client(client),
+                Err(error) => tracing::error!("pictures cannot be opened: {error}"),
+            }
             quit_when_last_window_closes(cx);
             let settings = cx.new(|_| SettingsStore::open(app_data::file("settings.toml")));
             let passwords = cx.new(|_| Passwords::of_this_computer());

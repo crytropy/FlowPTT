@@ -1,5 +1,3 @@
-use std::ops::Range;
-
 use bbs_screen::{Cells, Position, Selection};
 use gpui::{
     App, Entity, Hitbox, KeyBinding, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent,
@@ -9,6 +7,7 @@ use gpui::{
 use crate::{
     grid_placement::GridPlacement,
     grid_view::GridView,
+    long_page::RowInSight,
     paint_plan::{CellMetrics, PixelRect},
 };
 
@@ -67,18 +66,18 @@ impl MouseSelection {
     pub fn highlight(
         &self,
         cells: &impl Cells,
-        rows: Range<usize>,
+        rows: &[RowInSight],
         metrics: CellMetrics,
     ) -> Vec<PixelRect> {
-        let first_row = rows.start;
         let Some(selection) = self.selection() else {
             return vec![];
         };
-        rows.map(|row| (row, selection.columns(cells, row)))
+        rows.iter()
+            .map(|row| (row.on_screen, selection.columns(cells, row.number)))
             .filter(|(_, columns)| !columns.is_empty())
             .map(|(row, columns)| {
                 let first = Position {
-                    row: row - first_row,
+                    row,
                     column: columns.start,
                 };
                 metrics.cells_rect(first, columns.len() as i32)

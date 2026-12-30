@@ -10,6 +10,7 @@ use crate::{
     paint_plan::Visible,
     passwords::{Password, Passwords},
     passwords_in_memory::PasswordsInMemory,
+    pictures_without_a_network::PicturesWithoutANetwork,
     settings::Settings,
     settings_page::{FirstShown, SettingsAccess},
     settings_store::SettingsStore,
@@ -33,6 +34,7 @@ pub struct Shot {
     pub pages_before: Vec<ScreenModel>,
     pub model: ScreenModel,
     pub rows_to_scroll: f64,
+    pub picture: Option<Vec<u8>>,
     pub visible: Visible,
     pub selection: Option<Selection>,
     pub scale_factor: f32,
@@ -50,8 +52,11 @@ pub enum SiteDialog {
     Removal,
 }
 
-fn prepare(cx: &mut App) -> gpui::Result<()> {
+fn prepare(shot: &Shot, cx: &mut App) -> gpui::Result<()> {
     start_up::set_up(cx)?;
+    if let Some(picture) = &shot.picture {
+        cx.set_http_client(PicturesWithoutANetwork::always(picture.clone()));
+    }
     set_reduce_motion_preference(ReduceMotionPreference::Reduce, cx);
     Ok(())
 }

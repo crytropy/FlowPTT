@@ -15,8 +15,10 @@ use gpui_kit::component::{
 use crate::{
     bundled_font,
     font_choices::InstalledFonts,
+    long_page::Section,
     palette::Palette,
     passwords::Passwords,
+    picture_size::PictureSize,
     settings::{FontSettings, Settings},
     settings_store::{BROKEN_FILE, Problem, SettingsStore},
     site_list::{ConnectTo, SiteList},
@@ -139,16 +141,10 @@ impl SettingsPage {
 
     fn appearance(&self, cx: &App) -> SettingPage {
         let font = self.store.read(cx).settings().font.clone();
-        let (shown, changed) = (self.store.clone(), self.store.clone());
-        let blinking = SettingField::switch(
-            move |cx| shown.read(cx).settings().cursor_blinks,
-            move |blinks, cx| {
-                changed.update(cx, |store, cx| {
-                    store.change(|settings| settings.cursor_blinks = blinks, cx);
-                });
-            },
-        )
-        .default_value(true);
+        let blinking = self.switch(
+            |settings| settings.cursor_blinks,
+            |settings, blinks| settings.cursor_blinks = blinks,
+        );
         SettingPage::new("外觀")
             .group(
                 SettingGroup::new()
@@ -193,6 +189,81 @@ impl SettingsPage {
                         ),
                     ))
                     .item(SettingItem::new("游標閃爍", blinking)),
+            )
+    }
+
+    fn switch(
+        &self,
+        value: fn(&Settings) -> bool,
+        choose: fn(&mut Settings, bool),
+    ) -> SettingField<bool> {
+        let (shown, changed) = (self.store.clone(), self.store.clone());
+        SettingField::switch(
+            move |cx| value(shown.read(cx).settings()),
+            move |chosen, cx| {
+                changed.update(cx, |store, cx| {
+                    store.change(|settings| choose(settings, chosen), cx);
+                });
+            },
+        )
+        .default_value(value(&Settings::default()))
+    }
+
+    fn pictures(&self) -> SettingPage {
+        let sizes = || {
+            PictureSize::ALL
+                .map(|size| {
+                    (
+                        picture_size_name(size).into(),
+                        picture_size_name(size).into(),
+                    )
+                })
+                .to_vec()
+        };
+        SettingPage::new("圖片")
+            .group(
+                SettingGroup::new()
+                    .title("文章裡的圖")
+                    .item(SettingItem::new(
+                        "本文",
+                        self.dropdown(
+                            sizes(),
+                            |settings| shown_picture_size(settings, Section::Body),
+                            |settings, name| settings.pictures.body = picture_size_named(name),
+                        ),
+                    ))
+                    .item(SettingItem::new(
+                        "簽名檔",
+                        self.dropdown(
+                            sizes(),
+                            |settings| shown_picture_size(settings, Section::Signature),
+                            |settings, name| {
+                                settings.pictures.signature = picture_size_named(name);
+                            },
+                        ),
+                    ))
+                    .item(SettingItem::new(
+                        "推文",
+                        self.dropdown(
+                            sizes(),
+                            |settings| shown_picture_size(settings, Section::Comments),
+                            |settings, name| {
+                                settings.pictures.comments = picture_size_named(name);
+                            },
+                        ),
+                    )),
+            )
+            .group(
+                SettingGroup::new().title("動畫").item(
+                    SettingItem::new(
+                        "GIF 自動播放",
+                        self.switch(
+                            |settings| settings.pictures.animate,
+                            |settings, animate| settings.pictures.animate = animate,
+                        ),
+                    )
+                    .description("關掉就只顯示第一格"),
+                ),
             )
     }
 
@@ -261,7 +332,8 @@ impl Render for SettingsPage {
                             group_ix: None,
                         })
                         .page(self.appearance(cx))
-                        .page(self.connection()),
+                        .page(self.connection())
+                        .page(self.pictures()),
                 ),
             )
     }
@@ -305,6 +377,25 @@ fn shown_size(settings: &Settings) -> SharedString {
 
 fn choose_size(settings: &mut Settings, chosen: &str) {
     settings.font.size = chosen.parse().ok();
+}
+
+fn shown_picture_size(settings: &Settings, section: Section) -> SharedString {
+    picture_size_name(settings.pictures.size_in(section)).into()
+}
+
+fn picture_size_named(name: &str) -> PictureSize {
+    PictureSize::ALL
+        .into_iter()
+        .find(|size| picture_size_name(*size) == name)
+        .unwrap_or(PictureSize::Off)
+}
+
+fn picture_size_name(size: PictureSize) -> &'static str {
+    match size {
+        PictureSize::Normal => "一般",
+        PictureSize::Small => "迷你",
+        PictureSize::Off => "不開",
+    }
 }
 
 fn palette_name(palette: Palette) -> &'static str {

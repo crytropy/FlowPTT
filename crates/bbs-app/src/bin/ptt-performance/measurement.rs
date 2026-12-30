@@ -13,6 +13,7 @@ use bbs_app::{
         placement::{Area, WindowSizes, off_every_screen},
         scenario::{Scenario, Stage},
     },
+    pictures_without_a_network::PicturesWithoutANetwork,
     win32_window::{outer_size, set_client_size, win32_handle},
 };
 use bbs_screen::ScreenModel;
@@ -34,7 +35,7 @@ use windows::{
 
 use crate::{
     frame_clock,
-    machine::{self, ProcessorTimes},
+    machine::{self, Memory, ProcessorTimes},
 };
 
 const TIME_TO_SETTLE: Duration = Duration::from_millis(500);
@@ -69,6 +70,7 @@ async fn measure_scenarios(is_shown: bool, cx: &mut AsyncApp) -> Result<()> {
         }
     );
     machine::describe_processor();
+    cx.update(|cx| cx.set_http_client(PicturesWithoutANetwork::made_up()));
     let scenarios = Scenario::all();
     let sizes = Scenario::window_sizes(&scenarios);
     for (index, scenario) in scenarios.into_iter().enumerate() {
@@ -90,12 +92,14 @@ struct MeasuredWindow {
     gpui: AnyWindowHandle,
     win32: HWND,
     model: Entity<ScreenModel>,
+    grid: Entity<GridView>,
 }
 
 struct Player {
     scenario: Scenario,
     stage: Stage,
     model: Entity<ScreenModel>,
+    grid: Entity<GridView>,
     win32: HWND,
     pages_played: usize,
     last_played: Option<Instant>,
@@ -133,6 +137,11 @@ fn play_from_the_next_frame(player: Rc<RefCell<Player>>, window: &Window) {
             playing.model.update(cx, |model, cx| {
                 model.clone_from(&playing.stage.page);
                 cx.notify();
+            });
+        }
+        if step.rows_to_scroll != 0.0 {
+            playing.grid.update(cx, |grid, cx| {
+                grid.scroll_exactly(step.rows_to_scroll, cx);
             });
         }
         if let Some((width, height)) = step.window_size {
@@ -174,6 +183,7 @@ impl MeasuredWindow {
                 cx.open_window(options, |_, cx| cx.new(|cx| GridView::new(model, cx)))
             })
             .await?;
+        let grid = window.update(cx, |_, _, cx| cx.entity())?;
         let gpui = window.into();
         let (win32, scale_on_the_primary) = cx.update_window(gpui, |_, window, _| {
             win32_handle(window).map(|handle| (handle, window.scale_factor()))
@@ -194,7 +204,12 @@ impl MeasuredWindow {
             device_size(scale_where_shown, (INITIAL_WIDTH, INITIAL_HEIGHT)),
         )?;
         cx.background_executor().timer(TIME_TO_SETTLE).await;
-        Ok(Self { gpui, win32, model })
+        Ok(Self {
+            gpui,
+            win32,
+            model,
+            grid,
+        })
     }
 
     fn close(self, cx: &mut AsyncApp) -> Result<()> {
@@ -229,6 +244,7 @@ impl MeasuredWindow {
             scenario,
             stage: Stage::default(),
             model: self.model.clone(),
+            grid: self.grid.clone(),
             win32: self.win32,
             pages_played: 0,
             last_played: None,
@@ -248,6 +264,7 @@ impl MeasuredWindow {
             cx.background_executor().timer(TICK).await;
         }
         let load = ProcessorTimes::now()?.load_since(&before);
+        let memory = Memory::in_use()?;
         let frames = frame_clock::stop();
         let times =
             FrameTimes::of(&frames).with_context(|| format!("{name}: Windows drew no frames"))?;
@@ -263,8 +280,21 @@ impl MeasuredWindow {
         let (first, rest) = frames.split_at(first_pass.min(frames.len()));
         print_work("first time", first);
         print_work("after that", rest);
+        let pictures = self
+            .grid
+            .read_with(cx, |grid, cx| grid.pictures().read(cx).bytes_kept());
+        println!(
+            "  memory: {:.0} MB in use, {:.0} MB at most since the start, {:.0} MB of it pictures kept",
+            megabytes(memory.now),
+            megabytes(memory.most),
+            megabytes(pictures),
+        );
         Ok(())
     }
+}
+
+fn megabytes(bytes: u64) -> f64 {
+    bytes as f64 / 1024.0 / 1024.0
 }
 
 fn describe_size(window: &Window) -> String {

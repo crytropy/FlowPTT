@@ -20,6 +20,7 @@ Windows 11 上的 PTT BBS 客戶端，使用 Rust 與 [GPUI](https://www.gpui.rs
 
 - **完整 80×24 格子畫面**：支援 16 色前景／背景、粗體轉亮色、反白、閃爍、雙色字左右半格獨立著色，以及無縫接合的框線字元。
 - **文章接成一長頁**：讀文章時一路往下捲就能看完，快到底時程式自動跟 PTT 要下一頁接上，也能捲回去；認不出怎麼接時照原本的**頁面**顯示（見 [ADR-0011](docs/adr/0011-an-article-is-read-as-one-long-page.md)）。
+- **文章裡直接看圖**：Imgur、MEEE、X、urusai 的圖片網址下面會直接顯示圖，GIF 會動；只連這四個圖床，圖不寫進硬碟（見 [ADR-0012](docs/adr/0012-pictures-come-only-from-listed-hosts-and-stay-in-memory.md)）。
 - **字型與色盤**：內附更紗等寬黑體 TC，可切換系統中全形剛好為半形兩倍寬的字型；字級支援隨視窗自動縮放或固定大小，內建 PCMan、VGA、Campbell 三套色盤。
 - **加密連線與節制設計**：透過 WebSocket（`wss://`）與 Big5-UAO 連線，或透過 SSH 與 UTF-8 連線；不自動重連、不防閒置；自動登入預設關閉，打開後每次開程式最多登入一次。
 - **只開一個視窗**：已經開著時再開一次，原本的視窗會跳到最前面，不會多開一個；連線中按關閉會先問一次（見 [ADR-0007](docs/adr/0007-one-window-per-launch-mode-through-a-win32-mutex-and-pipe.md)）。
@@ -59,6 +60,7 @@ cargo build --locked --release -p bbs-app
 - **字級**：預設隨視窗大小自動縮放；亦可指定固定字級，但視窗空間不足時仍會縮小，以維持完整的 80×24 **格子畫面**。
 - **色盤**：`pcman`（預設）、`vga`、`campbell`（Windows 終端機色盤）。
 - **游標閃爍**：預設開啟，可於設定頁關閉。
+- **圖片**：位於「圖片」分頁，本文、簽名檔、推文各自選一般、迷你或不開（預設一般、不開、迷你），以及 GIF 要不要自動播放。所有**站台**共用，改了馬上生效。
 - **站台**：位於「連線」分頁，詳見下方〈站台與密碼〉。
 
 ### 設定檔格式與容錯
@@ -72,6 +74,12 @@ palette = "pcman"
 [font]
 family = "Sarasa Mono TC"
 size = 22
+
+[pictures]
+body = "normal"
+signature = "off"
+comments = "small"
+animate = true
 
 [[sites]]
 connection = "websocket"
@@ -143,6 +151,10 @@ auto_login = true
 
 - 在文章最底再按空白鍵、`PgDn`、`→`、`↓`，會照送**站台**；在最頂端按 `↑`、`PgUp` 沒有反應。
 - 其他鍵都照送。`End` 直接到文章最後，中間的頁往上捲時才抓。
+- 圖片網址下面會直接開圖，左上角是縮放比例。按右上角的「放大」看大圖，按 `Esc` 或點一下關掉；放大時按的鍵都不送給**站台**。
+- 會開的網址：`i.imgur.com` 的圖、`imgur.com` 的單張頁、`i.meee.com.tw` 的圖、有圖片副檔名的 `meee.com.tw`、`pbs.twimg.com/media/`、`i.urusai.cc` 的圖。相簿、影片、推文頁和折成兩列的網址不開。
+- 超過 20 MB 或 5000 萬像素的圖要點「圖太大，點我下載」才會抓；開不了的可以點一下重試。
+- 選取範圍跨過圖時，只會複製到文字。
 - 狀態列照 PTT 送來的畫，上面的頁數是 PTT 停在哪一頁，不是正在讀的地方；往回捲已經接好的頁時，兩邊可能差很多。
 
 ### 中文輸入法
@@ -219,6 +231,7 @@ cargo test-screenshots
 - [0009 - 改設定前先重讀設定檔，不加鎖](docs/adr/0009-a-change-starts-from-the-settings-file-as-it-is-now.md)
 - [0010 - 開不起來或出錯時跳訊息框，只給桌面前的人看](docs/adr/0010-a-failure-is-told-in-a-message-box-to-a-person-only.md)
 - [0011 - 文章接成一長頁，程式只在捲動時自己送翻頁鍵](docs/adr/0011-an-article-is-read-as-one-long-page.md)
+- [0012 - 只從名單上的圖床開圖，圖只放在記憶體](docs/adr/0012-pictures-come-only-from-listed-hosts-and-stay-in-memory.md)
 
 ## 紀錄檔、字型與授權
 

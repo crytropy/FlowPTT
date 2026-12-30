@@ -26,15 +26,15 @@ enum Place {
     List,
 }
 
-struct Pager {
-    lines: Vec<Vec<String>>,
+pub(crate) struct Pager {
+    pub(crate) lines: Vec<Vec<String>>,
     top: usize,
     place: Place,
     answers: bool,
 }
 
 impl Pager {
-    fn with_lines(count: usize) -> Self {
+    pub(crate) fn with_lines(count: usize) -> Self {
         Self::new((1..=count).map(|number| vec![format!("line {number}")]))
     }
 
@@ -58,7 +58,7 @@ impl Pager {
         }))
     }
 
-    fn new(lines: impl Iterator<Item = Vec<String>>) -> Self {
+    pub(crate) fn new(lines: impl Iterator<Item = Vec<String>>) -> Self {
         Self {
             lines: lines.collect(),
             top: 0,
@@ -164,13 +164,13 @@ fn big5(text: &str) -> Vec<u8> {
         .join(&0x1b)
 }
 
-struct Site {
-    server: FakeServer,
-    pager: Arc<Mutex<Pager>>,
+pub(crate) struct Site {
+    pub(crate) server: FakeServer,
+    pub(crate) pager: Arc<Mutex<Pager>>,
 }
 
 impl Site {
-    fn with(pager: Pager) -> Self {
+    pub(crate) fn with(pager: Pager) -> Self {
         let first_page = pager.page();
         let pager = Arc::new(Mutex::new(pager));
         let answering = pager.clone();
@@ -180,7 +180,7 @@ impl Site {
         Self { server, pager }
     }
 
-    fn reader<'a>(&self, cx: &'a mut TestAppContext) -> Client<'a> {
+    pub(crate) fn reader<'a>(&self, cx: &'a mut TestAppContext) -> Client<'a> {
         let mut client = Client::open(ConnectOptions::new(self.server.endpoint()), cx);
         client.wait_for_page_with("line 1");
         client
@@ -196,7 +196,7 @@ impl Site {
             .collect()
     }
 
-    fn got(&self, key: &[u8]) -> usize {
+    pub(crate) fn got(&self, key: &[u8]) -> usize {
         self.server
             .upstream()
             .windows(key.len())
@@ -206,31 +206,33 @@ impl Site {
 }
 
 impl Client<'_> {
-    fn lines(&mut self) -> Vec<String> {
+    pub(crate) fn lines(&mut self) -> Vec<String> {
         self.with_grid(|grid, _, cx| {
             let page = grid.shown_page(cx);
             let mut lines: Vec<String> = page.rows().iter().map(text_of).collect();
             if let Some((long, top)) = grid.long_page(cx) {
-                let first = top.round() as usize;
-                for (row, line) in lines[..ROWS_OF_TEXT].iter_mut().enumerate() {
-                    *line = long.row(first + row).map(text_of).unwrap_or_default();
+                lines[..ROWS_OF_TEXT].fill(String::new());
+                for row in long.rows_in_sight(top.round()) {
+                    if row.on_screen < ROWS_OF_TEXT {
+                        lines[row.on_screen] = text_of(long.row(row.number).unwrap());
+                    }
                 }
             }
             lines
         })
     }
 
-    fn text(&mut self) -> Vec<String> {
+    pub(crate) fn text(&mut self) -> Vec<String> {
         let mut lines = self.lines();
         lines.truncate(ROWS_OF_TEXT);
         lines
     }
 
-    fn first_line(&mut self) -> String {
+    pub(crate) fn first_line(&mut self) -> String {
         self.lines()[0].clone()
     }
 
-    fn joined_rows(&mut self) -> Vec<String> {
+    pub(crate) fn joined_rows(&mut self) -> Vec<String> {
         self.with_grid(|grid, _, cx| {
             let (long, _) = grid.long_page(cx).expect("a long page is shown");
             (long.highest_top()..=long.last_number())
@@ -239,16 +241,16 @@ impl Client<'_> {
         })
     }
 
-    fn key(&mut self, key: &str) {
+    pub(crate) fn key(&mut self, key: &str) {
         self.cx.simulate_keystrokes(key);
         self.cx.run_until_parked();
     }
 
-    fn settle(&mut self) {
+    pub(crate) fn settle(&mut self) {
         self.keep_running_for(Duration::from_millis(60));
     }
 
-    fn press_until(&mut self, key: &str, what: &str) {
+    pub(crate) fn press_until(&mut self, key: &str, what: &str) {
         for _ in 0..200 {
             if self.text().iter().any(|line| line == what) {
                 return;
@@ -259,19 +261,19 @@ impl Client<'_> {
         panic!("never saw {what:?}, only {:#?}", self.text());
     }
 
-    fn turn_the_wheel(&mut self, lines: f32) {
+    pub(crate) fn turn_the_wheel(&mut self, lines: f32) {
         self.start_turning_the_wheel(point(0.0, lines));
         self.pass(GLIDE_TIME);
     }
 
-    fn rows_above(&mut self) -> f64 {
+    pub(crate) fn rows_above(&mut self) -> f64 {
         self.with_grid(|grid, _, cx| {
             let (long, top) = grid.long_page(cx).unwrap();
             top - long.highest_top() as f64
         })
     }
 
-    fn start_turning_the_wheel(&mut self, lines: gpui::Point<f32>) {
+    pub(crate) fn start_turning_the_wheel(&mut self, lines: gpui::Point<f32>) {
         let position = self.cx.debug_bounds(GRID).unwrap().center();
         self.cx.simulate_event(ScrollEvent {
             position,

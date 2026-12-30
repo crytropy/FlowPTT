@@ -1,6 +1,8 @@
 use serde::{Deserialize, Deserializer, Serialize};
 
-use crate::{bundled_font, palette::Palette, site::Site};
+use crate::{
+    bundled_font, long_page::Section, palette::Palette, picture_size::PictureSize, site::Site,
+};
 
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 #[serde(default)]
@@ -8,6 +10,7 @@ pub struct Settings {
     pub cursor_blinks: bool,
     pub palette: Palette,
     pub font: FontSettings,
+    pub pictures: PictureSettings,
     #[serde(deserialize_with = "usable_sites")]
     pub sites: Vec<Site>,
 }
@@ -28,12 +31,43 @@ pub struct FontSettings {
     pub size: Option<u16>,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct PictureSettings {
+    pub body: PictureSize,
+    pub signature: PictureSize,
+    pub comments: PictureSize,
+    pub animate: bool,
+}
+
+impl Default for PictureSettings {
+    fn default() -> Self {
+        Self {
+            body: PictureSize::Normal,
+            signature: PictureSize::Off,
+            comments: PictureSize::Small,
+            animate: true,
+        }
+    }
+}
+
+impl PictureSettings {
+    pub fn size_in(&self, section: Section) -> PictureSize {
+        match section {
+            Section::Body => self.body,
+            Section::Signature => self.signature,
+            Section::Comments => self.comments,
+        }
+    }
+}
+
 impl Default for Settings {
     fn default() -> Self {
         Self {
             cursor_blinks: true,
             palette: Palette::default(),
             font: FontSettings::default(),
+            pictures: PictureSettings::default(),
             sites: default_sites(),
         }
     }
