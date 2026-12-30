@@ -2,7 +2,7 @@ use std::path::Path;
 use std::time::Duration;
 
 use bbs_app::settings_store::{SettingsFile, SettingsStore};
-use bbs_app::titled_window::TITLE_BAR_HEIGHT;
+use bbs_app::titled_window::{TITLE_BAR_HEIGHT, show_title};
 use bbs_app::win32_window::change_scale;
 use bbs_app::window_place::WindowPlace;
 use bbs_net::test_support::FakeServer;
@@ -11,9 +11,9 @@ use tempfile::TempDir;
 use windows::Win32::Foundation::{LPARAM, POINT, RECT, WPARAM};
 use windows::Win32::UI::Input::KeyboardAndMouse::{VK_RETURN, VK_TAB};
 use windows::Win32::UI::WindowsAndMessaging::{
-    GA_ROOT, GWL_EXSTYLE, GetAncestor, GetWindowLongPtrW, IsIconic, IsWindow, IsZoomed,
-    PostMessageW, SW_MAXIMIZE, SW_MINIMIZE, SW_RESTORE, ShowWindow, WINDOW_EX_STYLE, WM_CLOSE,
-    WS_EX_TOPMOST, WindowFromPoint,
+    GA_ROOT, GWL_EXSTYLE, GetAncestor, GetWindowLongPtrW, HTCAPTION, HTCLOSE, IsIconic, IsWindow,
+    IsZoomed, PostMessageW, SW_MAXIMIZE, SW_MINIMIZE, SW_RESTORE, ShowWindow, WINDOW_EX_STYLE,
+    WM_CLOSE, WS_EX_TOPMOST, WindowFromPoint,
 };
 
 use crate::borrowed_resolution::{BorrowedResolution, other_resolutions};
@@ -322,6 +322,16 @@ pub async fn live_mode_stays_on_top_and_gives_the_place_back(cx: &mut AsyncApp) 
         .covers_everything_but(&reader, "shrinking to the smallest size", cx)
         .await;
     println!("the smallest window is {:?}", live.client_size());
+    cx.update_window(live.gpui, |_, window, cx| {
+        show_title(&"a very long title ".repeat(20), window, cx);
+        window.draw(cx).clear(cx);
+    })
+    .expect("the window is still open");
+    assert_eq!(live.part_under_the_mouse(reader.title_bar()), HTCAPTION);
+    let (width, _) = live.client_size();
+    let above_the_middle = live.scaled(TITLE_BAR_HEIGHT / 2.0);
+    let in_the_last_button = live.on_screen(width - live.scaled(15.0), above_the_middle);
+    assert_eq!(live.part_under_the_mouse(in_the_last_button), HTCLOSE);
 
     let smallest = live.outer();
     unsafe { PostMessageW(Some(live.win32), WM_CLOSE, WPARAM(0), LPARAM(0)) }.unwrap();

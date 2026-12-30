@@ -621,7 +621,9 @@ impl LiveWindow {
         let host = session.site().host().to_owned();
         let is_live = self.live_mode.is_some();
         status_bar(named(status_text(status)))
-            .left(named(host).max_w(px(LONGEST_HOST)).truncate())
+            .when(!is_live, |bar| {
+                bar.left(named(host).max_w(px(LONGEST_HOST)).truncate())
+            })
             .when(self.offers_the_password(cx), |bar| {
                 bar.left(
                     Button::new(SEND_PASSWORD_BUTTON)
