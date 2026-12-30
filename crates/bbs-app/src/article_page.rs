@@ -166,6 +166,14 @@ pub fn has_a_wrap_mark(row: &[Cell]) -> bool {
     })
 }
 
+pub fn without_a_wrap_mark(cells: &[Cell], goes_on_below: bool) -> &[Cell] {
+    let cells = without_blanks_at_the_end(cells);
+    match cells.split_last() {
+        Some((_, before)) if goes_on_below && has_a_wrap_mark(cells) => before,
+        _ => cells,
+    }
+}
+
 fn is_full(row: &Row) -> bool {
     last_character(row).is_some_and(|(column, _)| column >= LAST_COLUMN_OF_A_FULL_ROW)
 }

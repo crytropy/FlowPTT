@@ -3,7 +3,7 @@ use std::ops::Range;
 use bbs_screen::{Cell, Color, Glyph, Style};
 
 use crate::{
-    article_page::{PlacedRow, has_a_wrap_mark, without_blanks_at_the_end},
+    article_page::{PlacedRow, without_a_wrap_mark},
     comment::read_comment,
     long_page::LongPage,
     web_address::{RowOfALine, WebLink, links_in_a_line},
@@ -105,14 +105,7 @@ fn places_on(
 fn dimmed(parts: &[&PlacedRow]) -> Vec<Cell> {
     let mut line: Vec<Cell> = parts
         .iter()
-        .flat_map(|part| {
-            let cells = without_blanks_at_the_end(&part.cells);
-            if part.goes_on_below && has_a_wrap_mark(cells) {
-                &cells[..cells.len() - 1]
-            } else {
-                cells
-            }
-        })
+        .flat_map(|part| without_a_wrap_mark(&part.cells, part.goes_on_below))
         .copied()
         .collect();
     for cell in &mut line {

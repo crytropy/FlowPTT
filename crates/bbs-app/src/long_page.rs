@@ -241,24 +241,19 @@ impl LongPage {
     }
 
     fn first_row_of_the_comments(&self) -> usize {
-        let starts_with =
-            |index: usize, start: &str| text_of(&self.rows[index].cells).starts_with(start);
-        let below = |index: usize| {
-            let line = self.rows[index].place.line;
-            self.rows.partition_point(|row| row.place.line <= line)
+        let is_in_the_footer = |row: &PlacedRow| {
+            let text = text_of(&row.cells);
+            text.starts_with(COMMENTS_START_BELOW) || text.starts_with(ADDRESS_OF_THE_ARTICLE)
         };
-        let rows = self.rows.len();
-        let end_of_the_article = (0..rows).rfind(|index| starts_with(*index, COMMENTS_START_BELOW));
-        match end_of_the_article.map(below) {
-            Some(first) if first < rows && starts_with(first, ADDRESS_OF_THE_ARTICLE) => {
-                below(first)
-            }
-            Some(first) => first,
+        match self.rows.iter().rfind(|row| is_in_the_footer(row)) {
+            Some(footer) => self
+                .rows
+                .partition_point(|row| row.place.line <= footer.place.line),
             None if self.starts_at_the_top() => self
                 .rows
                 .iter()
                 .position(|row| read_comment(&row.cells).is_some())
-                .unwrap_or(rows),
+                .unwrap_or(self.rows.len()),
             None => 0,
         }
     }

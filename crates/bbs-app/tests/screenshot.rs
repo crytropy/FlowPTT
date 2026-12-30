@@ -1,3 +1,5 @@
+mod big5;
+
 use std::collections::HashMap;
 use std::io::{Read, Seek};
 use std::ops::Range;
@@ -9,6 +11,7 @@ use std::time::{Duration, Instant};
 
 use bbs_net::recording::{Chunk, Recording};
 use bbs_net::test_support::{RecordedPage, login_recording_path};
+use big5::big5;
 use image::RgbaImage;
 
 const BLACK: [u8; 4] = [0, 0, 0, 255];
@@ -869,14 +872,10 @@ fn live_page() -> String {
         page += &format!("\x1b[{};1H{row}", index + 1);
     }
     page += "\x1b[24;1H  瀏覽 第 9/9 頁 (100%)  目前顯示: 第 201~207 行\x1b[24;80H";
-    let parts: Vec<Vec<u8>> = page
-        .split('\x1b')
-        .map(|part| bbs_codec::encode(part).unwrap())
-        .collect();
     let recording = Recording {
         chunks: vec![Chunk {
             at: Duration::ZERO,
-            bytes: parts.join(&0x1b),
+            bytes: big5(&page),
         }],
     };
     file_for_the_test("live-thread.rec", &recording.to_text())
@@ -884,38 +883,12 @@ fn live_page() -> String {
 
 type ColorsFrom<'a> = &'a [(u32, [u8; 4])];
 
-struct LiveWindow {
-    scale: &'static str,
-    size: &'static str,
-    cell_width: u32,
-    line_height: u32,
-}
-
-const LIVE_WINDOWS: [LiveWindow; 4] = [
-    LiveWindow {
-        scale: "1",
-        size: "240x360",
-        cell_width: 8,
-        line_height: 18,
-    },
-    LiveWindow {
-        scale: "1.25",
-        size: "300x460",
-        cell_width: 10,
-        line_height: 23,
-    },
-    LiveWindow {
-        scale: "1.5",
-        size: "360x540",
-        cell_width: 12,
-        line_height: 27,
-    },
-    LiveWindow {
-        scale: "2",
-        size: "480x720",
-        cell_width: 16,
-        line_height: 36,
-    },
+const LIVE_COLUMNS: u32 = 30;
+const LIVE_WINDOWS: [WindowSize; 4] = [
+    resized("240x360", "1", 8, 18),
+    resized("300x460", "1.25", 10, 23),
+    resized("360x540", "1.5", 12, 27),
+    resized("480x720", "2", 16, 36),
 ];
 
 #[test]
@@ -935,9 +908,9 @@ fn comments_are_folded_at_the_width_of_the_window_in_their_own_colors() {
         (&[(0, text)], "會照視窗的寬度折成好幾列★α"),
         (
             &[(0, red), (3, name), (13, text)],
-            "→ somebody: 看 https://a.examp",
+            "→ somebody: 看 https://a.exam",
         ),
-        (&[(0, text)], "le/watch?v=1234567890 這個"),
+        (&[(0, text)], "ple/watch?v=1234567890 這個"),
         (&[(0, dim)], "※ 編輯: author (192.0.2.33 臺"),
         (&[(0, dim)], "灣), 12/30/2026 16:39:00"),
         (&[(0, dim)], "作者插在推文中間的字"),
@@ -949,40 +922,41 @@ fn comments_are_folded_at_the_width_of_the_window_in_their_own_colors() {
         (&[], ""),
     ];
     for window in LIVE_WINDOWS {
-        let request = [
-            "--live",
-            "--replay",
-            &recording,
-            "--scale",
-            window.scale,
-            "--size",
-            window.size,
-        ];
-        let image = drawn_once(&request);
-        assert_eq!(image.width(), 30 * window.cell_width);
-        for (row, (colors, expected)) in (0..).zip(rows) {
-            for column in 0..30 {
-                let color = colors
-                    .iter()
-                    .rev()
-                    .find(|(first, _)| *first <= column)
-                    .map_or(BLACK, |(_, color)| *color);
+        let page = take_screenshot(&window, &["--live", "--replay", &recording]);
+        let (width, height) = (window.cell_width, window.line_height);
+        let pixels = |row: u32, columns: Range<u32>| {
+            let image = &page.image;
+            (row * height..(row + 1) * height).flat_map(move |y| {
+                (columns.start * width..columns.end * width).map(move |x| image.get_pixel(x, y).0)
+            })
+        };
+        for (row, (colors, text)) in (0..).zip(rows) {
+            let mut column = 0;
+            for character in text.chars() {
+                let end = column + if character.is_ascii() { 1 } else { 2 };
+                let (_, foreground) = *colors.iter().rfind(|(first, _)| *first <= column).unwrap();
                 let cell = SnapshotCell {
                     character: '字',
-                    foreground: color,
+                    foreground,
                     background: BLACK,
                 };
-                let lines = row * window.line_height..(row + 1) * window.line_height;
-                let columns = column * window.cell_width..(column + 1) * window.cell_width;
-                for (x, y) in lines.flat_map(|y| columns.clone().map(move |x| (x, y))) {
-                    let pixel = image.get_pixel(x, y).0;
-                    assert!(
-                        cell.allows(pixel),
-                        "{expected:?}, column {column} at scale {} has {pixel:?}, not {color:?}",
-                        window.scale
-                    );
-                }
+                let place = format!("{character:?} of {text:?} in {}", page.request_name);
+                assert!(
+                    pixels(row, column..end).all(|pixel| cell.allows(pixel)),
+                    "{place} has another color than {foreground:?}"
+                );
+                assert_eq!(
+                    pixels(row, column..end).any(|pixel| pixel != BLACK),
+                    character != ' ',
+                    "{place}"
+                );
+                column = end;
             }
+            assert!(
+                pixels(row, column..LIVE_COLUMNS).all(|pixel| pixel == BLACK),
+                "something follows {text:?} in {}",
+                page.request_name
+            );
         }
     }
 }

@@ -395,3 +395,41 @@ fn an_unknown_page_ends_live_mode(cx: &mut TestAppContext) {
     assert!(!client.is_live());
     assert_eq!(client.first_line(), "the article is gone");
 }
+
+#[gpui::test]
+fn leaving_before_the_last_page_comes_does_not_hide_the_list(cx: &mut TestAppContext) {
+    let site = Site::with(long_thread());
+    let mut client = reading(&site, cx);
+    site.pager.lock().unwrap().answers = false;
+    client.enter_live_mode();
+    client.settle();
+    client.key(TOGGLE);
+    assert!(!client.is_live());
+    site.pager.lock().unwrap().answers = true;
+    client.key("left");
+    client.wait_for_page_with("list of");
+    client.settle();
+    assert!(client.first_line().contains("list of"));
+    client.pass(PATIENCE_WITH_A_KEY);
+    client.turn_the_wheel(-3.0);
+    client.settle();
+    assert_eq!(site.server.upstream(), [END, b"\x1b[D"].concat());
+}
+
+#[gpui::test]
+fn a_last_page_that_comes_after_leaving_is_shown_at_its_end(cx: &mut TestAppContext) {
+    let site = Site::with(long_thread());
+    let mut client = reading(&site, cx);
+    site.pager.lock().unwrap().answers = false;
+    client.enter_live_mode();
+    client.settle();
+    client.key(TOGGLE);
+    let last_page = {
+        let mut pager = site.pager.lock().unwrap();
+        pager.answers = true;
+        pager.answer(END)
+    };
+    client.page_gets(&last_page);
+    assert!(!client.is_live());
+    assert!(client.text()[22].contains("comment 60"));
+}

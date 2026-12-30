@@ -1,3 +1,5 @@
+mod big5;
+
 use bbs_app::article_page::{PageRead, read_page, text_in};
 use bbs_app::comment_list::CommentList;
 use bbs_app::long_page::LongPage;
@@ -5,6 +7,7 @@ use bbs_codec::Decoder;
 use bbs_net::replay::replay_until;
 use bbs_net::test_support::login_recording;
 use bbs_screen::{Color, ScreenModel};
+use big5::big5;
 use std::time::Duration;
 
 const FOOTER: [&str; 3] = [
@@ -27,11 +30,7 @@ fn last_page(first_line: usize, last_line: usize, rows: &[String]) -> LongPage {
     text += &format!(
         "\x1b[24;1H  瀏覽 第 3/3 頁 (100%)  目前顯示: 第 {first_line:02}~{last_line:02} 行\x1b[24;80H"
     );
-    let bytes: Vec<Vec<u8>> = text
-        .split('\x1b')
-        .map(|part| bbs_codec::encode(part).unwrap())
-        .collect();
-    for event in Decoder::new().decode(&bytes.join(&0x1b)) {
+    for event in Decoder::new().decode(&big5(&text)) {
         page.apply(event);
     }
     match read_page(&page) {
@@ -89,6 +88,15 @@ fn a_page_that_starts_below_the_footer_is_all_listed() {
     assert_eq!(
         texts(&list, WIDE_ENOUGH),
         ["推 somebody: 一", "", "作者的回覆", "推 somebody: 二"]
+    );
+}
+
+#[test]
+fn a_page_that_starts_with_the_second_row_of_the_footer_does_not_list_it() {
+    let only = comment("一");
+    assert_eq!(
+        texts(&list_of(30, &[FOOTER[2], &only]), WIDE_ENOUGH),
+        ["推 somebody: 一"]
     );
 }
 

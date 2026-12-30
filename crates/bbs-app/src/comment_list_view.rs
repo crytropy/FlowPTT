@@ -2,8 +2,7 @@ use bbs_screen::DEFAULT_BACKGROUND;
 use gpui::{
     App, Bounds, Context, CursorStyle, Entity, FocusHandle, Focusable, Hitbox, HitboxBehavior,
     InteractiveElement, IntoElement, KeystrokeEvent, MouseButton, MouseDownEvent, MouseUpEvent,
-    ParentElement, Pixels, Render, ScrollDelta, ScrollEvent, Styled, Subscription, Window, canvas,
-    div,
+    ParentElement, Pixels, Render, Styled, Subscription, Window, canvas, div,
 };
 
 use crate::{
@@ -15,6 +14,7 @@ use crate::{
     grid_view::GridView,
     keys::{DOWN, END, HOME, PAGE_DOWN, PAGE_UP, UP, bytes_for_key},
     paint_plan::{PaintPlan, Visible},
+    wheel::{RowsTurned, follow_the_wheel},
 };
 
 pub const COMMENT_LIST: &str = "comment-list";
@@ -218,7 +218,13 @@ impl CommentListView {
         let look = view.read(cx).grid.read(cx).look().clone();
         part.paint(&look, window);
         open_clicked_links(view, links, window);
-        follow_the_wheel(view, part.placement, hitbox, window);
+        let view = view.clone();
+        follow_the_wheel(part.placement, hitbox, window, move |rows, cx| {
+            view.update(cx, |view, cx| match rows {
+                RowsTurned::Smoothly(rows) => view.scroll_smoothly(rows, cx),
+                RowsTurned::Exactly(rows) => view.scroll_to(view.top + rows, cx),
+            });
+        });
     }
 }
 
@@ -253,27 +259,6 @@ fn open_clicked_links(
                 }
             }
         }
-    });
-}
-
-fn follow_the_wheel(
-    view: &Entity<CommentListView>,
-    placement: GridPlacement,
-    hitbox: Hitbox,
-    window: &mut Window,
-) {
-    let view = view.clone();
-    window.on_mouse_event(move |event: &ScrollEvent, phase, window, cx| {
-        if !phase.bubble() || !hitbox.should_handle_scroll(window) {
-            return;
-        }
-        view.update(cx, |view, cx| match event.delta {
-            ScrollDelta::Lines(lines) => view.scroll_smoothly(-f64::from(lines.y), cx),
-            ScrollDelta::Pixels(pixels) => {
-                let rows = pixels.y / placement.length(placement.metrics.line_height);
-                view.scroll_to(view.top - f64::from(rows), cx);
-            }
-        });
     });
 }
 

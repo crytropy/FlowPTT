@@ -715,6 +715,7 @@ impl Reading {
 
     fn site_gets(&mut self, bytes: &[u8]) {
         self.forget_the_last_scroll();
+        self.key_to_the_end = KeyToTheEnd::NotNeeded;
         let reaches_the_article = self.is_shown && !self.site_has_a_key_to_answer;
         if self.comment == Comment::BeingWritten {
             self.written.take_the_answer(bytes);

@@ -9,6 +9,7 @@ use bbs_net::test_support::FakeServer;
 use bbs_screen::Position;
 use gpui::{EntityInputHandler, Modifiers, ScrollDelta, ScrollEvent, TestAppContext, point};
 
+use crate::big5::big5;
 use crate::{Client, LONG_ENOUGH_TO_NOTICE_UNWANTED_ACTIVITY, TIMEOUT, script};
 
 const ROWS_OF_TEXT: usize = 23;
@@ -165,7 +166,7 @@ impl Pager {
         self.page()
     }
 
-    fn answer(&mut self, key: &[u8]) -> Vec<u8> {
+    pub(crate) fn answer(&mut self, key: &[u8]) -> Vec<u8> {
         if !self.answers {
             return Vec::new();
         }
@@ -214,13 +215,6 @@ impl Pager {
         }
         self.page()
     }
-}
-
-fn big5(text: &str) -> Vec<u8> {
-    text.split('\u{1b}')
-        .map(|part| bbs_codec::encode_in(bbs_codec::Encoding::Big5Uao, part).unwrap())
-        .collect::<Vec<_>>()
-        .join(&0x1b)
 }
 
 pub(crate) struct Site {

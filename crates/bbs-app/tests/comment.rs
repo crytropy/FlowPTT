@@ -1,7 +1,10 @@
+mod big5;
+
 use bbs_app::article_page::text_of;
 use bbs_app::comment::{Comment, CommentKind, read_comment};
 use bbs_codec::Decoder;
 use bbs_screen::{Row, ScreenModel};
+use big5::big5;
 
 const PUSH: &str = "\x1b[1;37m推 ";
 const BOO: &str = "\x1b[1;31m噓 ";
@@ -9,11 +12,7 @@ const ARROW: &str = "\x1b[1;31m→ ";
 
 fn row(text: &str) -> Row {
     let mut page = ScreenModel::new();
-    let bytes: Vec<Vec<u8>> = text
-        .split('\x1b')
-        .map(|part| bbs_codec::encode(part).unwrap())
-        .collect();
-    for event in Decoder::new().decode(&bytes.join(&0x1b)) {
+    for event in Decoder::new().decode(&big5(text)) {
         page.apply(event);
     }
     page.rows()[0]
