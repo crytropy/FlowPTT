@@ -1,0 +1,10 @@
+# title_bar_on_windows on FS024 (real x64 Windows 11, screen at 150%), 2026-12-31, commit ca796bf, for #143.
+# The part of the output that shows the rounding. The window was 861 pixels high when it left live mode, and 862 when it
+# entered live mode again. The test failed here because it asked for the same size; commit 2cb7b4b allows 1 pixel.
+
+the window left live mode at RECT { left: 40, top: 20, right: 1090, bottom: 770 } and other windows cover it again
+
+thread 'main' (13896) panicked at crates\bbs-app\tests\title_bar_on_windows\floating.rs:305:5:
+assertion `left == right` failed
+  left: RECT { left: 110, top: 50, right: 732, bottom: 912 }
+ right: RECT { left: 110, top: 50, right: 732, bottom: 911 }

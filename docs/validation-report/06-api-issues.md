@@ -58,7 +58,7 @@ V-10 的一部分。整理自本報告、`docs/adr/` 與合併的 PR，僅列 GP
 | 30 | `gpui-kit` | `Dialog` 的遮罩算成拖曳區，對話框開著時標題列三個按鈕失效 | **繞了**｜用 `deferred` 畫標題列 | 沒找到：遮罩算成拖曳區是 [gpui-kit#1865](https://github.com/longbridge/gpui-kit/pull/1865) 刻意加的，沒有人回報按鈕失效 | [V-06](03-windows-shell-and-ui.md#v-06-自繪標題列正常嗎)；#46 |
 | 31 | `gpui`、`gpui-kit` | 沒有單一執行個體的功能 | **繞了**｜自己寫 Win32 mutex 加管道 | 沒找到 | [V-09](03-windows-shell-and-ui.md#v-09-單一執行個體做得到嗎)、[ADR 0007](../adr/0007-one-window-per-launch-mode-through-a-win32-mutex-and-pipe.md)；#57 |
 | 32 | `gpui_platform_windows`、`gpui-kit` | `show_window_menu` 在 Windows 上沒有做事，自繪標題列按右鍵叫不出系統選單 | **繞了**｜自己 `TrackPopupMenu` | 已修（只在 main）：[gpui#457](https://github.com/zed-industries/gpui/issues/457) 是同一個問題，[gpui#483](https://github.com/zed-industries/gpui/pull/483) 修好。它等輸入處理完才叫 `TrackPopupMenu` | [V-06](03-windows-shell-and-ui.md#v-06-自繪標題列正常嗎)；#64 |
-| 33 | `gpui` | 沒有 API 可以把開著的一般視窗設成最上層。`WindowKind::PopUp` 開出來就是最上層，但在 Windows 上沒有可以拖的邊框，也不能中途換 | **繞了**｜開一般的視窗，進**實況模式**時自己 `SetWindowPos` 設 `HWND_TOPMOST`，離開時設 `HWND_NOTOPMOST`。在 FS024 上驗過，拖曳、改大小、最小化再還原、換顯示比例之後都還在最上層，見「[置頂的視窗](#置頂的視窗143)」 | 有 issue：[gpui#886](https://github.com/zed-industries/gpui/pull/886) 要加 `Window::set_always_on_top`，2026-12-31 還沒合併 | 「[置頂的視窗](#置頂的視窗143)」；#143 |
+| 33 | `gpui` | 沒有 API 可以把開著的一般視窗設成最上層。`WindowKind::PopUp` 開出來就是最上層，但在 Windows 上沒有可以拖的邊框，也不能中途換 | **繞了**｜開一般的視窗，進**實況模式**時自己 `SetWindowPos` 設 `HWND_TOPMOST`，離開時設 `HWND_NOTOPMOST`（原因見 [ADR-0014](../adr/0014-live-mode-floats-the-same-window.md)）。在 FS024 上驗過，拖曳、改大小、最小化再還原、換顯示比例之後都還在最上層，見「[置頂的視窗](#置頂的視窗143)」 | 有 issue：[gpui#886](https://github.com/zed-industries/gpui/pull/886) 要加 `Window::set_always_on_top`，2026-12-31 還沒合併 | 「[置頂的視窗](#置頂的視窗143)」；#143 |
 
 ---
 
@@ -158,8 +158,8 @@ V-10 的一部分。整理自本報告、`docs/adr/` 與合併的 PR，僅列 GP
 
 碰到的兩件事：
 
-- **離開時別的視窗正在使用**（例如看瀏覽器時斷線）：`HWND_NOTOPMOST` 只拿掉置頂，視窗還是疊在使用中的視窗上面，點那個視窗也叫不上來，因為它本來就是使用中的。CI 的 Windows runner 先測到。離開時多一步，把自己排到使用中的視窗後面。
-- **大小存成 100% 比例的整數**：在 150% 時，第一次回來的視窗可能差 1 個像素，之後就固定了。
+- **離開時別的視窗正在使用**（例如看瀏覽器時斷線）：`HWND_NOTOPMOST` 只拿掉置頂，視窗還是疊在使用中的視窗上面，點那個視窗也叫不上來，因為它本來就是使用中的。CI 的 Windows runner 先測到（[run 52786593005](https://github.com/crytropy/ptt-gpui/actions/runs/52786593005)，commit 6ce5f44）。離開時多一步，把自己排到使用中的視窗後面。
+- **大小存成 100% 比例的整數**：在 FS024 的 150% 上，離開**實況模式**時高 861 像素的視窗，再進來變成 862（[v10-window-place-rounding-fs024.txt](../validation/v10-window-place-rounding-fs024.txt)，commit ca796bf）。照算法之後就固定了，因為存的已經是整數；這點沒有另外量。
 
 沒有驗的：
 
