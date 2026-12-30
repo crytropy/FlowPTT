@@ -9,6 +9,7 @@ use bbs_net::test_support::FakeServer;
 use gpui::{AppContext, AsyncApp, Keystroke};
 use tempfile::TempDir;
 use windows::Win32::Foundation::{LPARAM, POINT, RECT, WPARAM};
+use windows::Win32::UI::Input::KeyboardAndMouse::{VK_RETURN, VK_TAB};
 use windows::Win32::UI::WindowsAndMessaging::{
     GA_ROOT, GWL_EXSTYLE, GetAncestor, GetWindowLongPtrW, IsIconic, IsWindow, IsZoomed,
     PostMessageW, SW_MAXIMIZE, SW_MINIMIZE, SW_RESTORE, ShowWindow, WINDOW_EX_STYLE, WM_CLOSE,
@@ -17,7 +18,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
 
 use crate::borrowed_resolution::{BorrowedResolution, other_resolutions};
 use crate::live_mode::site;
-use crate::real_input::{click, double_click, drag};
+use crate::real_input::{click, double_click, drag, press};
 use crate::test_window::{TestWindow, wait_until};
 
 const FIRST_CLIENT_SIZE: (f32, f32) = (360.0, 600.0);
@@ -320,8 +321,9 @@ pub async fn live_mode_stays_on_top_and_gives_the_place_back(cx: &mut AsyncApp) 
     cx.background_executor()
         .timer(LONG_ENOUGH_TO_TAKE_ITS_PLACE)
         .await;
-    for key in ["tab", "enter"] {
-        reader.press(key, cx);
+    wait_until("question in front", cx, || live.is_in_front()).await;
+    for key in [VK_TAB, VK_RETURN] {
+        press(key);
     }
     wait_until("closed window", cx, || {
         !unsafe { IsWindow(Some(live.win32)) }.as_bool()
