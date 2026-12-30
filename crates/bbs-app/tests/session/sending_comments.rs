@@ -188,6 +188,20 @@ fn a_comment_waits_until_the_update_under_way_has_ended(cx: &mut TestAppContext)
 }
 
 #[gpui::test]
+fn a_comment_waits_for_the_last_page_of_the_article(cx: &mut TestAppContext) {
+    let site = site();
+    let mut client = site.reader_of("a title", cx);
+    site.stops_answering();
+    client.click(LIVE_MODE_BUTTON);
+    client.write("early");
+    assert_eq!(site.sent_since_entering(), b"");
+    client.gets_the_answer_to_and_the_rest(END, &site);
+    client.finish_sending();
+    assert_eq!(site.sent_since_entering(), one_comment(b"1", "early"));
+    assert_eq!(client.last_listed(), "推 somebody: early");
+}
+
+#[gpui::test]
 fn no_update_starts_while_a_comment_is_sent(cx: &mut TestAppContext) {
     let site = site();
     let mut client = live(&site, cx);

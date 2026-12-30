@@ -1,10 +1,11 @@
 use gpui::{
-    AppContext, Context, Entity, EventEmitter, FocusHandle, Focusable, InteractiveElement,
+    App, AppContext, Context, Entity, EventEmitter, FocusHandle, Focusable, InteractiveElement,
     IntoElement, ParentElement, Render, SharedString, Styled, Subscription, Window, div,
+    prelude::FluentBuilder,
 };
 use gpui_kit::component::{
     Selectable, Sizable,
-    button::{Button, ButtonGroup},
+    button::{Button, ButtonGroup, ButtonVariants},
     input::{Input, InputEvent, InputState, Paste},
 };
 
@@ -51,11 +52,11 @@ impl CommentBox {
         &self.field
     }
 
-    pub fn text(&self, cx: &gpui::App) -> SharedString {
+    pub fn text(&self, cx: &App) -> SharedString {
         self.field.read(cx).value()
     }
 
-    pub fn takes_keys(&self, window: &Window, cx: &gpui::App) -> bool {
+    pub fn takes_keys(&self, window: &Window, cx: &App) -> bool {
         self.focus_handle(cx).is_focused(window) && !self.field.read(cx).is_composing()
     }
 
@@ -73,11 +74,17 @@ impl CommentBox {
 
     fn kinds(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         ButtonGroup::new("comment-kind")
-            .outline()
+            .small()
             .children(KINDS.map(|(kind, selector, mark)| {
                 Button::new(selector)
                     .label(mark)
-                    .selected(self.kind == kind)
+                    .map(|button| {
+                        if self.kind == kind {
+                            button.primary().selected(true)
+                        } else {
+                            button.outline()
+                        }
+                    })
                     .debug_selector(move || selector.to_owned())
             }))
             .on_click(cx.listener(|this, clicked: &Vec<usize>, _, cx| {
@@ -90,7 +97,7 @@ impl CommentBox {
 }
 
 impl Focusable for CommentBox {
-    fn focus_handle(&self, cx: &gpui::App) -> FocusHandle {
+    fn focus_handle(&self, cx: &App) -> FocusHandle {
         self.field.focus_handle(cx)
     }
 }
@@ -114,6 +121,6 @@ impl Render for CommentBox {
                     .min_w_0()
                     .child(Input::new(&self.field).small()),
             )
-            .child(self.kinds(cx).into_any_element())
+            .child(self.kinds(cx))
     }
 }
