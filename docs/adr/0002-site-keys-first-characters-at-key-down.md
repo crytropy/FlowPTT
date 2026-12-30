@@ -6,6 +6,8 @@ PTT 用 Ctrl+字母和 Tab 當指令，而 gpui-kit 在整個視窗綁了 Tab、
 
 只有兩種情況走文字輸入介面（`replace_text_in_range`）：按下時還不知道是什麼字的（AltGr、dead key），和根本沒有按鍵事件的（輸入法確認的字、Alt 加數字鍵盤打的字）。等它送來之前，後面打的一般的字也走同一條路，順序才不會亂。
 
+例外只有一個：畫面上是**長頁**時，沒加修飾鍵的空白鍵、`PgDn`、`PgUp`、`→`、`↑`、`↓` 用來捲**長頁**，不送給**站台**。其他鍵照送，包括 `End`、`Home`、`Enter`。界線和原因見 ADR-0011。
+
 ## Considered Options
 
 - **全部用元件的 `on_key_down`**：排在快捷鍵後面，Tab 和 Ctrl+C 會先被 gpui-kit 拿走。

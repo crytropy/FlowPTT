@@ -1,19 +1,23 @@
-use std::{borrow::Cow, ops::Range};
+use std::{borrow::Cow, ops::Range, time::Duration};
 
-use bbs_screen::{DEFAULT_BACKGROUND, Position, ScreenModel, Selection};
+use bbs_screen::{Cell, Cells, DEFAULT_BACKGROUND, Position, ROWS, ScreenModel, Selection};
 use gpui::{
     App, Bounds, ClipboardItem, Context, ElementInputHandler, Entity, EntityInputHandler,
-    FocusHandle, Focusable, InteractiveElement, IntoElement, KeyDownEvent, KeystrokeEvent,
-    ParentElement, Pixels, Point, Render, Styled, Subscription, UTF16Selection, Window, canvas,
-    deferred, div, prelude::FluentBuilder,
+    FocusHandle, Focusable, InteractiveElement, IntoElement, KeyDownEvent, Keystroke,
+    KeystrokeEvent, ParentElement, Pixels, Point, Render, Styled, Subscription, Task,
+    UTF16Selection, Window, canvas, deferred, div, prelude::FluentBuilder,
 };
 
 use crate::{
+    article_page::ROWS_OF_TEXT,
+    article_reader::{ArticleReader, Pressed, ScrollKey},
     blinking::Blinking,
     composition::Composition,
+    glide::Glide,
     grid_element::GridElement,
     grid_placement::GridPlacement,
     keys::{self, CharacterKey, TextToSend},
+    long_page::LongPage,
     look::Look,
     mouse_selection::{CopySelection, KEY_CONTEXT, MouseSelection},
     paint_plan::{Visible, has_blinking_text},
@@ -24,10 +28,31 @@ pub const INITIAL_WIDTH: f32 = 960.0;
 pub const INITIAL_HEIGHT: f32 = 720.0;
 pub const GRID: &str = "grid";
 
+pub const PATIENCE: Duration = Duration::from_secs(5);
+pub const PATIENCE_WITH_A_KEY: Duration = Duration::from_secs(1);
+
 const ABOVE_EVERY_FIELD: usize = usize::MAX;
 
 type TypedListener = Box<dyn Fn(Vec<u8>, &mut App)>;
 type EncodingSource = Box<dyn Fn(&App) -> Encoding>;
+
+struct Surface<'a> {
+    page: Cow<'a, ScreenModel>,
+    long: Option<&'a LongPage>,
+}
+
+impl Cells for Surface<'_> {
+    fn cell(&self, position: Position) -> Cell {
+        match self.long {
+            Some(long) => long.cell(position),
+            None => self
+                .page
+                .rows()
+                .get(position.row)
+                .map_or(Cell::BLANK, |row| row[position.column]),
+        }
+    }
+}
 
 pub struct GridView {
     model: Entity<ScreenModel>,
@@ -41,8 +66,13 @@ pub struct GridView {
     blinking: Blinking,
     pub(crate) mouse_selection: MouseSelection,
     look: Look,
+    reader: ArticleReader,
+    glide: Glide,
+    patience: Option<Task<()>>,
+    patience_with_a_key: Option<Task<()>>,
+    article_with_the_selection: Option<usize>,
     _sees_keys_before_shortcuts: Subscription,
-    _follows_the_page: Subscription,
+    _follows_the_site: Subscription,
 }
 
 impl GridView {
@@ -50,9 +80,14 @@ impl GridView {
         let this = cx.weak_entity();
         let mut view = Self {
             blinking: Blinking::new(model.read(cx).cursor()),
-            _follows_the_page: cx.observe(&model, |this, _, cx| this.follow_page(cx)),
+            _follows_the_site: cx.observe(&model, |this, _, cx| this.follow_the_site(cx)),
             model,
             look: Look::default(),
+            reader: ArticleReader::default(),
+            glide: Glide::default(),
+            patience: None,
+            patience_with_a_key: None,
+            article_with_the_selection: None,
             focus: cx.focus_handle(),
             on_typed: None,
             encoding: None,
@@ -65,7 +100,7 @@ impl GridView {
                 let _ = this.update(cx, |this, cx| this.take_key(event, window, cx));
             }),
         };
-        view.follow_page(cx);
+        view.follow_the_site(cx);
         view
     }
 
@@ -98,10 +133,36 @@ impl GridView {
         self.mouse_selection.selection()
     }
 
+    pub fn select_in_sight(&mut self, selection: Selection, cx: &mut Context<Self>) {
+        let rows_above = self
+            .long_page(cx)
+            .map_or(0, |(_, top)| top.floor() as usize);
+        self.select(selection.moved_down(rows_above), cx);
+    }
+
     pub fn select(&mut self, selection: Selection, cx: &mut Context<Self>) {
-        let page = self.shown_page(cx).into_owned();
-        self.mouse_selection.select(selection, &page);
+        let mut mouse_selection = std::mem::take(&mut self.mouse_selection);
+        mouse_selection.select(selection, &self.surface(cx));
+        self.mouse_selection = mouse_selection;
         cx.notify();
+    }
+
+    pub(crate) fn cell_under(
+        &self,
+        point: Point<Pixels>,
+        placement: GridPlacement,
+        cx: &App,
+    ) -> Position {
+        let cell = placement.cell_at(point);
+        let Some((long, top)) = self.long_page(cx) else {
+            return cell;
+        };
+        let last_row = ROWS_OF_TEXT as f64 - 1.0;
+        let row = (top + placement.rows_below_the_top(point)).clamp(top, top + last_row);
+        Position {
+            row: (row as usize).min(long.last_number()),
+            ..cell
+        }
     }
 
     fn copy_selection(&mut self, _: &CopySelection, _: &mut Window, cx: &mut Context<Self>) {
@@ -110,10 +171,121 @@ impl GridView {
         }
     }
 
+    pub(crate) fn follow_the_site(&mut self, cx: &mut Context<Self>) {
+        let before = self.reader.long_page().map(|(_, top)| top);
+        let page = self.model.clone();
+        let key = self.reader.follow(page.read(cx));
+        if self.reader.long_page().map(|(_, top)| top) != before {
+            self.glide.stop();
+        }
+        self.send_for_the_reader(key, cx);
+        self.follow_page(cx);
+    }
+
+    fn send_for_the_reader(&mut self, key: Option<Vec<u8>>, cx: &mut Context<Self>) {
+        let Some(key) = key else {
+            return;
+        };
+        self.start_waiting(cx);
+        if let Some(listener) = &self.on_typed {
+            listener(key, cx);
+        }
+    }
+
+    fn start_waiting(&mut self, cx: &mut Context<Self>) {
+        self.patience = Some(cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(PATIENCE).await;
+            let _ = this.update(cx, |this, cx| {
+                let page = this.model.clone();
+                this.reader.stop_waiting_for_a_page(page.read(cx));
+                this.follow_page(cx);
+            });
+        }));
+    }
+
+    pub fn site_gets(&mut self, bytes: &[u8], cx: &mut Context<Self>) {
+        self.reader.site_gets(bytes);
+        self.glide.stop();
+        if self.reader.long_page().is_some() {
+            self.patience_with_a_key = Some(cx.spawn(async move |this, cx| {
+                cx.background_executor().timer(PATIENCE_WITH_A_KEY).await;
+                let _ = this.update(cx, |this, _| this.reader.stop_waiting_for_an_answer());
+            }));
+            self.follow_page(cx);
+        }
+    }
+
+    fn scrolls_with(
+        &mut self,
+        keystroke: &Keystroke,
+        bytes: &[u8],
+        cx: &mut Context<Self>,
+    ) -> bool {
+        keys::scroll_key(keystroke).is_some_and(|key| self.press_scroll_key(key, bytes, cx))
+    }
+
+    fn press_scroll_key(&mut self, key: ScrollKey, bytes: &[u8], cx: &mut Context<Self>) -> bool {
+        let Pressed::Scrolled { to_send } = self.reader.press(key, bytes) else {
+            return false;
+        };
+        self.glide.stop();
+        self.send_for_the_reader(to_send, cx);
+        self.follow_page(cx);
+        true
+    }
+
+    pub(crate) fn scroll_smoothly(&mut self, rows: f64, cx: &mut Context<Self>) {
+        self.scroll(rows, cx);
+        self.follow_page(cx);
+    }
+
+    pub fn scroll_exactly(&mut self, rows: f64, cx: &mut Context<Self>) {
+        self.scroll(rows, cx);
+        self.glide.stop();
+        self.follow_page(cx);
+    }
+
+    fn scroll(&mut self, rows: f64, cx: &mut Context<Self>) {
+        let Some((_, before)) = self.reader.long_page() else {
+            return;
+        };
+        let to_send = self.reader.scroll_by(rows);
+        if let Some((_, top)) = self.reader.long_page() {
+            self.glide.add(before - top, cx.background_executor().now());
+        }
+        self.send_for_the_reader(to_send, cx);
+    }
+
+    pub fn long_page(&self, cx: &App) -> Option<(&LongPage, f64)> {
+        let behind = self.glide.rows_behind(cx.background_executor().now());
+        self.reader
+            .long_page()
+            .map(|(long, top)| (long, top + behind))
+    }
+
+    fn surface<'a>(&'a self, cx: &'a App) -> Surface<'a> {
+        Surface {
+            page: self.shown_page(cx),
+            long: self.reader.long_page().map(|(long, _)| long),
+        }
+    }
+
     fn follow_page(&mut self, cx: &mut Context<Self>) {
         let page = self.shown_page(cx);
-        let (cursor, text_blinks) = (page.cursor(), has_blinking_text(&page));
-        if !self.mouse_selection.is_still_on(&page) {
+        let cursor = page.cursor();
+        let text_blinks = match self.long_page(cx) {
+            Some((long, top)) => has_blinking_text(
+                rows_in_sight(top)
+                    .filter_map(|number| long.row(number))
+                    .chain([&page.rows()[ROWS_OF_TEXT]]),
+            ),
+            None => has_blinking_text(page.rows()),
+        };
+        let article = self.reader.shown_article();
+        if self.article_with_the_selection != article
+            || !self.mouse_selection.is_still_on(&self.surface(cx))
+        {
+            self.article_with_the_selection = article;
             self.mouse_selection = MouseSelection::default();
         }
         self.blinking.follow(cursor, text_blinks, Self::blink, cx);
@@ -128,6 +300,10 @@ impl GridView {
     pub fn start_over(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.characters_not_sent.clear();
         self.mouse_selection = MouseSelection::default();
+        self.reader = ArticleReader::default();
+        self.glide.stop();
+        self.patience = None;
+        self.patience_with_a_key = None;
         self.text_input_is_busy = false;
         if self.composition.is_some() {
             self.set_composition(None, cx);
@@ -177,7 +353,7 @@ impl GridView {
         }
         if let Some(bytes) = keys::bytes_for_key(&event.keystroke) {
             cx.stop_propagation();
-            if self.composition.is_none() {
+            if self.composition.is_none() && !self.scrolls_with(&event.keystroke, &bytes, cx) {
                 self.send(TextToSend::all(bytes), cx);
             }
         }
@@ -188,8 +364,10 @@ impl GridView {
             Some(CharacterKey::Typed(_)) if self.composition.is_some() => cx.stop_propagation(),
             Some(CharacterKey::Typed(text)) if !self.text_input_is_busy => {
                 cx.stop_propagation();
-                let encoding = self.encoding(cx);
-                self.send(keys::text_to_send(&text, encoding), cx);
+                if !self.scrolls_with(&event.keystroke, text.as_bytes(), cx) {
+                    let encoding = self.encoding(cx);
+                    self.send(keys::text_to_send(&text, encoding), cx);
+                }
             }
             Some(CharacterKey::LeftToTextInput) => self.text_input_is_busy = true,
             Some(CharacterKey::Reserved) => cx.stop_propagation(),
@@ -202,10 +380,11 @@ impl GridView {
             bytes,
             without_code,
         } = text;
-        if let Some(listener) = &self.on_typed
-            && !bytes.is_empty()
-        {
-            listener(bytes, cx);
+        if !bytes.is_empty() {
+            self.site_gets(&bytes, cx);
+            if let Some(listener) = &self.on_typed {
+                listener(bytes, cx);
+            }
         }
         if self.characters_not_sent != without_code {
             self.characters_not_sent = without_code;
@@ -251,6 +430,9 @@ impl Render for GridView {
             self.reset_the_input_method(window, cx);
             cx.defer_in(window, |this, _, cx| this.set_composition(None, cx));
         }
+        if !self.glide.is_over(cx.background_executor().now()) {
+            window.request_animation_frame();
+        }
         #[cfg(not(windows))]
         if self.composition.is_some() {
             window.invalidate_character_coordinates();
@@ -268,6 +450,11 @@ impl Render for GridView {
                 grid.child(keep_text_input_from_any_other_field(cx.entity()))
             })
     }
+}
+
+pub(crate) fn rows_in_sight(top: f64) -> Range<usize> {
+    let first = top.floor() as usize;
+    first..first + ROWS
 }
 
 fn keep_text_input_from_any_other_field(grid: Entity<GridView>) -> impl IntoElement {
@@ -296,7 +483,10 @@ impl EntityInputHandler for GridView {
     ) {
         self.text_input_is_busy = false;
         self.set_composition(None, cx);
-        if !self.is_resetting_the_input_method {
+        if !self.is_resetting_the_input_method
+            && !(text == keys::SPACE
+                && self.press_scroll_key(ScrollKey::PageDown, text.as_bytes(), cx))
+        {
             let encoding = self.encoding(cx);
             self.send(keys::text_to_send(text, encoding), cx);
         }

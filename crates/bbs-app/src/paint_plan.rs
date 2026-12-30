@@ -2,7 +2,7 @@ mod connected_glyphs;
 mod metrics;
 
 use bbs_screen::{
-    COLUMNS, Cell, Color, DEFAULT_BACKGROUND, Glyph, Position, ROWS, ScreenModel, Style,
+    COLUMNS, Cell, Color, DEFAULT_BACKGROUND, Glyph, Position, Row, ScreenModel, Style,
 };
 
 use connected_glyphs::shapes_for;
@@ -108,10 +108,9 @@ impl Visible {
     }
 }
 
-pub fn has_blinking_text(model: &ScreenModel) -> bool {
-    (0..ROWS)
-        .flat_map(|row| (0..COLUMNS).map(move |column| Position { row, column }))
-        .map(|position| model.cell(position))
+pub fn has_blinking_text<'a>(rows: impl IntoIterator<Item = &'a Row>) -> bool {
+    rows.into_iter()
+        .flatten()
         .any(|cell| cell.style.blink && !is_blank(cell.glyph))
 }
 
@@ -153,15 +152,34 @@ impl PaintPlan {
         metrics: CellMetrics,
         visible: Visible,
     ) -> Self {
+        Self::of_rows(model.rows().iter().enumerate(), metrics, visible)
+            .with_cursor(palette, model, metrics, visible)
+    }
+
+    pub fn of_rows<'a>(
+        rows: impl IntoIterator<Item = (usize, &'a Row)>,
+        metrics: CellMetrics,
+        visible: Visible,
+    ) -> Self {
         let mut plan = Self::default();
-        for row in 0..ROWS {
-            plan.add_backgrounds(model, metrics, row);
-            plan.add_glyphs(model, metrics, visible, row);
-        }
-        if visible.cursor {
-            plan.add_cursor(palette, model, metrics);
+        for (row, cells) in rows {
+            plan.add_backgrounds(cells, metrics, row);
+            plan.add_glyphs(cells, metrics, visible, row);
         }
         plan
+    }
+
+    pub fn with_cursor(
+        mut self,
+        palette: Palette,
+        model: &ScreenModel,
+        metrics: CellMetrics,
+        visible: Visible,
+    ) -> Self {
+        if visible.cursor {
+            self.add_cursor(palette, model, metrics);
+        }
+        self
     }
 
     fn add_cursor(&mut self, palette: Palette, model: &ScreenModel, metrics: CellMetrics) {
@@ -204,11 +222,11 @@ impl PaintPlan {
             .map(|painted| painted.color)
     }
 
-    fn add_backgrounds(&mut self, model: &ScreenModel, metrics: CellMetrics, row: usize) {
+    fn add_backgrounds(&mut self, cells: &Row, metrics: CellMetrics, row: usize) {
         let mut open: Option<(PixelRect, Color)> = None;
-        for column in 0..COLUMNS {
+        for (column, cell) in cells.iter().enumerate() {
             let position = Position { row, column };
-            let color = model.cell(position).style.visible_background();
+            let color = cell.style.visible_background();
             match &mut open {
                 Some((rect, open_color)) if *open_color == color => {
                     rect.width += metrics.cell_width;
@@ -229,7 +247,7 @@ impl PaintPlan {
 
     fn add_glyphs(
         &mut self,
-        model: &ScreenModel,
+        cells_of_row: &Row,
         metrics: CellMetrics,
         visible: Visible,
         row: usize,
@@ -237,7 +255,7 @@ impl PaintPlan {
         let first_run_of_row = self.text_runs.len();
         for column in 0..COLUMNS {
             let position = Position { row, column };
-            let Cell { glyph, style } = model.cell(position);
+            let Cell { glyph, style } = cells_of_row[column];
             let (character, cells) = match glyph {
                 glyph if is_blank(glyph) => continue,
                 Glyph::WideRight(_) => continue,
@@ -255,13 +273,7 @@ impl PaintPlan {
                 })
             };
             let right_style = match glyph {
-                Glyph::WideLeft(_) => {
-                    let right = Position {
-                        row,
-                        column: column + 1,
-                    };
-                    model.cell(right).style
-                }
+                Glyph::WideLeft(_) => cells_of_row[column + 1].style,
                 _ => style,
             };
             let looks = |style: Style| (style.visible_foreground(), visible.shows(style));

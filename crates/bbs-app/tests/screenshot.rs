@@ -628,6 +628,51 @@ fn look_the_same(one: impl Iterator<Item = [u8; 4]>, other: impl Iterator<Item =
         .all(|(one, other)| one.abs_diff(other) <= ROUNDING)
 }
 
+fn scrolled_article(rows: &str) -> Vec<Screenshot> {
+    let recording = login_recording_path().to_str().unwrap().to_owned();
+    in_every_window(&[
+        "--replay", &recording, "--from", "28861", "--at", "30025", "--scroll", rows,
+    ])
+}
+
+#[test]
+fn a_long_page_scrolls_under_a_status_row_that_stays() {
+    for (still, half) in scrolled_article("-11")
+        .iter()
+        .zip(scrolled_article("-11.5"))
+    {
+        let half_a_row = still.line_height.div_ceil(2);
+        let top = still.lines(0..1).start;
+        let status = still.lines(23..24);
+        let row = |page: &Screenshot, y: u32| -> Vec<[u8; 4]> {
+            still
+                .columns(0..80)
+                .map(|x| page.image.get_pixel(x, y).0)
+                .collect()
+        };
+        for y in status.clone() {
+            assert_eq!(row(still, y), row(&half, y), "{}", half.request_name);
+        }
+        let middle_of_a_row = still.lines(5..6).start + still.line_height / 2;
+        assert!(
+            look_the_same(
+                row(still, middle_of_a_row).into_iter(),
+                row(&half, middle_of_a_row + half_a_row).into_iter()
+            ) || look_the_same(
+                row(still, middle_of_a_row).into_iter(),
+                row(&half, middle_of_a_row + still.line_height / 2).into_iter()
+            ),
+            "{}",
+            half.request_name
+        );
+        assert!(
+            row(&half, top - 1).iter().all(|pixel| *pixel == BLACK),
+            "{}",
+            half.request_name
+        );
+    }
+}
+
 #[test]
 fn only_the_cursor_and_blinking_text_go_away() {
     let replay = replaying(RecordedPage::MAIN_MENU);

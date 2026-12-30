@@ -59,6 +59,18 @@ impl GridPlacement {
         }
     }
 
+    pub fn rows_below_the_top(&self, point: Point<Pixels>) -> f64 {
+        let device = f32::from(point.y) * self.scale_factor - self.origin.1 as f32;
+        f64::from(device) / f64::from(self.metrics.line_height)
+    }
+
+    pub(crate) fn moved_up(self, device: i32) -> Self {
+        Self {
+            origin: (self.origin.0, self.origin.1 - device),
+            ..self
+        }
+    }
+
     pub fn cell_at(&self, point: Point<Pixels>) -> Position {
         let nearest = |length: Pixels, origin: i32, cell: i32, count: usize| {
             let device = f32::from(length) * self.scale_factor - origin as f32;

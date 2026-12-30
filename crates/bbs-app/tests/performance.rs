@@ -157,7 +157,7 @@ fn dense_art_gives_both_halves_of_every_character_their_own_color_in_every_frame
 #[test]
 fn blinking_fills_the_page_with_text_that_blinks_and_changes() {
     let pages = pages_of(&Scenario::blinking());
-    assert!(pages.iter().all(has_blinking_text));
+    assert!(pages.iter().all(|page| has_blinking_text(page.rows())));
     assert!(fewest_cells_changed_by_a_frame(&pages) > 1000);
 }
 

@@ -1,7 +1,13 @@
 use bbs_codec::encode_in;
 use gpui::{KeyDownEvent, Keystroke, Modifiers};
 
-use crate::site::Encoding;
+use crate::{article_reader::ScrollKey, site::Encoding};
+
+pub const SPACE: &str = " ";
+pub const HOME: &[u8] = b"\x1b[1~";
+pub const END: &[u8] = b"\x1b[4~";
+pub const PAGE_UP: &[u8] = b"\x1b[5~";
+pub const PAGE_DOWN: &[u8] = b"\x1b[6~";
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum CharacterKey {
@@ -22,6 +28,26 @@ pub fn bytes_for_key(keystroke: &Keystroke) -> Option<Vec<u8>> {
         (_, _, true) | (true, true, _) => None,
         (true, false, false) => ctrl_letter(&keystroke.key).map(|byte| vec![byte]),
         (false, shift, false) => named_key(&keystroke.key, shift).map(|bytes| bytes.to_vec()),
+    }
+}
+
+pub fn scroll_key(keystroke: &Keystroke) -> Option<ScrollKey> {
+    let Modifiers {
+        control,
+        alt,
+        shift,
+        platform,
+        function: _,
+    } = keystroke.modifiers;
+    if control || alt || shift || platform {
+        return None;
+    }
+    match keystroke.key.as_str() {
+        "pagedown" | "right" | "space" => Some(ScrollKey::PageDown),
+        "pageup" => Some(ScrollKey::PageUp),
+        "down" => Some(ScrollKey::LineDown),
+        "up" => Some(ScrollKey::LineUp),
+        _ => None,
     }
 }
 
@@ -96,10 +122,10 @@ fn named_key(key: &str, shift: bool) -> Option<&'static [u8]> {
         ("down", false) => Some(b"\x1b[B"),
         ("right", false) => Some(b"\x1b[C"),
         ("left", false) => Some(b"\x1b[D"),
-        ("home", false) => Some(b"\x1b[1~"),
-        ("end", false) => Some(b"\x1b[4~"),
-        ("pageup", false) => Some(b"\x1b[5~"),
-        ("pagedown", false) => Some(b"\x1b[6~"),
+        ("home", false) => Some(HOME),
+        ("end", false) => Some(END),
+        ("pageup", false) => Some(PAGE_UP),
+        ("pagedown", false) => Some(PAGE_DOWN),
         _ => None,
     }
 }

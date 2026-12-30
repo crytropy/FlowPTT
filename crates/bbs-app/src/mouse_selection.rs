@@ -1,7 +1,9 @@
-use bbs_screen::{Position, ROWS, ScreenModel, Selection};
+use std::ops::Range;
+
+use bbs_screen::{Cells, Position, Selection};
 use gpui::{
     App, Entity, Hitbox, KeyBinding, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent,
-    Pixels, Point, Window,
+    Pixels, Point, ScrollDelta, ScrollEvent, Window,
 };
 
 use crate::{
@@ -49,29 +51,34 @@ impl MouseSelection {
         (!text.is_empty()).then_some(text)
     }
 
-    pub fn select(&mut self, selection: Selection, page: &ScreenModel) {
+    pub fn select(&mut self, selection: Selection, cells: &impl Cells) {
         self.selected = Some(Selected {
             selection,
-            text: selection.text(page),
+            text: selection.text(cells),
         });
     }
 
-    pub fn is_still_on(&self, page: &ScreenModel) -> bool {
+    pub fn is_still_on(&self, cells: &impl Cells) -> bool {
         self.selected
             .as_ref()
-            .is_none_or(|selected| selected.selection.text(page) == selected.text)
+            .is_none_or(|selected| selected.selection.text(cells) == selected.text)
     }
 
-    pub fn highlight(&self, page: &ScreenModel, metrics: CellMetrics) -> Vec<PixelRect> {
+    pub fn highlight(
+        &self,
+        cells: &impl Cells,
+        rows: Range<usize>,
+        metrics: CellMetrics,
+    ) -> Vec<PixelRect> {
+        let first_row = rows.start;
         let Some(selection) = self.selection() else {
             return vec![];
         };
-        (0..ROWS)
-            .map(|row| (row, selection.columns(page, row)))
+        rows.map(|row| (row, selection.columns(cells, row)))
             .filter(|(_, columns)| !columns.is_empty())
             .map(|(row, columns)| {
                 let first = Position {
-                    row,
+                    row: row - first_row,
                     column: columns.start,
                 };
                 metrics.cells_rect(first, columns.len() as i32)
@@ -79,24 +86,25 @@ impl MouseSelection {
             .collect()
     }
 
-    fn press(&mut self, point: Point<Pixels>, placement: GridPlacement) {
+    fn press(&mut self, point: Point<Pixels>, cell: Position) {
         self.selected = None;
-        self.press = Some(Press {
-            point,
-            cell: placement.cell_at(point),
-        });
+        self.press = Some(Press { point, cell });
     }
 
     fn release(&mut self) {
         self.press = None;
     }
 
-    fn dragged_to(&self, point: Point<Pixels>, placement: GridPlacement) -> Option<Selection> {
+    fn dragged_to(
+        &self,
+        point: Point<Pixels>,
+        cell: Position,
+        placement: GridPlacement,
+    ) -> Option<Selection> {
         let press = self.press?;
         let moved_enough =
             (point - press.point).magnitude() >= f64::from(placement.cell_width() / 2.0);
-        (self.selected.is_some() || moved_enough)
-            .then(|| Selection::between(press.cell, placement.cell_at(point)))
+        (self.selected.is_some() || moved_enough).then(|| Selection::between(press.cell, cell))
     }
 }
 
@@ -106,12 +114,14 @@ pub fn follow_the_mouse(
     hitbox: Hitbox,
     window: &mut Window,
 ) {
+    let wheel_hitbox = hitbox.clone();
     window.on_mouse_event({
         let grid = grid.clone();
         move |event: &MouseDownEvent, phase, window, cx| {
             if phase.bubble() && event.button == MouseButton::Left && hitbox.is_hovered(window) {
                 grid.update(cx, |grid, cx| {
-                    grid.mouse_selection.press(event.position, placement);
+                    let cell = grid.cell_under(event.position, placement, cx);
+                    grid.mouse_selection.press(event.position, cell);
                     cx.notify();
                 });
             }
@@ -128,7 +138,10 @@ pub fn follow_the_mouse(
                     grid.mouse_selection.release();
                     return;
                 }
-                let dragged = grid.mouse_selection.dragged_to(event.position, placement);
+                let cell = grid.cell_under(event.position, placement, cx);
+                let dragged = grid
+                    .mouse_selection
+                    .dragged_to(event.position, cell, placement);
                 if let Some(selection) = dragged
                     && grid.selection() != dragged
                 {
@@ -143,6 +156,21 @@ pub fn follow_the_mouse(
             if phase.capture() && event.button == MouseButton::Left {
                 grid.update(cx, |grid, _| grid.mouse_selection.release());
             }
+        }
+    });
+    window.on_mouse_event({
+        let grid = grid.clone();
+        move |event: &ScrollEvent, phase, window, cx| {
+            if !phase.bubble() || !wheel_hitbox.should_handle_scroll(window) {
+                return;
+            }
+            grid.update(cx, |grid, cx| match event.delta {
+                ScrollDelta::Lines(lines) => grid.scroll_smoothly(-f64::from(lines.y), cx),
+                ScrollDelta::Pixels(pixels) => {
+                    let rows = pixels.y / placement.length(placement.metrics.line_height);
+                    grid.scroll_exactly(-f64::from(rows), cx);
+                }
+            });
         }
     });
 }

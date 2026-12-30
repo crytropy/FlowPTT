@@ -1,0 +1,709 @@
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use bbs_app::article_page::text_of;
+use bbs_app::glide::GLIDE_TIME;
+use bbs_app::grid_view::{GRID, PATIENCE, PATIENCE_WITH_A_KEY};
+use bbs_net::ConnectOptions;
+use bbs_net::test_support::FakeServer;
+use bbs_screen::Position;
+use gpui::{EntityInputHandler, Modifiers, ScrollDelta, ScrollEvent, TestAppContext, point};
+
+use crate::{Client, LONG_ENOUGH_TO_NOTICE_UNWANTED_ACTIVITY, TIMEOUT, script};
+
+const ROWS_OF_TEXT: usize = 23;
+const PAGE_DOWN: &[u8] = b"\x1b[6~";
+const PAGE_UP: &[u8] = b"\x1b[5~";
+const LINE_UP: &[u8] = b"\x1b[A";
+const HOME: &[u8] = b"\x1b[1~";
+const END: &[u8] = b"\x1b[4~";
+const LIST: &str = "【板主:somebody】 list of articles 看板《Test》";
+
+#[derive(Clone, Copy, PartialEq)]
+enum Place {
+    Article,
+    CommentPrompt,
+    List,
+}
+
+struct Pager {
+    lines: Vec<Vec<String>>,
+    top: usize,
+    place: Place,
+    answers: bool,
+}
+
+impl Pager {
+    fn with_lines(count: usize) -> Self {
+        Self::new((1..=count).map(|number| vec![format!("line {number}")]))
+    }
+
+    fn with_wrapped_lines(count: usize) -> Self {
+        Self::with_lines_wrapped_by(count, "\x1b[0;1;37m\\\x1b[m")
+    }
+
+    fn with_lines_wrapped_by(count: usize, mark: &'static str) -> Self {
+        Self::new((1..=count).map(|number| {
+            let parts = [1, 1, 3, 1, 2][number % 5];
+            (1..=parts)
+                .map(|part| {
+                    let text = format!("line {number} part {part}");
+                    if part < parts {
+                        format!("{text:-<78}{mark}")
+                    } else {
+                        text
+                    }
+                })
+                .collect()
+        }))
+    }
+
+    fn new(lines: impl Iterator<Item = Vec<String>>) -> Self {
+        Self {
+            lines: lines.collect(),
+            top: 0,
+            place: Place::Article,
+            answers: true,
+        }
+    }
+
+    fn shown(&self) -> (Vec<&String>, usize) {
+        let mut rows = Vec::new();
+        let mut last = self.top;
+        for (index, line) in self.lines.iter().enumerate().skip(self.top) {
+            if rows.len() >= ROWS_OF_TEXT {
+                break;
+            }
+            last = index + 1;
+            rows.extend(line);
+        }
+        rows.truncate(ROWS_OF_TEXT);
+        (rows, last)
+    }
+
+    fn is_at_the_end(&self) -> bool {
+        let rows: usize = self.lines[self.top..].iter().map(Vec::len).sum();
+        rows <= ROWS_OF_TEXT
+    }
+
+    fn last_top(&self) -> usize {
+        let mut top = self.lines.len();
+        let mut rows = 0;
+        while top > 0 && rows + self.lines[top - 1].len() <= ROWS_OF_TEXT {
+            top -= 1;
+            rows += self.lines[top].len();
+        }
+        top
+    }
+
+    fn page(&self) -> Vec<u8> {
+        let mut page = "\x1b[m\x1b[H\x1b[2J".to_owned();
+        if self.place == Place::List {
+            return big5(&format!("{page}{LIST}\x1b[5;1H"));
+        }
+        let (rows, last) = self.shown();
+        for (index, row) in rows.iter().enumerate() {
+            page += &format!("\x1b[{};1H{row}", index + 1);
+        }
+        let percent = if self.is_at_the_end() { 100 } else { 50 };
+        page += &format!(
+            "\x1b[24;1H  瀏覽 第 1/9 頁 ({percent:3}%)  目前顯示: 第 {:02}~{last:02} 行  (←)離開\x1b[24;80H",
+            self.top + 1
+        );
+        big5(&page)
+    }
+
+    fn answer(&mut self, key: &[u8]) -> Vec<u8> {
+        if !self.answers {
+            return Vec::new();
+        }
+        if self.place == Place::CommentPrompt {
+            if key == b"\r" {
+                self.lines.push(vec!["a new comment".to_owned()]);
+                self.place = Place::Article;
+                return self.page();
+            }
+            return key.to_vec();
+        }
+        let is_at_the_end = self.is_at_the_end();
+        match key {
+            PAGE_DOWN | b" " | b"\x1b[B" if self.place == Place::Article => {
+                if is_at_the_end {
+                    if key == PAGE_DOWN {
+                        return Vec::new();
+                    }
+                    self.place = Place::List;
+                } else {
+                    let lines = self.shown().1 - self.top;
+                    self.top = (self.top + (lines - 1).max(1)).min(self.last_top());
+                }
+            }
+            PAGE_UP => self.top = self.top.saturating_sub(ROWS_OF_TEXT - 1),
+            LINE_UP => self.top = self.top.saturating_sub(1),
+            HOME => self.top = 0,
+            END => self.top = self.last_top(),
+            b"X" => {
+                self.place = Place::CommentPrompt;
+                return b"\x1b[24;1H\x1b[KYour comment: ".to_vec();
+            }
+            b"\x1b[D" => self.place = Place::List,
+            b"\r" if self.place == Place::List => {
+                self.place = Place::Article;
+                self.top = 0;
+            }
+            _ => return Vec::new(),
+        }
+        self.page()
+    }
+}
+
+fn big5(text: &str) -> Vec<u8> {
+    text.split('\u{1b}')
+        .map(|part| bbs_codec::encode_in(bbs_codec::Encoding::Big5Uao, part).unwrap())
+        .collect::<Vec<_>>()
+        .join(&0x1b)
+}
+
+struct Site {
+    server: FakeServer,
+    pager: Arc<Mutex<Pager>>,
+}
+
+impl Site {
+    fn with(pager: Pager) -> Self {
+        let first_page = pager.page();
+        let pager = Arc::new(Mutex::new(pager));
+        let answering = pager.clone();
+        let server = FakeServer::start_answering(script(&[(0, &first_page)]), move |key| {
+            answering.lock().unwrap().answer(key)
+        });
+        Self { server, pager }
+    }
+
+    fn reader<'a>(&self, cx: &'a mut TestAppContext) -> Client<'a> {
+        let mut client = Client::open(ConnectOptions::new(self.server.endpoint()), cx);
+        client.wait_for_page_with("line 1");
+        client
+    }
+
+    fn all_rows(&self) -> Vec<String> {
+        let pager = self.pager.lock().unwrap();
+        pager
+            .lines
+            .iter()
+            .flatten()
+            .map(|row| row.replace("\x1b[0;1;37m", "").replace("\x1b[m", ""))
+            .collect()
+    }
+
+    fn got(&self, key: &[u8]) -> usize {
+        self.server
+            .upstream()
+            .windows(key.len())
+            .filter(|bytes| *bytes == key)
+            .count()
+    }
+}
+
+impl Client<'_> {
+    fn lines(&mut self) -> Vec<String> {
+        self.with_grid(|grid, _, cx| {
+            let page = grid.shown_page(cx);
+            let mut lines: Vec<String> = page.rows().iter().map(text_of).collect();
+            if let Some((long, top)) = grid.long_page(cx) {
+                let first = top.round() as usize;
+                for (row, line) in lines[..ROWS_OF_TEXT].iter_mut().enumerate() {
+                    *line = long.row(first + row).map(text_of).unwrap_or_default();
+                }
+            }
+            lines
+        })
+    }
+
+    fn text(&mut self) -> Vec<String> {
+        let mut lines = self.lines();
+        lines.truncate(ROWS_OF_TEXT);
+        lines
+    }
+
+    fn first_line(&mut self) -> String {
+        self.lines()[0].clone()
+    }
+
+    fn joined_rows(&mut self) -> Vec<String> {
+        self.with_grid(|grid, _, cx| {
+            let (long, _) = grid.long_page(cx).expect("a long page is shown");
+            (long.highest_top()..=long.last_number())
+                .map(|number| text_of(long.row(number).unwrap()))
+                .collect()
+        })
+    }
+
+    fn key(&mut self, key: &str) {
+        self.cx.simulate_keystrokes(key);
+        self.cx.run_until_parked();
+    }
+
+    fn settle(&mut self) {
+        self.keep_running_for(Duration::from_millis(60));
+    }
+
+    fn press_until(&mut self, key: &str, what: &str) {
+        for _ in 0..200 {
+            if self.text().iter().any(|line| line == what) {
+                return;
+            }
+            self.key(key);
+            self.settle();
+        }
+        panic!("never saw {what:?}, only {:#?}", self.text());
+    }
+
+    fn turn_the_wheel(&mut self, lines: f32) {
+        self.start_turning_the_wheel(point(0.0, lines));
+        self.pass(GLIDE_TIME);
+    }
+
+    fn rows_above(&mut self) -> f64 {
+        self.with_grid(|grid, _, cx| {
+            let (long, top) = grid.long_page(cx).unwrap();
+            top - long.highest_top() as f64
+        })
+    }
+
+    fn start_turning_the_wheel(&mut self, lines: gpui::Point<f32>) {
+        let position = self.cx.debug_bounds(GRID).unwrap().center();
+        self.cx.simulate_event(ScrollEvent {
+            position,
+            delta: ScrollDelta::Lines(lines),
+            modifiers: Modifiers::none(),
+            ..Default::default()
+        });
+    }
+}
+
+fn numbered(numbers: std::ops::RangeInclusive<usize>) -> Vec<String> {
+    numbers.map(|number| format!("line {number}")).collect()
+}
+
+fn read_to_the_end(pager: Pager, cx: &mut TestAppContext) {
+    let site = Site::with(pager);
+    let mut client = site.reader(cx);
+    let all = site.all_rows();
+    client.press_until("space", all.last().unwrap());
+    assert_eq!(client.joined_rows(), all);
+    assert_eq!(client.text(), all[all.len() - ROWS_OF_TEXT..]);
+}
+
+#[gpui::test]
+fn every_line_is_there_once_when_the_last_page_overlaps(cx: &mut TestAppContext) {
+    read_to_the_end(Pager::with_lines(75), cx);
+}
+
+#[gpui::test]
+fn every_line_is_there_once_when_lines_are_wrapped(cx: &mut TestAppContext) {
+    read_to_the_end(Pager::with_wrapped_lines(75), cx);
+}
+
+#[gpui::test]
+fn lines_are_joined_when_the_mark_on_wrapped_rows_is_turned_off(cx: &mut TestAppContext) {
+    read_to_the_end(Pager::with_lines_wrapped_by(75, ""), cx);
+}
+
+#[gpui::test]
+fn a_wheel_turned_sideways_asks_for_nothing(cx: &mut TestAppContext) {
+    let site = Site::with(Pager::with_lines(200));
+    let mut client = site.reader(cx);
+    client.key("end");
+    client.wait_for_page_with("line 200");
+    client.start_turning_the_wheel(point(3.0, 0.0));
+    client.settle();
+    assert_eq!(site.server.upstream(), END);
+}
+
+#[gpui::test]
+fn a_page_that_never_came_does_not_slow_the_next_ones(cx: &mut TestAppContext) {
+    let site = Site::with(Pager::with_lines(200));
+    let mut client = site.reader(cx);
+    site.pager.lock().unwrap().answers = false;
+    client.key("down");
+    client.settle();
+    client.pass(PATIENCE);
+    site.pager.lock().unwrap().answers = true;
+    client.press_until("space", "line 200");
+    assert_eq!(client.joined_rows(), site.all_rows());
+}
+
+#[gpui::test]
+fn a_key_the_site_ignores_does_not_stop_the_scrolling_for_long(cx: &mut TestAppContext) {
+    let site = Site::with(Pager::with_lines(300));
+    let mut client = site.reader(cx);
+    client.press_until("space", "line 23");
+    client.key("space");
+    client.settle();
+    let first = client.first_line();
+    client.cx.simulate_input("?");
+    client.pass(PATIENCE_WITH_A_KEY);
+    client.key("down");
+    client.settle();
+    let after = client.first_line();
+    assert_eq!((first.as_str(), after.as_str()), ("line 23", "line 24"));
+}
+
+#[gpui::test]
+fn page_down_at_the_very_end_leaves_the_other_keys_to_the_long_page(cx: &mut TestAppContext) {
+    let site = Site::with(Pager::with_lines(75));
+    let mut client = site.reader(cx);
+    client.press_until("space", "line 75");
+    client.settle();
+    let asked = site.got(PAGE_DOWN);
+    client.key("pagedown");
+    client.settle();
+    assert_eq!(site.got(PAGE_DOWN), asked + 1);
+    client.key("pageup");
+    client.settle();
+    assert_eq!(client.text(), numbered(31..=53));
+    assert_eq!(site.got(PAGE_UP), 0);
+}
+
+#[gpui::test]
+fn a_selection_goes_away_with_the_long_page(cx: &mut TestAppContext) {
+    let site = Site::with(Pager::with_lines(200));
+    let mut client = site.reader(cx);
+    for (leave, shown) in [
+        ("shift-x", "Your comment"),
+        ("enter", "line 1"),
+        ("left", "list of"),
+    ] {
+        if leave != "enter" {
+            client.drag(
+                Position { row: 0, column: 0 },
+                Position { row: 2, column: 7 },
+            );
+            assert!(client.copied().is_some());
+        }
+        match leave {
+            "shift-x" => client.cx.simulate_input("X"),
+            key => client.key(key),
+        }
+        client.wait_until(shown, |client| client.page().contains(shown));
+        client.settle();
+        assert_eq!(client.copied(), None, "{shown}");
+    }
+}
+
+#[gpui::test]
+fn a_drag_that_outlives_the_long_page_selects_nothing(cx: &mut TestAppContext) {
+    let site = Site::with(Pager::with_lines(200));
+    let mut client = site.reader(cx);
+    let start = client.middle_of(Position { row: 1, column: 0 });
+    client.mouse_down(start);
+    client.key("left");
+    client.wait_until("the list", |client| client.page().contains("list of"));
+    let end = client.middle_of(Position { row: 3, column: 9 });
+    client.mouse_move(end);
+    assert_eq!(client.copied(), None);
+}
+
+#[gpui::test]
+fn a_first_row_that_looks_like_a_list_keeps_the_article(cx: &mut TestAppContext) {
+    let site = Site::with(Pager::with_lines(100));
+    let mut client = site.reader(cx);
+    client.press_until("space", "line 40");
+    client.settle();
+    let joined = client.joined_rows().len();
+    client.cx.simulate_input("?");
+    client.page_gets(&big5("\x1b[1;1H【half of the next page】\x1b[K"));
+    let mut next = Pager::with_lines(100);
+    next.top = site.pager.lock().unwrap().top;
+    client.page_gets(&next.page());
+    assert_eq!(client.joined_rows().len(), joined);
+}
+
+#[gpui::test]
+fn wrapped_lines_are_also_joined_from_the_end_to_the_top(cx: &mut TestAppContext) {
+    let site = Site::with(Pager::with_wrapped_lines(120));
+    let mut client = site.reader(cx);
+    let all = site.all_rows();
+    client.key("end");
+    client.wait_until("the end", |client| {
+        client.page().contains("line 120 part 1")
+    });
+    client.press_until("pageup", &all[0]);
+    assert_eq!(client.joined_rows(), all);
+}
+
+#[gpui::test]
+fn nothing_is_asked_for_until_the_person_scrolls_and_then_one_page_at_a_time(
+    cx: &mut TestAppContext,
+) {
+    let site = Site::with(Pager::with_lines(300));
+    let mut client = site.reader(cx);
+    client.keep_running_for(LONG_ENOUGH_TO_NOTICE_UNWANTED_ACTIVITY);
+    client.pass(PATIENCE * 3);
+    assert_eq!(site.server.upstream(), b"");
+
+    site.pager.lock().unwrap().answers = false;
+    for _ in 0..5 {
+        client.key("down");
+        client.turn_the_wheel(-3.0);
+        client.key("space");
+    }
+    client.settle();
+    assert_eq!(site.server.upstream(), PAGE_DOWN);
+
+    client.pass(PATIENCE);
+    client.settle();
+    assert_eq!(site.server.upstream(), PAGE_DOWN);
+    client.key("down");
+    client.settle();
+    assert_eq!(site.got(PAGE_DOWN), 2);
+}
+
+#[gpui::test]
+fn a_page_is_ready_before_the_person_reaches_it(cx: &mut TestAppContext) {
+    let site = Site::with(Pager::with_lines(300));
+    let mut client = site.reader(cx);
+    client.key("space");
+    client.wait_until("the pages ahead", |_| site.got(PAGE_DOWN) == 3);
+    client.settle();
+    assert_eq!(client.text(), numbered(23..=45));
+    client.key("space");
+    assert_eq!(client.text(), numbered(45..=67));
+    client.key("up");
+    assert_eq!(client.text(), numbered(44..=66));
+    client.key("pageup");
+    client.key("pageup");
+    client.key("pageup");
+    assert_eq!(client.text(), numbered(1..=23));
+    assert_eq!(site.got(PAGE_UP) + site.got(LINE_UP), 0);
+}
+
+#[gpui::test]
+fn every_scroll_key_scrolls_and_a_space_from_the_input_method_does_too(cx: &mut TestAppContext) {
+    let site = Site::with(Pager::with_lines(300));
+    let mut client = site.reader(cx);
+    for (key, first) in [
+        ("space", 23),
+        ("pagedown", 45),
+        ("right", 67),
+        ("down", 68),
+        ("up", 67),
+        ("pageup", 45),
+    ] {
+        client.key(key);
+        client.settle();
+        assert_eq!(client.first_line(), format!("line {first}"), "{key}");
+    }
+    client.with_grid(|grid, window, cx| grid.replace_text_in_range(None, " ", window, cx));
+    client.settle();
+    assert_eq!(client.first_line(), "line 67");
+    assert_eq!(
+        site.server.upstream(),
+        PAGE_DOWN.repeat(site.got(PAGE_DOWN))
+    );
+}
+
+#[gpui::test]
+fn the_wheel_scrolls_smoothly_and_never_leaves_the_article(cx: &mut TestAppContext) {
+    let site = Site::with(Pager::with_lines(30));
+    let mut client = site.reader(cx);
+    client.turn_the_wheel(-3.0);
+    client.settle();
+    client.start_turning_the_wheel(point(0.0, -1.5));
+    assert_eq!(client.rows_above(), 3.0);
+    client.pass(GLIDE_TIME / 4);
+    let under_way = client.rows_above();
+    assert!((3.1..4.4).contains(&under_way), "{under_way}");
+    client.pass(GLIDE_TIME);
+    assert_eq!(client.rows_above(), 4.5);
+    for _ in 0..10 {
+        client.turn_the_wheel(-3.0);
+    }
+    client.settle();
+    assert_eq!(client.text(), numbered(8..=30));
+    assert_eq!(site.server.upstream(), PAGE_DOWN);
+    for _ in 0..10 {
+        client.turn_the_wheel(3.0);
+    }
+    assert_eq!(client.text(), numbered(1..=23));
+}
+
+#[gpui::test]
+fn end_goes_straight_to_the_end_and_pages_are_joined_on_the_way_up(cx: &mut TestAppContext) {
+    let site = Site::with(Pager::with_lines(200));
+    let mut client = site.reader(cx);
+    client.key("end");
+    client.wait_for_page_with("line 200");
+    client.settle();
+    assert_eq!(client.text(), numbered(178..=200));
+    assert_eq!(site.server.upstream(), END);
+    client.key("up");
+    client.settle();
+    assert_eq!(client.text(), numbered(177..=199));
+    assert_eq!(site.got(PAGE_UP), 2);
+    assert_eq!(client.joined_rows(), numbered(134..=200));
+    client.press_until("pageup", "line 1");
+    assert_eq!(client.joined_rows(), site.all_rows());
+}
+
+#[gpui::test]
+fn home_and_end_work_when_the_site_is_already_there(cx: &mut TestAppContext) {
+    let site = Site::with(Pager::with_lines(60));
+    let mut client = site.reader(cx);
+    client.press_until("space", "line 60");
+    client.key("pageup");
+    client.key("end");
+    client.settle();
+    assert_eq!(client.text(), numbered(38..=60));
+    client.key("up");
+    assert_eq!(client.text(), numbered(37..=59));
+    client.key("home");
+    client.settle();
+    assert_eq!(client.text(), numbered(1..=23));
+}
+
+#[gpui::test]
+fn a_key_at_the_very_end_goes_to_the_site_once_it_shows_the_last_page(cx: &mut TestAppContext) {
+    let site = Site::with(Pager::with_lines(150));
+    let mut client = site.reader(cx);
+    client.key("end");
+    client.wait_for_page_with("line 150");
+    client.settle();
+    client.press_until("pageup", "line 1");
+    while client.text() != numbered(128..=150) {
+        client.key("pagedown");
+    }
+    assert!(site.pager.lock().unwrap().top < 100);
+    client.key("space");
+    client.wait_until("the list", |client| client.page().contains("list of"));
+    assert_eq!(site.got(b" "), 1);
+    assert!(client.lines()[0].contains("list of"));
+}
+
+#[gpui::test]
+fn up_at_the_very_top_does_nothing(cx: &mut TestAppContext) {
+    let site = Site::with(Pager::with_lines(100));
+    let mut client = site.reader(cx);
+    client.key("up");
+    client.key("pageup");
+    client.settle();
+    assert_eq!(client.text(), numbered(1..=23));
+    assert_eq!(site.server.upstream(), b"");
+}
+
+#[gpui::test]
+fn a_comment_shows_the_prompt_and_comes_back_to_the_same_place(cx: &mut TestAppContext) {
+    let site = Site::with(Pager::with_lines(60));
+    let mut client = site.reader(cx);
+    client.press_until("space", "line 60");
+    client.key("pageup");
+    let reading = client.text();
+    client.cx.simulate_input("X");
+    client.wait_for_page_with("Your comment");
+    assert_eq!(client.lines()[23], "Your comment:");
+    client.cx.simulate_input("so good");
+    client.wait_for_page_with("so good");
+    assert_eq!(site.got(b"so good"), 1);
+    client.key("enter");
+    client.wait_for_page_with("line 38");
+    client.settle();
+    assert_eq!(client.text(), reading);
+    client.press_until("space", "a new comment");
+    assert_eq!(client.joined_rows(), site.all_rows());
+}
+
+#[gpui::test]
+fn leaving_works_while_a_page_is_awaited_and_drops_the_long_page(cx: &mut TestAppContext) {
+    let site = Site::with(Pager::with_lines(100));
+    let mut client = site.reader(cx);
+    client.press_until("space", "line 50");
+    client.key("space");
+    client.key("left");
+    client.wait_until("the list", |client| client.page().contains("list of"));
+    assert!(client.lines()[0].contains("list of"));
+    client.key("enter");
+    client.wait_for_page_with("line 1");
+    client.settle();
+    assert_eq!(client.joined_rows(), numbered(1..=23));
+}
+
+#[gpui::test]
+fn another_article_starts_a_new_long_page(cx: &mut TestAppContext) {
+    let site = Site::with(Pager::with_lines(100));
+    let mut client = site.reader(cx);
+    client.press_until("space", "line 60");
+    let mut other = Pager::new((1..=80).map(|number| vec![format!("other {number}")]));
+    client.page_gets(&other.page());
+    assert_eq!(client.first_line(), "other 1");
+    other.top = 50;
+    client.page_gets(&other.page());
+    assert_eq!(client.first_line(), "other 51");
+    assert_eq!(client.joined_rows().len(), ROWS_OF_TEXT);
+}
+
+#[gpui::test]
+fn a_status_row_that_does_not_add_up_leaves_everything_as_it_was(cx: &mut TestAppContext) {
+    let site = Site::with(Pager::with_lines(100));
+    let mut client = site.reader(cx);
+    let page = Pager::with_lines(100).page();
+    let changed = String::from_utf8_lossy(&page).contains("01~23");
+    assert!(changed);
+    let at = page.windows(5).position(|bytes| bytes == b"01~23").unwrap();
+    let mut wrong = page.clone();
+    wrong[at..at + 5].copy_from_slice(b"01~19");
+    client.page_gets(&wrong);
+    assert_eq!(client.first_line(), "line 1");
+    client.key("up");
+    client.key("space");
+    client.settle();
+    assert_eq!(site.got(LINE_UP) + site.got(b" "), 2);
+}
+
+#[gpui::test]
+fn a_page_that_is_still_arriving_changes_nothing(cx: &mut TestAppContext) {
+    let site = Site::with(Pager::with_lines(100));
+    let mut client = site.reader(cx);
+    site.pager.lock().unwrap().answers = false;
+    client.key("space");
+    client.settle();
+    client.page_gets(b"\x1b[1;1Hhalf of the next page");
+    assert_eq!(client.text(), numbered(1..=23));
+    client.pass(PATIENCE);
+    assert_eq!(client.first_line(), "half of the next page");
+}
+
+#[gpui::test]
+fn a_selection_copies_text_across_pages_and_stays_on_it(cx: &mut TestAppContext) {
+    let site = Site::with(Pager::with_lines(200));
+    let mut client = site.reader(cx);
+    client.press_until("space", "line 40");
+    client.settle();
+    client.drag(
+        Position { row: 0, column: 0 },
+        Position { row: 2, column: 7 },
+    );
+    assert_eq!(
+        client.copied().as_deref(),
+        Some("line 23\nline 24\nline 25")
+    );
+    client.key("space");
+    client.settle();
+    assert_eq!(
+        client.copied().as_deref(),
+        Some("line 23\nline 24\nline 25")
+    );
+}
+
+#[gpui::test]
+fn reconnecting_forgets_the_article(cx: &mut TestAppContext) {
+    let site = Site::with(Pager::with_lines(100));
+    let mut client = site.reader(cx);
+    client.press_until("space", "line 60");
+    client.click_reconnect();
+    client.wait_for_page_with("line 1");
+    client.settle();
+    assert_eq!(client.joined_rows(), numbered(1..=23));
+    site.server
+        .wait_for_upstream(|bytes| bytes.starts_with(PAGE_DOWN), TIMEOUT);
+}

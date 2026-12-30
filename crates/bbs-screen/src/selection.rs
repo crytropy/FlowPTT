@@ -1,6 +1,6 @@
 use std::ops::Range;
 
-use crate::{COLUMNS, Glyph, Position, ScreenModel};
+use crate::{COLUMNS, Cells, Glyph, Position};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Selection {
@@ -18,11 +18,22 @@ impl Selection {
         Self { first, last }
     }
 
-    pub fn columns(&self, model: &ScreenModel, row: usize) -> Range<usize> {
+    pub fn moved_down(self, rows: usize) -> Self {
+        let moved = |position: Position| Position {
+            row: position.row + rows,
+            ..position
+        };
+        Self {
+            first: moved(self.first),
+            last: moved(self.last),
+        }
+    }
+
+    pub fn columns(&self, cells: &impl Cells, row: usize) -> Range<usize> {
         if !(self.first.row..=self.last.row).contains(&row) {
             return 0..0;
         }
-        let glyph = |column| model.cell(Position { row, column }).glyph;
+        let glyph = |column| cells.cell(Position { row, column }).glyph;
         let start = if row == self.first.row {
             self.first.column
         } else {
@@ -44,12 +55,12 @@ impl Selection {
         start..last + 1
     }
 
-    pub fn text(&self, model: &ScreenModel) -> String {
+    pub fn text(&self, cells: &impl Cells) -> String {
         (self.first.row..=self.last.row)
             .map(|row| {
                 let line: String = self
-                    .columns(model, row)
-                    .filter_map(|column| match model.cell(Position { row, column }).glyph {
+                    .columns(cells, row)
+                    .filter_map(|column| match cells.cell(Position { row, column }).glyph {
                         Glyph::Narrow(character) | Glyph::WideLeft(character) => Some(character),
                         Glyph::WideRight(_) => None,
                     })

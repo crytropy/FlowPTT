@@ -344,6 +344,7 @@ impl LiveWindow {
             return;
         }
         if let Some(password) = self.read_the_password(cx) {
+            self.grid.update(cx, |grid, cx| grid.site_gets(&[], cx));
             self.session
                 .update(cx, |session, cx| session.send_password(&password, cx));
         }
@@ -385,7 +386,9 @@ impl LiveWindow {
             without_code,
         } = text_to_paste(&text, self.session.read(cx).site().encoding());
         let session = self.session.clone();
+        let grid = self.grid.clone();
         let paste = move |cx: &mut App| {
+            grid.update(cx, |grid, cx| grid.site_gets(&bytes, cx));
             session.update(cx, |session, cx| session.paste(&bytes, cx));
         };
         if without_code.is_empty() {

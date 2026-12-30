@@ -17,7 +17,7 @@ fn at(row: usize, column: usize) -> Position {
 }
 
 impl Client<'_> {
-    fn middle_of(&mut self, position: Position) -> Point<Pixels> {
+    pub(crate) fn middle_of(&mut self, position: Position) -> Point<Pixels> {
         self.cx.run_until_parked();
         let grid = self.cx.debug_bounds(GRID).unwrap();
         let scale_factor = self.cx.update(|window, _| window.scale_factor());
@@ -26,12 +26,12 @@ impl Client<'_> {
             .center()
     }
 
-    fn mouse_down(&mut self, point: Point<Pixels>) {
+    pub(crate) fn mouse_down(&mut self, point: Point<Pixels>) {
         self.cx
             .simulate_mouse_down(point, MouseButton::Left, Modifiers::none());
     }
 
-    fn mouse_move(&mut self, point: Point<Pixels>) {
+    pub(crate) fn mouse_move(&mut self, point: Point<Pixels>) {
         self.cx
             .simulate_mouse_move(point, MouseButton::Left, Modifiers::none());
     }
@@ -41,7 +41,7 @@ impl Client<'_> {
             .simulate_mouse_up(point, MouseButton::Left, Modifiers::none());
     }
 
-    fn drag(&mut self, from: Position, to: Position) {
+    pub(crate) fn drag(&mut self, from: Position, to: Position) {
         let (from, to) = (self.middle_of(from), self.middle_of(to));
         self.mouse_down(from);
         self.mouse_move(to);
@@ -66,7 +66,7 @@ impl Client<'_> {
         (copied != ALREADY_ON_THE_CLIPBOARD).then_some(copied)
     }
 
-    fn copied(&mut self) -> Option<String> {
+    pub(crate) fn copied(&mut self) -> Option<String> {
         self.copied_with("ctrl-shift-c")
     }
 }
