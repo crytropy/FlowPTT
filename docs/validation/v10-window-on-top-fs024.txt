@@ -1,0 +1,33 @@
+# title_bar_on_windows on FS024 (real x64 Windows 11, slow processor, Intel UHD Graphics), 2026-12-31, commit 3374a0d, for #143.
+# Screens: 3840x2160 at 150% (144 dpi), and another at 100% (96 dpi) on its left.
+# PTT_GPUI_MAY_CHANGE_THE_DISPLAY=1 was set. The whole output of the program from the first line about live mode to the
+# last one, without the tests of the title bar before and after it. The program passed (exit code 0).
+# The resolution was 3840x2160 and DpiValue in HKCU\Control Panel\Desktop\PerMonitorSettings was 0 both before and after.
+
+live mode stays on top after entering live mode
+live mode stays on top after a drag of the title bar
+live mode stays on top after a drag of the corner
+live mode stays on top after being minimized and restored
+live mode stays on top after being maximized and restored
+live mode stays on top after two double clicks on the title bar
+live mode stays on top after WM_DPICHANGED for 1
+live mode stays on top after WM_DPICHANGED for 1.5
+live mode stays on top after WM_DPICHANGED for 1.25
+live mode stays on top after WM_DPICHANGED for 1.5
+live mode stays on top after coming forward for a second start
+the window left live mode at RECT { left: 40, top: 20, right: 1090, bottom: 770 } and other windows cover it again
+live mode stays on top after shrinking to the smallest size
+the smallest window is (360, 300)
+closing in live mode asked first and saved WindowPlace { x: 110, y: 50, width: 240, height: 200 }
+a place at 30000,100 came back to RECT { left: 3368, top: 100, right: 3840, bottom: 711 } at 144 dpi, from 144 dpi and back
+a place at -30000,-30000 came back to RECT { left: -1920, top: 785, right: -1604, bottom: 1193 } at 96 dpi, from 144 dpi and back
+a place at 100,30000 came back to RECT { left: 100, top: 1477, right: 572, bottom: 2088 } at 144 dpi, from 144 dpi and back
+a maximized window was maximized again after live mode
+a hang-up while minimized left the window minimized and gave its place back
+at 1024x768 the window has 144 dpi, was 144; RECT { left: 1189, top: 475, right: 1751, bottom: 1386 }, client (540, 900)
+at 1152x864 the window has 144 dpi, was 144; RECT { left: 1189, top: 475, right: 1751, bottom: 1386 }, client (540, 900)
+at 1280x720 the window has 96 dpi, was 144; RECT { left: 393, top: 72, right: 768, bottom: 679 }, client (359, 599)
+live mode stays on top after a real change from 144 to 96 dpi
+live mode stays on top after a real change from 96 back to 144 dpi
+client (540, 900), was (540, 900)
+the display really had [144, 96] dpi

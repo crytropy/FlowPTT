@@ -15,14 +15,14 @@
 
 > **結論**：GPUI 0.3.0 加 gpui-kit 1.0.0 做得出這個 PTT 客戶端。真人在實體 Windows 11 上連正式**站台**，走完登入 → 進看板 → 讀文章 → 推文 → 在 Test 板發文 → 登出（見「[附錄：手動測試清單（#24）](validation-report/07-manual-checks-and-scope.md#附錄手動測試清單24)」）。**11 題沒有一題「不行」**（7 題「可以」、4 題「可以但要繞路」）。
 
-要繞路的地方，都是 GPUI 或 gpui-kit 沒做的功能：Windows 上沒有離屏算圖、周邊介面缺元件、沒有單一執行個體。[V-10](validation-report/05-dev-and-ai-experience.md#v-10-開發體驗如何) 的「[API 問題清單](validation-report/06-api-issues.md)」列了 32 個：27 個繞了，很多要讀 GPUI 的原始碼才知道怎麼繞；5 個沒繞，接受現況，其中 1 個 app 改不到（字貼圖取樣讓顏色差 1～2），4 個未處理（輸入法的游標位置、輸入法只能全開或全關、沒有焦點時約 30 FPS、新字第一次畫比較慢）。2026-12-19 查過上游：4 個上游已經修好但還沒發版，6 個有人回報還沒修；第 15 件原本的說法是錯的，在 Windows 上實測後改寫了，見「[查上游發現的事](validation-report/06-api-issues.md#查上游發現的事)」。
+要繞路的地方，都是 GPUI 或 gpui-kit 沒做的功能：Windows 上沒有離屏算圖、周邊介面缺元件、沒有單一執行個體、一般的視窗不能置頂。[V-10](validation-report/05-dev-and-ai-experience.md#v-10-開發體驗如何) 的「[API 問題清單](validation-report/06-api-issues.md)」列了 33 個：28 個繞了，很多要讀 GPUI 的原始碼才知道怎麼繞；5 個沒繞，接受現況，其中 1 個 app 改不到（字貼圖取樣讓顏色差 1～2），4 個未處理（輸入法的游標位置、輸入法只能全開或全關、沒有焦點時約 30 FPS、新字第一次畫比較慢）。2026-12-19 查過上游：4 個上游已經修好但還沒發版，6 個有人回報還沒修（第 33 件是 2026-12-31 查的，另外算）；第 15 件原本的說法是錯的，在 Windows 上實測後改寫了，見「[查上游發現的事](validation-report/06-api-issues.md#查上游發現的事)」。
 
 ### 關鍵數字一覽
 
 | 面向 | 數字 | 來源 |
 | --- | --- | --- |
 | 驗證題目 | 11 題全數通過（7 題**可以**、4 題**可以但要繞路**、0 題**不行**） | 下表 |
-| API 問題清單 | 共 32 個（27 個**繞了**、1 個**app 改不到**、4 個**未處理**） | [06 API 問題清單](validation-report/06-api-issues.md) |
+| API 問題清單 | 共 33 個（28 個**繞了**、1 個**app 改不到**、4 個**未處理**） | [06 API 問題清單](validation-report/06-api-issues.md) |
 | Agent 寫 GPUI 錯誤率 | CI 紅燈 2／9 PR（約 22%）；含本機修錯 commit 與 review 共 6／9（含爭議 7／9） | [V-10](validation-report/05-dev-and-ai-experience.md#v-10-開發體驗如何) |
 | 資源用量（實體 Windows 11） | 連正式**站台**啟動 403～908 ms（2026-12-29，`5c86d69`，兩批共 6 次）；`--fake-page`、螢幕縮放 200%，九版輪流量，各 18 次，拿掉偶爾特別慢的以後中位數 `7efb361` 400.5 ms、`5c86d69` 447 ms，多的在程式開始跑之前（2026-12-29）；`5c86d69` 18 次裡有 7 次特別慢，753～809 ms；連線閒置 30 秒後 working set 約 105 MB、private 約 108 MB（2026-12-29，`5c86d69`），2026-12-18 的 `7efb361` 約 103 MB、108 MB | [V-11](validation-report/04-runtime-and-performance.md#v-11-資源用量多少) |
 
@@ -59,5 +59,5 @@
 | [03 Windows 視窗和周邊介面](validation-report/03-windows-shell-and-ui.md) | V-06、V-08、V-09 | 自繪標題列；gpui-kit 對話框和設定頁；單一執行個體 |
 | [04 效能和執行](validation-report/04-runtime-and-performance.md) | V-04、V-05、V-11、附錄：SSH 加 UTF-8 | 幀率、記憶體、CPU 的數字 |
 | [05 開發體驗](validation-report/05-dev-and-ai-experience.md) | V-07、V-10 | 編譯時間；**agent 寫 GPUI 的錯誤率** |
-| [06 API 問題清單](validation-report/06-api-issues.md) | V-10 | **GPUI 和 gpui-kit 的 32 個問題**，分 5 組 |
+| [06 API 問題清單](validation-report/06-api-issues.md) | V-10 | **GPUI 和 gpui-kit 的 33 個問題**，分 5 組 |
 | [07 真人測試和範圍](validation-report/07-manual-checks-and-scope.md) | 附錄：無障礙、Windows 10、第一次連正式**站台**、手動測試清單 | 真人在實體 Windows 上走過的流程；還沒驗的範圍 |

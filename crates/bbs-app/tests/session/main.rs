@@ -9,6 +9,7 @@ mod keyboard;
 mod links;
 mod live_mode;
 mod live_updates;
+mod live_window_place;
 mod logging_in;
 mod long_page;
 mod over_ssh;

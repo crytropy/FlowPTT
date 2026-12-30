@@ -24,6 +24,7 @@ pub mod destination;
 mod dialog_buttons;
 pub mod failure_notice;
 pub mod fake_page;
+pub mod floating_window;
 pub mod following_settings;
 pub mod font_choices;
 pub mod glide;
@@ -84,3 +85,4 @@ mod wheel;
 mod win32_handle;
 #[cfg(all(windows, any(feature = "performance", feature = "screenshot")))]
 pub mod win32_window;
+pub mod window_place;

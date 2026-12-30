@@ -24,7 +24,7 @@ const ARTICLE: &str = "\x1b[H\x1b[2J 作者  somebody (Some Body)            看
 const LIST: &str = "\x1b[H\x1b[2J【板主:somebody】 list of articles 看板《Test》\
     \x1b[5;1H●12345 + 112/15 somebody     □ a title\x1b[5;2H";
 
-fn site() -> FakeServer {
+pub fn site() -> FakeServer {
     let first_page = Recording {
         chunks: vec![Chunk {
             at: Duration::ZERO,

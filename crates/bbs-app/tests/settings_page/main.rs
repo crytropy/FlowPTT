@@ -238,6 +238,7 @@ fn live_mode_has_a_page_of_its_own(cx: &mut TestAppContext) {
         seconds_between_updates: 12,
         font_size: 20,
         shows_times: true,
+        window: None,
     };
     assert_eq!(program.settings().live, chosen);
     assert_eq!(program.after_a_restart().live, chosen);

@@ -87,7 +87,7 @@ impl Dialog {
                 ask_to_leave_out(&['한'], &PASTING, focus, |_, _| {}, window, cx);
             }
             Self::ClosePrompt => {
-                ask_to_close(|_| {}, window, cx);
+                ask_to_close(|_| {}, |_, _| {}, window, cx);
             }
         }
     }
@@ -116,6 +116,14 @@ impl TestWindow {
     }
 
     pub async fn open_connected_in_front(site: &FakeServer, cx: &mut AsyncApp) -> Self {
+        Self::open_connected_with(site, None, cx).await
+    }
+
+    pub async fn open_connected_with(
+        site: &FakeServer,
+        settings: Option<Entity<SettingsStore>>,
+        cx: &mut AsyncApp,
+    ) -> Self {
         let destination = Destination {
             options: ConnectOptions::new(site.endpoint()),
             site: Site::ptt(),
@@ -129,7 +137,14 @@ impl TestWindow {
         .await;
         let options = cx.update(|cx| titled_window::options(cx));
         let window = Self::open_showing(options, Rc::default(), cx, |window, cx| {
-            cx.new(|cx| LiveWindow::new(session, window, cx))
+            let passwords = cx.new(|_| Passwords::default());
+            cx.new(|cx| {
+                let mut live = LiveWindow::new(session, window, cx);
+                if let Some(settings) = settings {
+                    live.give_settings(settings, passwords, cx);
+                }
+                live
+            })
         })
         .await;
         window.bring_to_front(cx).await;
@@ -210,9 +225,12 @@ impl TestWindow {
             .unwrap_or(false)
     }
 
+    pub fn dpi(&self) -> u32 {
+        unsafe { GetDpiForWindow(self.win32) }
+    }
+
     pub fn scaled(&self, length: f32) -> i32 {
-        let dpi = unsafe { GetDpiForWindow(self.win32) };
-        (length * dpi as f32 / USER_DEFAULT_SCREEN_DPI as f32).round() as i32
+        (length * self.dpi() as f32 / USER_DEFAULT_SCREEN_DPI as f32).round() as i32
     }
 
     pub fn client_size(&self) -> (i32, i32) {
