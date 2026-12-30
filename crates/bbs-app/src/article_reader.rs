@@ -1,3 +1,5 @@
+use std::collections::BTreeMap;
+
 use bbs_screen::ScreenModel;
 
 use crate::{
@@ -92,6 +94,12 @@ impl ArticleReader {
         self.long_page().map(|_| self.articles_started)
     }
 
+    pub fn article(&self) -> Option<(usize, &LongPage)> {
+        self.reading
+            .as_ref()
+            .map(|reading| (self.articles_started, &reading.long))
+    }
+
     pub fn follow(&mut self, page: &ScreenModel) -> Option<Vec<u8>> {
         match read_page(page) {
             PageRead::Article(page) => {
@@ -100,7 +108,13 @@ impl ArticleReader {
                     .as_mut()
                     .is_some_and(|reading| reading.take(&page));
                 if !went_on {
-                    self.reading = Some(Reading::starting_with(page));
+                    let edge = self
+                        .reading
+                        .as_ref()
+                        .and_then(|reading| reading.edge_to_reach);
+                    let reading = self.reading.insert(Reading::starting_with(page));
+                    reading.edge_to_reach = edge;
+                    reading.settle();
                     self.articles_started += 1;
                 }
                 self.next_key()
@@ -164,6 +178,18 @@ impl ArticleReader {
     pub fn site_gets(&mut self, bytes: &[u8]) {
         if let Some(reading) = &mut self.reading {
             reading.site_gets(bytes);
+        }
+    }
+
+    pub fn set_rows_of_pictures(&mut self, below: BTreeMap<usize, usize>) {
+        if let Some(reading) = &mut self.reading
+            && *reading.long.rows_of_pictures() != below
+        {
+            let kept = reading.long.first_row_from(reading.top);
+            let above_it = reading.long.height_down_to(kept) as f64 - reading.top;
+            reading.long.set_rows_of_pictures(below);
+            reading.top = reading.long.height_down_to(kept) as f64 - above_it;
+            reading.settle();
         }
     }
 
@@ -304,7 +330,7 @@ impl Reading {
 
     fn go_where_the_site_is(&mut self) {
         if let Some(number) = self.long.number_of(self.site.first) {
-            self.top = number as f64;
+            self.top = self.long.height_down_to(number) as f64;
         }
         self.asked = None;
         self.forget_the_last_scroll();

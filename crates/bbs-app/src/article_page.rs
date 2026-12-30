@@ -21,6 +21,7 @@ pub struct Place {
 pub struct PlacedRow {
     pub place: Place,
     pub cells: Row,
+    pub goes_on_below: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -62,9 +63,10 @@ pub fn read_page(page: &ScreenModel) -> PageRead {
                 rows: places
                     .into_iter()
                     .zip(text)
-                    .map(|(place, cells)| PlacedRow {
+                    .map(|((place, goes_on_below), cells)| PlacedRow {
                         place,
                         cells: *cells,
+                        goes_on_below,
                     })
                     .collect(),
                 is_the_end,
@@ -104,7 +106,7 @@ fn read_status(text: &str) -> Option<Status> {
         .then_some(status)
 }
 
-fn places(rows: &[Row], status: Status, wraps: fn(&Row) -> bool) -> Option<Vec<Place>> {
+fn places(rows: &[Row], status: Status, wraps: fn(&Row) -> bool) -> Option<Vec<(Place, bool)>> {
     let mut next = Place {
         line: status.first_line,
         part: 0,
@@ -117,8 +119,9 @@ fn places(rows: &[Row], status: Status, wraps: fn(&Row) -> bool) -> Option<Vec<P
             }
             continue;
         }
-        places.push(next);
-        next = if wraps(row) || is_the_line_under_the_header(row, next) {
+        let goes_on_below = wraps(row);
+        places.push((next, goes_on_below));
+        next = if goes_on_below || is_the_line_under_the_header(row, next) {
             Place {
                 part: next.part + 1,
                 ..next

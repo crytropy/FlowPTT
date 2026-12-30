@@ -4,6 +4,7 @@ use anyhow::Result;
 use gpui::Window;
 use windows::Win32::{
     Foundation::FILETIME,
+    System::ProcessStatus::{K32GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS},
     System::Threading::{GetCurrentProcess, GetProcessTimes, GetSystemTimes},
 };
 
@@ -27,6 +28,26 @@ pub fn describe_graphics(window: &Window) {
         "graphics: {}{emulated}, driver {} {}",
         specs.device_name, specs.driver_name, specs.driver_info
     );
+}
+
+pub struct Memory {
+    pub now: u64,
+    pub most: u64,
+}
+
+impl Memory {
+    pub fn in_use() -> Result<Self> {
+        let size = size_of::<PROCESS_MEMORY_COUNTERS>() as u32;
+        let mut counters = PROCESS_MEMORY_COUNTERS {
+            cb: size,
+            ..Default::default()
+        };
+        unsafe { K32GetProcessMemoryInfo(GetCurrentProcess(), &mut counters, size).ok()? };
+        Ok(Self {
+            now: counters.WorkingSetSize as u64,
+            most: counters.PeakWorkingSetSize as u64,
+        })
+    }
 }
 
 pub struct ProcessorTimes {

@@ -9,15 +9,19 @@ mod measurement;
 const USAGE: &str = "\
 usage:
   ptt-performance [--show]
+  ptt-performance --memory
       Measures how fast the grid is drawn and prints the figures for V-04.
       Nothing connects to a site.
       The window is drawn at the pace of the display, but it is off every screen, so nobody sees it.
       With --show, the window is on the screen. It does not ask for the focus either way.
       Judge zooming with --show: off the screen, Windows sends a resized window no paint message,
-      so the window is redrawn one refresh later and the figures differ.";
+      so the window is redrawn one refresh later and the figures differ.
+      With --memory, it only scrolls three times past hundreds of pictures, off every screen, and
+      prints the memory in use along the way. That takes about four minutes.";
 
 #[cfg(windows)]
 fn main() -> std::process::ExitCode {
+    use bbs_app::performance::scenario::Scenario;
     use std::process::ExitCode;
 
     tracing_subscriber::fmt()
@@ -26,15 +30,16 @@ fn main() -> std::process::ExitCode {
         .init();
     let arguments: Vec<_> = std::env::args().skip(1).collect();
     let arguments: Vec<_> = arguments.iter().map(String::as_str).collect();
-    let is_shown = match arguments.as_slice() {
-        [] => false,
-        ["--show"] => true,
+    let (is_shown, scenarios) = match arguments.as_slice() {
+        [] => (false, Scenario::all().into()),
+        ["--show"] => (true, Scenario::all().into()),
+        ["--memory"] => (false, vec![Scenario::hundreds_of_pictures()]),
         _ => {
             eprintln!("{USAGE}");
             return ExitCode::FAILURE;
         }
     };
-    match measurement::measure_everything(is_shown) {
+    match measurement::measure(is_shown, scenarios) {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
             eprintln!("could not finish measuring: {error:#}");

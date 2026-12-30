@@ -6,6 +6,7 @@ mod logging_in;
 mod long_page;
 mod over_ssh;
 mod pasting;
+mod pictures;
 mod saved_password;
 mod scrolling;
 mod selecting;

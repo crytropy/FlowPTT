@@ -1,4 +1,4 @@
-use std::{cell::RefCell, rc::Rc};
+use std::{cell::RefCell, rc::Rc, time::Duration};
 
 use anyhow::{Context, Result, ensure};
 use gpui::{
@@ -16,6 +16,8 @@ use crate::{
     grid_view::{INITIAL_HEIGHT, INITIAL_WIDTH},
     win32_window::{change_scale, set_client_size, win32_handle},
 };
+
+const TIME_TO_OPEN_PICTURES: Duration = Duration::from_secs(2);
 
 pub fn capture(shot: Shot) -> Result<RgbaImage> {
     let outcome = Rc::new(RefCell::new(None));
@@ -38,7 +40,8 @@ async fn capture_hidden_window(shot: Shot, cx: &mut AsyncApp) -> Result<RgbaImag
     let scale_factor = shot.scale_factor;
     let (width, height) = shot.size;
     let with_settings_page = shot.with_settings_page;
-    cx.update(prepare)?;
+    let has_pictures = shot.picture.is_some();
+    cx.update(|cx| prepare(&shot, cx))?;
     let options = WindowOptions {
         show: false,
         focus: false,
@@ -59,6 +62,10 @@ async fn capture_hidden_window(shot: Shot, cx: &mut AsyncApp) -> Result<RgbaImag
     let wanted = (width as i32, height as i32);
     set_scale_factor(handle, scale_factor)?;
     set_client_size(handle, wanted)?;
+    if has_pictures {
+        cx.update_window(window.into(), |_, window, cx| window.draw(cx).clear(cx))?;
+        cx.background_executor().timer(TIME_TO_OPEN_PICTURES).await;
+    }
     if with_settings_page {
         cx.background_executor().timer(TIME_TO_LIST_FONTS).await;
     }

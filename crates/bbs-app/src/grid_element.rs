@@ -2,20 +2,22 @@ use std::collections::HashMap;
 
 use bbs_screen::{DEFAULT_BACKGROUND, ROWS};
 use gpui::{
-    App, Bounds, ContentMask, Element, ElementId, ElementInputHandler, Entity, Focusable, FontId,
-    GlobalElementId, Hitbox, HitboxBehavior, Hsla, InspectorElementId, LayoutId, PathBuilder,
-    Pixels, ShapedGlyph, Style, TextRun as GpuiTextRun, Window, fill, point, px, relative, rgba,
-    size,
+    AnyElement, App, AvailableSpace, Bounds, ContentMask, Element, ElementId, ElementInputHandler,
+    Entity, Focusable, FontId, GlobalElementId, Hitbox, HitboxBehavior, Hsla, InspectorElementId,
+    LayoutId, PathBuilder, Pixels, ShapedGlyph, Style, TextRun as GpuiTextRun, Window, fill, point,
+    px, relative, rgba, size,
 };
 
 use crate::article_page::ROWS_OF_TEXT;
 use crate::grid_placement::GridPlacement;
-use crate::grid_view::{GridView, rows_in_sight};
+use crate::grid_view::GridView;
+use crate::long_page::RowInSight;
 use crate::look::Look;
 use crate::mouse_selection::{HIGHLIGHT_RGBA, follow_the_mouse};
 use crate::paint_plan::{
     PaintPlan, PaintedShape, PixelRect, PlacedCharacter, RoundedCorner, Shape, TextRun, Visible,
 };
+use crate::picture_element::PlacedPicture;
 
 const CIRCLE_BEZIER_RATIO: f32 = 0.552_284_8;
 const MASK_INSET_THAT_SURVIVES_OUTWARD_ROUNDING: f32 = 0.25;
@@ -34,9 +36,51 @@ impl GridElement {
     }
 }
 
+impl GridElement {
+    fn prepaint_pictures(
+        &self,
+        placed: Vec<PlacedPicture>,
+        text_area: Bounds<Pixels>,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> Vec<AnyElement> {
+        let addresses: Vec<_> = placed
+            .iter()
+            .map(|picture| picture.address.clone())
+            .collect();
+        let store = self.typed_into.read(cx).pictures().clone();
+        store.update(cx, |store, cx| store.are_in_sight(&addresses, cx));
+        window.with_content_mask(Some(ContentMask { bounds: text_area }), |window| {
+            placed
+                .into_iter()
+                .filter_map(|picture| {
+                    let Bounds { origin, size } = picture.bounds;
+                    let mut element = picture.into_element(self.typed_into.clone())?;
+                    element.prepaint_as_root(
+                        origin,
+                        size.map(AvailableSpace::Definite),
+                        window,
+                        cx,
+                    );
+                    Some(element)
+                })
+                .collect()
+        })
+    }
+}
+
+fn whole_page() -> [RowInSight; ROWS] {
+    std::array::from_fn(|row| RowInSight {
+        on_screen: row,
+        number: row,
+    })
+}
+
 pub struct PreparedGrid {
     placement: GridPlacement,
     parts: Vec<Part>,
+    pictures: Vec<AnyElement>,
+    text_area: Bounds<Pixels>,
     hitbox: Hitbox,
 }
 
@@ -86,37 +130,44 @@ impl Element for GridElement {
         let look = view.look();
         let placement =
             GridPlacement::with_font_up_to(look.font_size, bounds, window.scale_factor());
+        self.typed_into.update(cx, |view, cx| {
+            view.is_placed_at(placement, bounds.origin.y, cx)
+        });
+        let view = self.typed_into.read(cx);
+        let look = view.look();
         let page = view.shown_page(cx);
         let metrics = placement.metrics;
+        let text_area = placement.bounds(PixelRect {
+            x: 0,
+            y: 0,
+            width: metrics.grid_width(),
+            height: metrics.line_height * ROWS_OF_TEXT as i32,
+        });
         let parts =
             match view.long_page(cx) {
                 None => vec![Part {
                     placement,
                     visible_in: None,
                     plan: PaintPlan::new(look.palette, &page, metrics, self.visible),
-                    highlight: view
-                        .mouse_selection
-                        .highlight(page.as_ref(), 0..ROWS, metrics),
+                    highlight: view.mouse_selection.highlight(
+                        page.as_ref(),
+                        &whole_page(),
+                        metrics,
+                    ),
                 }],
                 Some((long, top)) => {
-                    let in_sight = rows_in_sight(top);
+                    let in_sight = long.rows_in_sight(top);
                     let hidden = ((top - top.floor()) * f64::from(metrics.line_height)).round();
                     let rows = in_sight
-                        .clone()
-                        .enumerate()
-                        .filter_map(|(row, number)| Some((row, long.row(number)?)));
+                        .iter()
+                        .filter_map(|row| Some((row.on_screen, long.row(row.number)?)));
                     let status_row = [(ROWS_OF_TEXT, &page.rows()[ROWS_OF_TEXT])];
                     vec![
                         Part {
                             placement: placement.moved_up(hidden as i32),
-                            visible_in: Some(placement.bounds(PixelRect {
-                                x: 0,
-                                y: 0,
-                                width: metrics.grid_width(),
-                                height: metrics.line_height * ROWS_OF_TEXT as i32,
-                            })),
+                            visible_in: Some(text_area),
                             plan: PaintPlan::of_rows(rows, metrics, self.visible),
-                            highlight: view.mouse_selection.highlight(long, in_sight, metrics),
+                            highlight: view.mouse_selection.highlight(long, &in_sight, metrics),
                         },
                         Part {
                             placement,
@@ -128,10 +179,14 @@ impl Element for GridElement {
                     ]
                 }
             };
+        let placed = view.pictures_in_sight(placement, cx);
+        let hitbox = window.insert_hitbox(bounds, HitboxBehavior::Normal);
         PreparedGrid {
             placement,
             parts,
-            hitbox: window.insert_hitbox(bounds, HitboxBehavior::Normal),
+            pictures: self.prepaint_pictures(placed, text_area, window, cx),
+            text_area,
+            hitbox,
         }
     }
 
@@ -144,6 +199,8 @@ impl Element for GridElement {
         PreparedGrid {
             placement,
             parts,
+            pictures,
+            text_area,
             hitbox,
         }: &mut PreparedGrid,
         window: &mut Window,
@@ -170,6 +227,12 @@ impl Element for GridElement {
             let mask = part.visible_in.map(|bounds| ContentMask { bounds });
             window.with_content_mask(mask, |window| part.paint(&look, window));
         }
+        let mask = ContentMask { bounds: *text_area };
+        window.with_content_mask(Some(mask), |window| {
+            for picture in pictures {
+                picture.paint(window, cx);
+            }
+        });
     }
 }
 

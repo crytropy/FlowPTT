@@ -3,7 +3,8 @@ use std::path::PathBuf;
 
 use bbs_app::{
     palette::Palette,
-    settings::{FontSettings, Settings},
+    picture_size::PictureSize,
+    settings::{FontSettings, PictureSettings, Settings},
     settings_store::{Problem, SettingsFile},
     site::{ConnectionKind, Encoding, Site, SiteError},
 };
@@ -16,6 +17,12 @@ palette = "campbell"
 [font]
 family = "MingLiU"
 size = 24
+
+[pictures]
+body = "small"
+signature = "normal"
+comments = "off"
+animate = false
 
 [[sites]]
 connection = "websocket"
@@ -30,6 +37,12 @@ fn everything_changed() -> Settings {
         font: FontSettings {
             family: "MingLiU".to_owned(),
             size: Some(24),
+        },
+        pictures: PictureSettings {
+            body: PictureSize::Small,
+            signature: PictureSize::Normal,
+            comments: PictureSize::Off,
+            animate: false,
         },
         sites: vec![Site::websocket("wss://example.invalid/bbs").unwrap()],
     }
@@ -209,7 +222,7 @@ fn a_site_that_cannot_be_used_stays_in_the_file() {
     let mut file = SettingsFile::at(folder.path.clone());
     file.load();
     let left = Some(Problem::UnusableSites {
-        first_line: 13,
+        first_line: 19,
         count: 4,
     });
     for _ in 0..2 {

@@ -1,5 +1,6 @@
 pub mod app_data;
 pub mod article_page;
+pub mod article_pictures;
 pub mod article_reader;
 pub mod blinking;
 pub mod bundled_font;
@@ -37,6 +38,14 @@ pub mod paste_prompt;
 pub mod pasted_text;
 #[cfg(any(feature = "performance", feature = "screenshot"))]
 pub mod performance;
+pub mod picture_address;
+pub mod picture_download;
+pub mod picture_element;
+pub mod picture_file;
+pub mod picture_size;
+pub mod picture_store;
+#[cfg(any(feature = "performance", feature = "screenshot"))]
+pub mod pictures_without_a_network;
 #[cfg(feature = "screenshot")]
 pub mod screenshot;
 pub mod session;
@@ -56,6 +65,7 @@ mod system_menu;
 pub mod titled_window;
 pub mod typing_trial;
 pub mod upstream;
+pub mod web_client;
 #[cfg(windows)]
 mod win32_handle;
 #[cfg(all(windows, any(feature = "performance", feature = "screenshot")))]

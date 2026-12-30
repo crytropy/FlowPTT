@@ -1,0 +1,569 @@
+use std::collections::HashMap;
+use std::io::Cursor;
+use std::sync::{Arc, Mutex};
+
+use bbs_app::grid_view::GRID;
+use bbs_app::picture_element::{LOAD_ANYWAY, PICTURE, TRY_AGAIN, ZOOM_BUTTON, ZOOMED_PICTURE};
+use bbs_app::picture_file::most_frames;
+use bbs_app::picture_size::{PictureSize, PixelSize};
+use bbs_app::picture_store::{LARGEST_WITHOUT_ASKING, MOST_BYTES_KEPT};
+use bbs_app::settings::PictureSettings;
+use bbs_screen::Position;
+use gpui::http_client::{AsyncBody, FakeHttpClient, Response};
+use gpui::{EntityInputHandler, Modifiers, TestAppContext, point, px};
+use image::{Frame, ImageFormat, Rgba, RgbaImage, codecs::gif::GifEncoder};
+
+use crate::Client;
+use crate::long_page::{Pager, Site};
+
+const PICTURE_ROW: usize = 5;
+
+#[derive(Clone)]
+enum Answer {
+    File(Vec<u8>),
+    Redirect(&'static str),
+    Announced(u64),
+    Refused,
+    NeverEnds,
+}
+
+#[derive(Clone, Default)]
+struct Host {
+    answers: Arc<Mutex<HashMap<String, Answer>>>,
+    asked: Arc<Mutex<Vec<String>>>,
+    headers: Arc<Mutex<Vec<String>>>,
+}
+
+impl Host {
+    fn serving(answers: &[(&str, Answer)], cx: &mut TestAppContext) -> Self {
+        let host = Self::default();
+        for (address, answer) in answers {
+            host.answer(address, answer.clone());
+        }
+        let serving = host.clone();
+        let client = FakeHttpClient::create(move |request| {
+            let address = request.uri().to_string();
+            serving.asked.lock().unwrap().push(address.clone());
+            let names = request.headers().keys().map(|name| name.to_string());
+            serving.headers.lock().unwrap().extend(names);
+            let answer = serving.answers.lock().unwrap().get(&address).cloned();
+            async move {
+                if matches!(answer, Some(Answer::NeverEnds)) {
+                    std::future::pending::<()>().await;
+                }
+                let head = Response::builder();
+                Ok(match answer.unwrap_or(Answer::Refused) {
+                    Answer::File(file) => head.body(AsyncBody::from(file)),
+                    Answer::Redirect(to) => head
+                        .status(302)
+                        .header("location", to)
+                        .body(AsyncBody::empty()),
+                    Answer::Announced(length) => head
+                        .header("content-length", length)
+                        .body(AsyncBody::empty()),
+                    Answer::NeverEnds | Answer::Refused => {
+                        head.status(404).body(AsyncBody::empty())
+                    }
+                }?)
+            }
+        });
+        cx.update(|cx| cx.set_http_client(client));
+        host
+    }
+
+    fn answer(&self, address: &str, answer: Answer) {
+        self.answers
+            .lock()
+            .unwrap()
+            .insert(address.to_owned(), answer);
+    }
+
+    fn asked(&self) -> Vec<String> {
+        self.asked.lock().unwrap().clone()
+    }
+}
+
+fn png(width: u32, height: u32) -> Answer {
+    let mut file = Cursor::new(Vec::new());
+    RgbaImage::from_pixel(width, height, Rgba([200, 30, 30, 255]))
+        .write_to(&mut file, ImageFormat::Png)
+        .unwrap();
+    Answer::File(file.into_inner())
+}
+
+fn padded_png(bytes: usize) -> Answer {
+    let Answer::File(mut file) = png(100, 100) else {
+        unreachable!()
+    };
+    file.resize(bytes, 0);
+    Answer::File(file)
+}
+
+const SMALL_FRAME: [u8; 15] = [b',', 0, 0, 0, 0, 1, 0, 1, 0, 0, 2, 2, 0x44, 0x01, 0];
+
+fn gif_of_dots(width: u16, height: u16, frames: usize) -> Answer {
+    let mut file = b"GIF89a".to_vec();
+    file.extend(width.to_le_bytes());
+    file.extend(height.to_le_bytes());
+    file.extend([0x80, 0, 0, 0, 0, 0, 255, 255, 255]);
+    for _ in 0..frames {
+        file.extend(SMALL_FRAME);
+    }
+    file.push(b';');
+    Answer::File(file)
+}
+
+fn gif(frames: usize) -> Answer {
+    let mut file = Vec::new();
+    let pictures = (0..frames).map(|frame| {
+        Frame::new(RgbaImage::from_pixel(
+            60,
+            40,
+            Rgba([frame as u8 * 90, 0, 0, 255]),
+        ))
+    });
+    GifEncoder::new(&mut file).encode_frames(pictures).unwrap();
+    Answer::File(file)
+}
+
+fn article(rows: &[(usize, &str)], count: usize) -> Site {
+    Site::with(Pager::new((1..=count).map(|number| {
+        let text = rows.iter().find(|(row, _)| *row == number);
+        vec![text.map_or(format!("line {number}"), |(_, text)| (*text).to_owned())]
+    })))
+}
+
+impl Client<'_> {
+    fn row_of(&mut self, text: &str) -> Option<usize> {
+        self.text().iter().position(|line| line == text)
+    }
+
+    fn set_pictures(&mut self, settings: PictureSettings) {
+        self.with_grid(|grid, _, cx| grid.set_picture_settings(settings, cx));
+    }
+
+    fn line_height(&mut self) -> f32 {
+        let one = self.middle_of(Position { row: 1, column: 0 });
+        let other = self.middle_of(Position { row: 2, column: 0 });
+        f32::from(other.y - one.y)
+    }
+
+    fn frames(&mut self) -> usize {
+        self.with_grid(|grid, _, cx| {
+            let (long, _) = grid.long_page(cx).unwrap();
+            let address = long.links().remove(0).address;
+            match grid.pictures().read(cx).see(&address) {
+                bbs_app::picture_store::Seen::Picture { image, .. } => image.frame_count(),
+                _ => 0,
+            }
+        })
+    }
+}
+
+const ONE: &str = "https://i.imgur.com/aaaaaaa.png";
+const TWO: &str = "https://i.meee.com.tw/bbb.png";
+
+#[gpui::test]
+fn a_picture_opens_under_its_address_and_shows_how_much_it_was_shrunk(cx: &mut TestAppContext) {
+    let host = Host::serving(&[(ONE, png(4000, 1000))], cx);
+    let site = article(&[(PICTURE_ROW, ONE)], 100);
+    let mut client = site.reader(cx);
+    client.settle();
+    assert_eq!(host.asked(), [ONE]);
+    let bounds = client.cx.debug_bounds(PICTURE).unwrap();
+    let grid = client.cx.debug_bounds(GRID).unwrap();
+    assert!((bounds.center().x - grid.center().x).abs() < px(1.5));
+    let row = client.middle_of(Position {
+        row: PICTURE_ROW,
+        column: 0,
+    });
+    assert!(bounds.top() < row.y && bounds.top() > row.y - px(client.line_height()));
+    assert!((bounds.size.width / bounds.size.height - 4.0).abs() < 0.1);
+    let rows = (f32::from(bounds.size.height) / client.line_height()).ceil() as usize;
+    assert_eq!(client.row_of("line 6"), Some(PICTURE_ROW + rows));
+    assert_eq!(client.row_of("line 4"), Some(3));
+    assert!(host.headers.lock().unwrap().is_empty());
+    assert_eq!(site.server.upstream(), b"");
+}
+
+#[gpui::test]
+fn a_small_picture_is_not_enlarged(cx: &mut TestAppContext) {
+    Host::serving(&[(ONE, png(30, 20))], cx);
+    let site = article(&[(PICTURE_ROW, ONE)], 100);
+    let mut client = site.reader(cx);
+    client.settle();
+    let scale = client.cx.update(|window, _| window.scale_factor());
+    let bounds = client.cx.debug_bounds(PICTURE).unwrap();
+    assert_eq!(f32::from(bounds.size.width) * scale, 30.0);
+}
+
+#[gpui::test]
+fn only_listed_hosts_are_ever_asked(cx: &mut TestAppContext) {
+    let host = Host::serving(
+        &[
+            (ONE, Answer::Redirect("https://example.com/a.png")),
+            (TWO, Answer::Redirect("https://pbs.twimg.com/media/c.png")),
+            ("https://pbs.twimg.com/media/c.png", png(20, 20)),
+        ],
+        cx,
+    );
+    let site = article(
+        &[
+            (3, ONE),
+            (4, TWO),
+            (5, "https://i.imgur.com.example/ddddddd.png"),
+            (6, "https://imgur.com/a/eeeeeee"),
+            (7, "https://meee.com.tw/fffffff"),
+        ],
+        100,
+    );
+    let mut client = site.reader(cx);
+    client.settle();
+    let mut asked = host.asked();
+    asked.sort();
+    assert_eq!(asked, [ONE, TWO, "https://pbs.twimg.com/media/c.png"]);
+    assert!(client.shows(PICTURE) && client.shows(TRY_AGAIN));
+}
+
+#[gpui::test]
+fn each_part_of_an_article_has_its_own_size_and_a_change_shows_at_once(cx: &mut TestAppContext) {
+    let [body, signature, comment] =
+        ["a", "b", "c"].map(|name| format!("https://i.imgur.com/{}.png", name.repeat(7)));
+    let picture = || png(1600, 1600);
+    let host = Host::serving(
+        &[
+            (&body, picture()),
+            (&signature, picture()),
+            (&comment, picture()),
+        ],
+        cx,
+    );
+    let site = article(
+        &[
+            (2, "-----"),
+            (3, &body),
+            (4, "--"),
+            (5, &signature),
+            (6, "※ 發信站: 批踢踢實業坊(ptt.cc)"),
+            (7, &format!("推 somebody: {comment}")),
+        ],
+        20,
+    );
+    let mut client = site.reader(cx);
+    client.settle();
+    let mut asked = host.asked();
+    asked.sort();
+    assert_eq!(asked, [body.clone(), comment.clone()]);
+    let rows_of_pictures = |client: &mut Client| -> Vec<usize> {
+        client.with_grid(|grid, _, cx| {
+            let (long, _) = grid.long_page(cx).unwrap();
+            long.rows_of_pictures().values().copied().collect()
+        })
+    };
+    let [normal, small] = rows_of_pictures(&mut client)[..] else {
+        panic!("two pictures are open");
+    };
+    assert!(normal > small, "{normal} {small}");
+
+    client.set_pictures(PictureSettings {
+        body: PictureSize::Off,
+        signature: PictureSize::Normal,
+        comments: PictureSize::Normal,
+        animate: true,
+    });
+    client.settle();
+    assert_eq!(rows_of_pictures(&mut client), [normal, normal]);
+    assert!(host.asked().contains(&signature));
+}
+
+#[gpui::test]
+fn the_line_being_read_stays_when_a_picture_above_it_opens(cx: &mut TestAppContext) {
+    let host = Host::serving(&[], cx);
+    let site = article(&[(PICTURE_ROW, ONE)], 100);
+    let mut client = site.reader(cx);
+    client.settle();
+    client.press_until("space", "line 30");
+    client.settle();
+    let before = client.text();
+    assert_eq!(client.row_of("line 6"), None);
+    host.answer(ONE, png(500, 500));
+    let address = client.with_grid(|grid, _, cx| {
+        let (long, _) = grid.long_page(cx).unwrap();
+        long.links().remove(0).address
+    });
+    client.with_grid(|grid, _, cx| {
+        grid.pictures()
+            .clone()
+            .update(cx, |store, cx| store.try_again(&address, cx));
+    });
+    client.settle();
+    assert_eq!(client.text(), before);
+    client.press_until("up", ONE);
+    assert!(client.shows(PICTURE));
+}
+
+#[gpui::test]
+fn a_picture_that_does_not_open_can_be_tried_again(cx: &mut TestAppContext) {
+    let host = Host::serving(&[], cx);
+    let site = article(&[(PICTURE_ROW, ONE)], 100);
+    let mut client = site.reader(cx);
+    client.settle();
+    assert_eq!(client.row_of("line 6"), Some(PICTURE_ROW + 1));
+    host.answer(ONE, png(100, 100));
+    client.click(TRY_AGAIN);
+    client.settle();
+    assert!(client.shows(PICTURE) && !client.shows(TRY_AGAIN));
+    assert_eq!(host.asked(), [ONE, ONE]);
+    assert_eq!(site.server.upstream(), b"");
+}
+
+#[gpui::test]
+fn a_file_that_is_not_a_picture_does_not_open(cx: &mut TestAppContext) {
+    Host::serving(&[(ONE, Answer::File(b"<html>".to_vec()))], cx);
+    let site = article(&[(PICTURE_ROW, ONE)], 100);
+    let mut client = site.reader(cx);
+    client.settle();
+    assert!(client.shows(TRY_AGAIN));
+}
+
+#[gpui::test]
+fn a_large_picture_is_loaded_only_after_a_click(cx: &mut TestAppContext) {
+    let too_many = LARGEST_WITHOUT_ASKING.bytes + 1;
+    let host = Host::serving(&[(ONE, Answer::Announced(too_many))], cx);
+    let site = article(&[(PICTURE_ROW, ONE)], 100);
+    let mut client = site.reader(cx);
+    client.settle();
+    assert_eq!(client.row_of("line 6"), Some(PICTURE_ROW + 1));
+    host.answer(ONE, padded_png(too_many as usize));
+    client.click(LOAD_ANYWAY);
+    client.settle();
+    assert!(client.shows(PICTURE) && !client.shows(LOAD_ANYWAY));
+    assert_eq!(host.asked(), [ONE, ONE]);
+}
+
+#[gpui::test]
+fn a_picture_that_never_said_how_large_it_is_stops_at_the_limit(cx: &mut TestAppContext) {
+    let too_many = LARGEST_WITHOUT_ASKING.bytes + 1;
+    Host::serving(&[(ONE, padded_png(too_many as usize))], cx);
+    let site = article(&[(PICTURE_ROW, ONE)], 100);
+    let mut client = site.reader(cx);
+    client.settle();
+    assert!(client.shows(LOAD_ANYWAY) && !client.shows(PICTURE));
+}
+
+#[gpui::test]
+fn a_picture_with_too_many_pixels_is_not_opened(cx: &mut TestAppContext) {
+    Host::serving(&[(ONE, gif_of_dots(60_000, 1_000, 1))], cx);
+    let site = article(&[(PICTURE_ROW, ONE)], 100);
+    let mut client = site.reader(cx);
+    client.settle();
+    assert!(client.shows(LOAD_ANYWAY));
+}
+
+#[gpui::test]
+fn a_gif_with_too_many_frames_shows_its_first_one(cx: &mut TestAppContext) {
+    Host::serving(&[(ONE, gif_of_dots(10, 10, 2001))], cx);
+    let site = article(&[(PICTURE_ROW, ONE)], 100);
+    let mut client = site.reader(cx);
+    client.settle();
+    assert_eq!(client.frames(), 1);
+}
+
+#[gpui::test]
+fn a_gif_stops_before_a_frame_larger_than_its_canvas(cx: &mut TestAppContext) {
+    let Answer::File(mut file) = gif_of_dots(10, 10, 3) else {
+        unreachable!()
+    };
+    file.pop();
+    let mut oversized = SMALL_FRAME;
+    oversized[5..9].copy_from_slice(&[0, 0x40, 0, 0x40]);
+    file.extend(oversized);
+    file.push(b';');
+    Host::serving(&[(ONE, Answer::File(file))], cx);
+    let site = article(&[(PICTURE_ROW, ONE)], 100);
+    let mut client = site.reader(cx);
+    client.settle();
+    assert_eq!(client.frames(), 3);
+}
+
+#[test]
+fn a_gif_with_a_huge_canvas_may_play_only_a_few_frames() {
+    let size = |width, height| PixelSize { width, height };
+    let shown = size(480, 6);
+    assert_eq!(most_frames(size(65_535, 762), shown, MOST_BYTES_KEPT), 10);
+    assert_eq!(most_frames(size(500, 500), shown, MOST_BYTES_KEPT), 2000);
+    let large = size(1000, 1000);
+    assert_eq!(most_frames(large, large, MOST_BYTES_KEPT), 16);
+}
+
+#[gpui::test]
+fn turning_pictures_off_stops_the_ones_still_waiting(cx: &mut TestAppContext) {
+    let addresses: Vec<String> = (0..10)
+        .map(|number| format!("https://i.imgur.com/wait{number:03}.png"))
+        .collect();
+    let answers: Vec<(&str, Answer)> = addresses
+        .iter()
+        .map(|address| (address.as_str(), Answer::NeverEnds))
+        .collect();
+    let host = Host::serving(&answers, cx);
+    let rows: Vec<(usize, &str)> = addresses
+        .iter()
+        .enumerate()
+        .map(|(index, address)| (3 + index, address.as_str()))
+        .collect();
+    let site = article(&rows, 100);
+    let mut client = site.reader(cx);
+    client.settle();
+    let asked = host.asked().len();
+    assert_eq!(asked, 4);
+    client.set_pictures(PictureSettings {
+        body: PictureSize::Off,
+        ..PictureSettings::default()
+    });
+    client.settle();
+    assert_eq!(host.asked().len(), asked);
+}
+
+#[gpui::test]
+fn end_stays_at_the_end_while_pictures_open(cx: &mut TestAppContext) {
+    let host = Host::serving(&[(ONE, png(1000, 1000))], cx);
+    let site = article(&[(195, ONE)], 200);
+    let mut client = site.reader(cx);
+    client.key("end");
+    client.wait_for_page_with("line 200");
+    client.settle();
+    assert_eq!(host.asked(), [ONE]);
+    assert_eq!(client.text()[22], "line 200");
+}
+
+#[gpui::test]
+fn a_gif_plays_until_it_is_turned_off(cx: &mut TestAppContext) {
+    let host = Host::serving(&[(ONE, gif(3))], cx);
+    let site = article(&[(PICTURE_ROW, ONE)], 100);
+    let mut client = site.reader(cx);
+    client.settle();
+    assert_eq!(client.frames(), 3);
+    client.set_pictures(PictureSettings {
+        animate: false,
+        ..PictureSettings::default()
+    });
+    client.settle();
+    assert_eq!(client.frames(), 1);
+    client.set_pictures(PictureSettings::default());
+    client.settle();
+    assert_eq!(client.frames(), 3);
+    assert_eq!(host.asked(), [ONE]);
+}
+
+#[gpui::test]
+fn a_gif_out_of_sight_asks_for_no_more_frames(cx: &mut TestAppContext) {
+    Host::serving(&[(ONE, gif(3))], cx);
+    let site = article(&[(PICTURE_ROW, ONE)], 100);
+    let mut client = site.reader(cx);
+    client.with_grid(|grid, window, cx| {
+        window.activate_window();
+        grid.set_cursor_blinks(false, cx);
+    });
+    client.settle();
+    let frames_asked_for = |client: &mut Client| {
+        client.cx.update(|window, cx| window.draw(cx).clear(cx));
+        client
+            .cx
+            .update(|window, cx| window.simulate_next_frame(cx))
+    };
+    assert!(frames_asked_for(&mut client) > 0);
+    client.press_until("space", "line 60");
+    client.settle();
+    for _ in 0..10 {
+        frames_asked_for(&mut client);
+    }
+    assert!(!client.shows(PICTURE));
+    frames_asked_for(&mut client);
+    assert_eq!(frames_asked_for(&mut client), 0);
+}
+
+#[gpui::test]
+fn copying_across_a_picture_copies_only_text(cx: &mut TestAppContext) {
+    Host::serving(&[(ONE, png(100, 100))], cx);
+    let site = article(&[(PICTURE_ROW, ONE)], 100);
+    let mut client = site.reader(cx);
+    client.settle();
+    let last = client.row_of("line 6").unwrap();
+    client.drag(
+        Position { row: 3, column: 0 },
+        Position {
+            row: last,
+            column: 5,
+        },
+    );
+    assert_eq!(
+        client.copied().as_deref(),
+        Some(format!("line 4\n{ONE}\nline 6").as_str())
+    );
+}
+
+#[gpui::test]
+fn a_zoomed_picture_takes_every_key_until_it_is_closed(cx: &mut TestAppContext) {
+    Host::serving(&[(ONE, png(3000, 2000))], cx);
+    let site = article(&[(PICTURE_ROW, ONE)], 100);
+    let mut client = site.reader(cx);
+    client.settle();
+    client.click(ZOOM_BUTTON);
+    client.settle();
+    let cover = client.cx.debug_bounds(ZOOMED_PICTURE).unwrap();
+    let window = client.cx.update(|window, _| window.viewport_size());
+    assert_eq!(cover.size, window);
+    for key in ["space", "x", "end", "enter", "ctrl-x", "down"] {
+        client.key(key);
+    }
+    client.with_grid(|grid, window, cx| grid.replace_text_in_range(None, "推", window, cx));
+    assert!(client.shows(ZOOMED_PICTURE));
+    client.key("escape");
+    assert!(!client.shows(ZOOMED_PICTURE));
+    client.click(ZOOM_BUTTON);
+    client.settle();
+    client
+        .cx
+        .simulate_click(point(px(5.0), px(5.0)), Modifiers::none());
+    assert!(!client.shows(ZOOMED_PICTURE));
+    client.settle();
+    assert_eq!(client.first_line(), "line 1");
+    assert_eq!(site.server.upstream(), b"");
+}
+
+#[gpui::test]
+fn pictures_out_of_sight_make_room_and_come_back_when_scrolled_to(cx: &mut TestAppContext) {
+    const PICTURES: usize = 10;
+    let addresses: Vec<String> = (0..PICTURES)
+        .map(|number| format!("https://i.imgur.com/big{number:04}.png"))
+        .collect();
+    let bytes = MOST_BYTES_KEPT as usize / 5;
+    let answers: Vec<(&str, Answer)> = addresses
+        .iter()
+        .map(|address| (address.as_str(), padded_png(bytes)))
+        .collect();
+    let host = Host::serving(&answers, cx);
+    let rows: Vec<(usize, &str)> = addresses
+        .iter()
+        .enumerate()
+        .map(|(index, address)| (3 + index * 20, address.as_str()))
+        .collect();
+    let site = article(&rows, 220);
+    let mut client = site.reader(cx);
+    client.press_until("space", "line 220");
+    client.settle();
+    let kept = client.with_grid(|grid, _, cx| grid.pictures().read(cx).bytes_kept());
+    assert!(kept <= MOST_BYTES_KEPT, "{kept}");
+    let asked_for_the_first = |host: &Host| {
+        let asked = host.asked();
+        asked.iter().filter(|asked| **asked == addresses[0]).count()
+    };
+    assert_eq!(asked_for_the_first(&host), 1);
+    let height = client.with_grid(|grid, _, cx| grid.long_page(cx).unwrap().0.lowest_top());
+    client.key("home");
+    client.settle();
+    assert!(client.shows(PICTURE));
+    assert_eq!(asked_for_the_first(&host), 2);
+    let height_after = client.with_grid(|grid, _, cx| grid.long_page(cx).unwrap().0.lowest_top());
+    assert_eq!(height_after, height);
+}

@@ -20,7 +20,7 @@ usage:
                  [--settings SETTINGS.toml] [--settings-page] [--title-bar]
                  [--site-list | --site-form | --site-removal]
                  [--replay RECORDING [--at MILLIS] [--from MILLIS]] [--scroll ROWS]
-                 OUT.png
+                 [--picture PICTURE] OUT.png
       Draws a page in the background and saves it as a PNG.
       Without --replay, it is the fake page.
       With --replay, it is the page RECORDING ends on. With --at, the replay stops after the
@@ -28,6 +28,8 @@ usage:
       With --from, every page from that time on is read in turn, so the pages of an article
       are joined into a long page.
       With --scroll, a long page is then scrolled by ROWS, up when negative. It can be 1.5.
+      With --picture, every address of a picture in the article shows the file PICTURE.
+      Nothing is downloaded. Without it, no picture opens.
       FACTOR is the display scale: 1 (default), 1.25, 1.5, 2...
       WIDTHxHEIGHT is the size of the picture in pixels. Without --size, it is what the first
       window of bbs-app measures at that scale.
@@ -55,6 +57,7 @@ struct Request {
     until: Option<Duration>,
     from: Option<Duration>,
     rows_to_scroll: f64,
+    picture: Option<PathBuf>,
     path: PathBuf,
 }
 
@@ -71,6 +74,7 @@ fn parse(mut arguments: impl Iterator<Item = String>) -> Option<Request> {
     let mut until = None;
     let mut from = None;
     let mut rows_to_scroll = 0.0;
+    let mut picture = None;
     let mut path = None;
     while let Some(argument) = arguments.next() {
         match argument.as_str() {
@@ -93,6 +97,7 @@ fn parse(mut arguments: impl Iterator<Item = String>) -> Option<Request> {
             "--at" => until = Some(Duration::from_millis(arguments.next()?.parse().ok()?)),
             "--from" => from = Some(Duration::from_millis(arguments.next()?.parse().ok()?)),
             "--scroll" => rows_to_scroll = arguments.next()?.parse().ok()?,
+            "--picture" => picture = Some(PathBuf::from(arguments.next()?)),
             flag if flag.starts_with("--") => return None,
             _ if path.is_some() => return None,
             out => path = Some(PathBuf::from(out)),
@@ -115,6 +120,7 @@ fn parse(mut arguments: impl Iterator<Item = String>) -> Option<Request> {
         until,
         from,
         rows_to_scroll,
+        picture,
         path: path?,
     })
 }
@@ -173,6 +179,10 @@ fn run(request: &Request) -> Result<()> {
         model: pages.pop().unwrap_or_default(),
         pages_before: pages,
         rows_to_scroll: request.rows_to_scroll,
+        picture: match &request.picture {
+            Some(path) => Some(std::fs::read(path).with_context(|| path.display().to_string())?),
+            None => None,
+        },
         visible: request.visible,
         selection: request.selection,
         settings: match &request.settings {

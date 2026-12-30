@@ -13,16 +13,23 @@ pub fn capture(shot: Shot) -> Result<RgbaImage> {
         Arc::new(gpui_kit::assets::Assets),
         gpui_platform::current_headless_renderer,
     );
-    cx.update(prepare)?;
+    cx.update(|cx| prepare(&shot, cx))?;
     let scale_factor = shot.scale_factor;
     let (width, height) = shot.size;
     let with_settings_page = shot.with_settings_page;
+    let has_pictures = shot.picture.is_some();
     let logical = |device: u32| px(device as f32 / scale_factor);
     let window = cx.open_window(size(logical(width), logical(height)), |window, cx| {
         window_content(shot, window, cx)
     })?;
     cx.simulate_window_scale_factor_change(window.into(), scale_factor);
     cx.run_until_parked();
+    if has_pictures {
+        for _ in 0..2 {
+            cx.update_window(window.into(), |_, window, cx| window.draw(cx).clear(cx))?;
+            cx.run_until_parked();
+        }
+    }
     if with_settings_page {
         std::thread::sleep(TIME_TO_LIST_FONTS);
         cx.run_until_parked();

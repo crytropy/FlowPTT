@@ -10,7 +10,7 @@
 
 ## V-04 自訂 Element 的效能和彈性夠嗎？
 
-> **結論**：**可以**（在一台很快的實體電腦上量的，慢的電腦沒有量過）  
+> **結論**：**可以**（一台很快的實體電腦，加上處理器慢、只有內顯的 FS024；FS024 只在螢幕外量過）  
 > **重點**：規格要求的情境都超過 60 FPS、沒有掉幀，字畫過以後整頁重畫都在一幀內完成。**雙色字做得出來**。
 
 ### 關鍵結果：實體電腦（2026-12-17）
@@ -30,6 +30,28 @@
 - 縮放時第一次畫的字還是慢，有 7～9 幀超過 16.7 毫秒，但沒有掉幀。
 - 「全是新字」是極端情況，規格沒有要求。
 - 連續翻頁的第一次沒有超過 16.7 毫秒的幀，所以維持下方的決定：不先把常用字算好。
+
+### 捲動有很多圖的長頁，FS024（2026-12-30，#98）
+
+**可以**：慢的電腦捲**長頁**也是 60 FPS、沒有掉幀，有沒有圖都一樣。
+
+commit b74b944，正式版，量兩次，視窗在螢幕外。FS024 是實體的 Windows 11 電腦，處理器慢，顯示卡是內建的 **Intel UHD Graphics**，60 Hz，視窗 1440 × 1080、縮放 150%。格子裡依序是第一次、第二次。完整輸出見 [v04-long-page-fs024.txt](../validation/v04-long-page-fs024.txt)。
+
+| 情境 | FPS | 掉幀 | 之後：中位數 | 之後：最慢 | 之後超過 16.7 毫秒 | 量完時的記憶體 | 其中留著的圖 |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 捲**長頁**，只有字 | 60.0、60.0 | 0、0 | 1.8、1.8 毫秒 | 16.2、16.0 毫秒 | 0、0 幀（共 906） | 131、120 MB | 0、0 MB |
+| 捲**長頁**，很多圖 | 60.0、60.0 | 0、0 | 1.4、1.4 毫秒 | 15.9、20.8 毫秒 | 0、1 幀（共 906） | 285、274 MB | 57、57 MB |
+
+- **長頁**有 111 行，每 4 行一個圖片網址，圖是 900 × 900 的 JPEG，每張都不一樣。每一幀捲半行，從頭捲 900 幀，來回兩遍。圖由程式自己產生，不連網路。
+- 有圖時多用約 154 MB，其中 57 MB 是留著的原檔和縮好的圖，沒有超過 64 MB 的上限。其餘的沒有細查，猜是解碼時用的，加上顯示卡那份貼圖。
+- 視窗在螢幕外，捲動時眼睛看起來順不順要真人看。GIF 沒有放進這個情境。
+
+**看幾百張圖，記憶體不會一直長**（同一天，FS024，commit a6df185，正式版，`ptt-performance.exe --memory`，視窗在螢幕外）。一篇文章裡 309 張不同的圖，從頭到尾快速捲三遍，沿路記了 24 次 working set：
+
+- 一開始 110 MB，下一次就到 302 MB，之後都在 295～315 MB 之間，第三遍沒有比第一遍高。最高到過 334 MB。
+- 量完時留著的圖是 63 MB，在 64 MB 的上限內。所以整個程式吃的比上限多很多：上限只管留著的原檔和縮好的圖。
+- 60.0 FPS，沒有掉幀。
+- 這是效能工具自己的記憶體，不是連著**站台**的 `bbs-app.exe`。完整輸出見 [v04-hundreds-of-pictures-fs024.txt](../validation/v04-hundreds-of-pictures-fs024.txt)。
 
 ### 雙色字
 
@@ -305,9 +327,9 @@ $result = Join-Path $env:TEMP 'ptt-gpui-v04-zooming.txt'
 notepad $result
 ```
 
-跑的時候有三次會依序跳出 6 個視窗，另外三次看不到視窗。不要點、不要蓋住、不要最小化，也不要動滑鼠。
+跑的時候有三次會依序跳出 8 個視窗，另外三次看不到視窗。不要點、不要蓋住、不要最小化，也不要動滑鼠。
 
-成功的樣子：記事本打開，第一行是一串 40 個字的 commit，接著有六段，開頭是 `== 1, on the screen`、`== 1, off the screen`，一直到 `== 3, off the screen`。每段都有 6 個情境，最後一個是 `new characters only`。`off the screen` 的三段，`zooming` 下面多一行 `off the screen, Windows sends a resized window no paint message`。少了任何一段就是失敗，把 PowerShell 印的字留下來。
+成功的樣子：記事本打開，第一行是一串 40 個字的 commit，接著有六段，開頭是 `== 1, on the screen`、`== 1, off the screen`，一直到 `== 3, off the screen`。每段都有 8 個情境，最後一個是 `scrolling a long page of pictures`。`off the screen` 的三段，`zooming` 下面多一行 `off the screen, Windows sends a resized window no paint message`。少了任何一段就是失敗，把 PowerShell 印的字留下來。
 
 把記事本的內容交給 agent，由它寫進這一題。它會比 `on the screen` 和 `off the screen` 的 `zooming`（`first time` 那行的 `over 16.7 ms`、`after that` 那行的 `median`），和另外四個情境 `after that` 的 `median`。
 
@@ -340,7 +362,7 @@ Start-Sleep -Seconds 2
 
 - 量的時候畫面上（每一個螢幕都算）沒有出現量測的視窗。工作列多一個按鈕是正常的。
 - 打的字全部進了記事本，中間沒有被打斷。
-- PowerShell 最後印出 6 個情境，最後一個是 `new characters only`；`window:` 那一行寫 `off the screen`，縮放跟你的主螢幕一樣。
+- PowerShell 最後印出 8 個情境，最後一個是 `scrolling a long page of pictures`；`window:` 那一行寫 `off the screen`，縮放跟你的主螢幕一樣。
 
 看到視窗、字被打斷，或 PowerShell 印出 `could not finish measuring`，把 PowerShell 印的字和看到的情形交給 agent。
 
@@ -373,9 +395,9 @@ $result = Join-Path $env:TEMP 'ptt-gpui-v04.txt'
 notepad $result
 ```
 
-跑的時候會依序跳出 6 個視窗，跑兩輪。不要點、不要蓋住、不要最小化，也不要動滑鼠。
+跑的時候會依序跳出 8 個視窗，跑兩輪。不要點、不要蓋住、不要最小化，也不要動滑鼠。
 
-成功的樣子：記事本打開，裡面有兩段，一段開頭是 `build: dev profile`，一段是 `build: release`，每段都有 6 個情境，最後一個是 `new characters only`。`graphics:` 那一行是你的顯示卡，沒有寫 `emulated`。少了任何一段就是失敗，把 PowerShell 印的字留下來。
+成功的樣子：記事本打開，裡面有兩段，一段開頭是 `build: dev profile`，一段是 `build: release`，每段都有 8 個情境，最後一個是 `scrolling a long page of pictures`。`graphics:` 那一行是你的顯示卡，沒有寫 `emulated`。少了任何一段就是失敗，把 PowerShell 印的字留下來。
 
 怎麼看結果：
 
