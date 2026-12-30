@@ -303,7 +303,7 @@ pub async fn keys_while_composing_a_comment_belong_to_bopomofo(cx: &mut AsyncApp
         "a comment was sent while composing"
     );
 
-    typing.press(&[VK_UP], cx).await;
+    typing.press(&[VK_UP, VK_UP], cx).await;
     assert_ne!(typing.first_comment_in_sight(cx), first, "Up scrolls again");
     typing.press(&[VK_RETURN], cx).await;
     wait_until("comment", cx, |_| {
