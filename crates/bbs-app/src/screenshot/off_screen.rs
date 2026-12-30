@@ -4,7 +4,7 @@ use anyhow::Result;
 use gpui::{HeadlessAppContext, px, size};
 use image::RgbaImage;
 
-use super::{Shot, TIME_TO_LIST_FONTS, prepare, window_content};
+use super::{OnceLaidOut, Shot, TIME_TO_LIST_FONTS, act_once_laid_out, prepare, window_content};
 
 pub fn capture(shot: Shot) -> Result<RgbaImage> {
     let text_system = gpui_platform::current_platform(true).text_system();
@@ -19,10 +19,15 @@ pub fn capture(shot: Shot) -> Result<RgbaImage> {
     let with_settings_page = shot.with_settings_page;
     let has_pictures = shot.picture.is_some();
     let logical = |device: u32| px(device as f32 / scale_factor);
+    let once_laid_out = OnceLaidOut::default();
     let window = cx.open_window(size(logical(width), logical(height)), |window, cx| {
-        window_content(shot, window, cx)
+        window_content(shot, &once_laid_out, window, cx)
     })?;
     cx.simulate_window_scale_factor_change(window.into(), scale_factor);
+    cx.run_until_parked();
+    cx.update_window(window.into(), |_, window, cx| {
+        act_once_laid_out(&once_laid_out, window, cx);
+    })?;
     cx.run_until_parked();
     if has_pictures {
         for _ in 0..2 {

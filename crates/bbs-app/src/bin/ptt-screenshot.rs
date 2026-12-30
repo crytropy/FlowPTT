@@ -30,6 +30,8 @@ usage:
       are joined into a long page.
       With --scroll, a long page is then scrolled by ROWS, up when negative. It can be 1.5.
       With --live, the comments on the last page of the article are drawn as in live mode.
+      With --live and --scroll, the comments are scrolled on the first last page, and the last
+      pages after it are then read as updates.
       With --picture, every address of a picture in the article shows the file PICTURE.
       Nothing is downloaded. Without it, no picture opens.
       FACTOR is the display scale: 1 (default), 1.25, 1.5, 2...

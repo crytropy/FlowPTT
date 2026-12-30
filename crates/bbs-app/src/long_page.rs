@@ -240,12 +240,23 @@ impl LongPage {
             .range(self.first_row_of_the_comments().max(last_page)..)
     }
 
-    fn first_row_of_the_comments(&self) -> usize {
-        let is_in_the_footer = |row: &PlacedRow| {
+    pub fn rows_of_comments(&self) -> impl Iterator<Item = &PlacedRow> {
+        self.rows.range(self.first_row_of_the_comments()..)
+    }
+
+    pub fn has_every_comment(&self) -> bool {
+        self.reaches_the_end && (self.starts_at_the_top() || self.footer().is_some())
+    }
+
+    fn footer(&self) -> Option<&PlacedRow> {
+        self.rows.iter().rfind(|row| {
             let text = text_of(&row.cells);
             text.starts_with(COMMENTS_START_BELOW) || text.starts_with(ADDRESS_OF_THE_ARTICLE)
-        };
-        match self.rows.iter().rfind(|row| is_in_the_footer(row)) {
+        })
+    }
+
+    fn first_row_of_the_comments(&self) -> usize {
+        match self.footer() {
             Some(footer) => self
                 .rows
                 .partition_point(|row| row.place.line <= footer.place.line),

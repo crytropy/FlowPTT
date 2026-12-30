@@ -19,6 +19,7 @@ const LINE_UP: &[u8] = b"\x1b[A";
 const HOME: &[u8] = b"\x1b[1~";
 const END: &[u8] = b"\x1b[4~";
 const LIST: &str = "【板主:somebody】 list of articles 看板《Test》";
+pub(crate) const SERIES: &str = "【板主:somebody】 list of articles 系列《Test》";
 
 #[derive(Clone, Copy, PartialEq)]
 enum Place {
@@ -33,7 +34,8 @@ pub(crate) struct Pager {
     place: Place,
     pub(crate) answers: bool,
     returns_to_the_list: bool,
-    listed_author: &'static str,
+    pub(crate) list: &'static str,
+    pub(crate) listed_author: &'static str,
     asks_to_confirm: bool,
     typed: String,
 }
@@ -70,6 +72,7 @@ impl Pager {
             place: Place::Article,
             answers: true,
             returns_to_the_list: false,
+            list: LIST,
             listed_author: "somebody",
             asks_to_confirm: false,
             typed: String::new(),
@@ -99,7 +102,7 @@ impl Pager {
     }
 
     fn is_at_the_end(&self) -> bool {
-        let rows: usize = self.lines[self.top..].iter().map(Vec::len).sum();
+        let rows: usize = self.lines.iter().skip(self.top).map(Vec::len).sum();
         rows <= ROWS_OF_TEXT
     }
 
@@ -117,9 +120,9 @@ impl Pager {
         let mut page = "\x1b[m\x1b[H\x1b[2J".to_owned();
         if self.place == Place::List {
             let number = "\x1b[5;1H●12345 + 112/15 ";
-            let author = self.listed_author;
+            let (list, author) = (self.list, self.listed_author);
             return big5(&format!(
-                "{page}{LIST}{number}{author:<12} R: [閒聊] a title that is…\x1b[5;2H"
+                "{page}{list}{number}{author:<12} R: [閒聊] a title that is…\x1b[5;2H"
             ));
         }
         let (rows, last) = self.shown();

@@ -1,3 +1,5 @@
+use std::ops::RangeInclusive;
+
 use serde::{Deserialize, Deserializer, Serialize};
 
 use crate::{
@@ -11,6 +13,7 @@ pub struct Settings {
     pub palette: Palette,
     pub font: FontSettings,
     pub pictures: PictureSettings,
+    pub live: LiveSettings,
     #[serde(deserialize_with = "usable_sites")]
     pub sites: Vec<Site>,
 }
@@ -61,6 +64,46 @@ impl PictureSettings {
     }
 }
 
+pub const SECONDS_BETWEEN_UPDATES: RangeInclusive<u16> = 1..=60;
+const LIVE_FONT_SIZES: RangeInclusive<u16> = 8..=96;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct LiveSettings {
+    #[serde(deserialize_with = "seconds_between_updates")]
+    pub seconds_between_updates: u16,
+    #[serde(deserialize_with = "live_font_size")]
+    pub font_size: u16,
+    pub shows_times: bool,
+}
+
+impl Default for LiveSettings {
+    fn default() -> Self {
+        Self {
+            seconds_between_updates: 3,
+            font_size: 16,
+            shows_times: false,
+        }
+    }
+}
+
+fn seconds_between_updates<'de, D: Deserializer<'de>>(written: D) -> Result<u16, D::Error> {
+    brought_into(SECONDS_BETWEEN_UPDATES, written)
+}
+
+fn live_font_size<'de, D: Deserializer<'de>>(written: D) -> Result<u16, D::Error> {
+    brought_into(LIVE_FONT_SIZES, written)
+}
+
+fn brought_into<'de, D: Deserializer<'de>>(
+    range: RangeInclusive<u16>,
+    written: D,
+) -> Result<u16, D::Error> {
+    let (least, most) = range.into_inner();
+    let within = i64::deserialize(written)?.clamp(least.into(), most.into());
+    Ok(u16::try_from(within).unwrap_or(most))
+}
+
 impl Default for Settings {
     fn default() -> Self {
         Self {
@@ -68,6 +111,7 @@ impl Default for Settings {
             palette: Palette::default(),
             font: FontSettings::default(),
             pictures: PictureSettings::default(),
+            live: LiveSettings::default(),
             sites: default_sites(),
         }
     }

@@ -1,13 +1,16 @@
-use std::{rc::Rc, time::Duration};
+use std::{cell::RefCell, rc::Rc, time::Duration};
 
 use bbs_screen::{ScreenModel, Selection};
 use gpui::{App, AppContext, Entity, Render, Window};
 use gpui_kit::base::{ReduceMotionPreference, Root, set_reduce_motion_preference};
 
 use crate::{
+    article_page::{PageRead, read_page},
+    article_reader::LastPage,
     comment_list_view::CommentListView,
     following_settings::grid_follows,
     grid_view::{GridView, INITIAL_HEIGHT, INITIAL_WIDTH},
+    long_page::LongPage,
     paint_plan::Visible,
     passwords::{Password, Passwords},
     passwords_in_memory::PasswordsInMemory,
@@ -63,15 +66,32 @@ fn prepare(shot: &Shot, cx: &mut App) -> gpui::Result<()> {
     Ok(())
 }
 
-fn window_content(shot: Shot, window: &mut Window, cx: &mut App) -> Entity<Root> {
+type OnceLaidOut = Rc<RefCell<Option<Box<dyn FnOnce(&mut App)>>>>;
+
+fn act_once_laid_out(act: &OnceLaidOut, window: &mut Window, cx: &mut App) {
+    if let Some(act) = act.take() {
+        window.draw(cx).clear(cx);
+        act(cx);
+    }
+}
+
+fn window_content(
+    shot: Shot,
+    once_laid_out: &OnceLaidOut,
+    window: &mut Window,
+    cx: &mut App,
+) -> Entity<Root> {
     let mut pages = shot.pages_before.into_iter().chain([shot.model]);
     let model = cx.new(|_| pages.next().expect("there is a page to draw"));
     let grid = cx.new(|cx| GridView::new(model.clone(), cx).still(shot.visible));
-    for page in pages {
+    let scrolls_the_comments = shot.in_live_mode && shot.rows_to_scroll != 0.0;
+    while !(scrolls_the_comments && matches!(grid.read(cx).last_page(), LastPage::Read(_)))
+        && let Some(page) = pages.next()
+    {
         model.update(cx, |model, _| *model = page);
         grid.update(cx, |grid, cx| grid.follow_the_site(cx));
     }
-    if shot.rows_to_scroll != 0.0 {
+    if !shot.in_live_mode && shot.rows_to_scroll != 0.0 {
         grid.update(cx, |grid, cx| grid.scroll_exactly(shot.rows_to_scroll, cx));
     }
     if let Some(selection) = shot.selection {
@@ -86,6 +106,26 @@ fn window_content(shot: Shot, window: &mut Window, cx: &mut App) -> Entity<Root>
     }
     if shot.in_live_mode {
         let comments = cx.new(|cx| CommentListView::new(grid, cx));
+        if scrolls_the_comments {
+            let read_after_that: Vec<LongPage> = pages
+                .filter_map(|page| match read_page(&page) {
+                    PageRead::Article(article) if article.is_the_end => {
+                        Some(LongPage::starting_with(article))
+                    }
+                    _ => None,
+                })
+                .collect();
+            let comments = comments.clone();
+            once_laid_out.replace(Some(Box::new(move |cx| {
+                comments.update(cx, |comments, cx| {
+                    comments.scroll_exactly(shot.rows_to_scroll, cx);
+                    for article in read_after_that {
+                        let gap = comments.list().gap_before(&article);
+                        comments.go_on_with(&article, gap, cx);
+                    }
+                });
+            })));
+        }
         root(comments, shot.title_bar, window, cx)
     } else {
         root(grid, shot.title_bar, window, cx)

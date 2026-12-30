@@ -1,7 +1,12 @@
 #[cfg(windows)]
+#[path = "../big5/mod.rs"]
+mod big5;
+#[cfg(windows)]
 mod changing_scale;
 #[cfg(windows)]
 mod hit_test;
+#[cfg(windows)]
+mod live_mode;
 #[cfg(windows)]
 mod mouse_and_keys;
 #[cfg(windows)]
@@ -44,6 +49,7 @@ fn main() {
             mouse_and_keys::the_system_menu_offers_only_what_the_window_can_do(cx).await;
             mouse_and_keys::the_system_menu_maximizes_restores_moves_and_closes(cx).await;
             mouse_and_keys::closing_a_connected_window_asks_first(cx).await;
+            live_mode::minimizing_the_window_pauses_live_mode(cx).await;
             mouse_and_keys::windows_key_and_arrows_work_as_with_a_system_title_bar(cx).await;
             exit(0);
         })

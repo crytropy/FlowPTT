@@ -1,24 +1,30 @@
 use bbs_screen::DEFAULT_BACKGROUND;
 use gpui::{
-    App, Bounds, Context, CursorStyle, Entity, FocusHandle, Focusable, Hitbox, HitboxBehavior,
+    App, Bounds, Context, CursorStyle, Div, Entity, FocusHandle, Focusable, Hitbox, HitboxBehavior,
     InteractiveElement, IntoElement, KeystrokeEvent, MouseButton, MouseDownEvent, MouseUpEvent,
-    ParentElement, Pixels, Render, Styled, Subscription, Window, canvas, div,
+    ParentElement, Pixels, Render, SharedString, Styled, Subscription, Window, canvas, div,
+};
+use gpui_kit::component::{
+    Sizable,
+    button::{Button, ButtonVariants},
 };
 
 use crate::{
     article_reader::LastPage,
-    comment_list::{CommentList, FoldedRow},
+    bundled_font,
+    comment_list::{CommentList, FoldedRow, Gap},
     glide::Glide,
     grid_element::{Part, underline_links},
     grid_placement::{GridPlacement, Room},
     grid_view::GridView,
     keys::{DOWN, END, HOME, PAGE_DOWN, PAGE_UP, UP, bytes_for_key},
+    long_page::LongPage,
     paint_plan::{PaintPlan, Visible},
     wheel::{RowsTurned, follow_the_wheel},
 };
 
 pub const COMMENT_LIST: &str = "comment-list";
-pub const FONT_SIZE: u16 = 16;
+pub const NEW_COMMENTS_BUTTON: &str = "new-comments";
 
 pub struct CommentListView {
     grid: Entity<GridView>,
@@ -28,9 +34,10 @@ pub struct CommentListView {
     room: Room,
     top: f64,
     stays_at_the_bottom: bool,
+    new_comments_below: usize,
     glide: Glide,
     pressed_link: Option<String>,
-    _follows_the_article: Subscription,
+    _follows_the_grid: Subscription,
     _sees_keys_before_shortcuts: Subscription,
 }
 
@@ -44,7 +51,7 @@ impl CommentListView {
     pub fn new(grid: Entity<GridView>, cx: &mut Context<Self>) -> Self {
         let this = cx.weak_entity();
         let mut view = Self {
-            _follows_the_article: cx.observe(&grid, |this, _, cx| this.follow_the_article(cx)),
+            _follows_the_grid: cx.observe(&grid, |this, _, cx| this.follow_the_grid(cx)),
             _sees_keys_before_shortcuts: cx.intercept_keystrokes(move |event, window, cx| {
                 let _ = this.update(cx, |this, cx| this.take_key(event, window, cx));
             }),
@@ -58,10 +65,11 @@ impl CommentListView {
             },
             top: 0.0,
             stays_at_the_bottom: true,
+            new_comments_below: 0,
             glide: Glide::default(),
             pressed_link: None,
         };
-        view.follow_the_article(cx);
+        view.follow_the_grid(cx);
         view
     }
 
@@ -75,16 +83,29 @@ impl CommentListView {
         self.rows.iter().skip(first).take(most).enumerate()
     }
 
-    fn follow_the_article(&mut self, cx: &mut Context<Self>) {
-        let LastPage::Read(article) = self.grid.read(cx).last_page() else {
-            return;
-        };
-        let list = CommentList::on_the_last_page_of(article);
-        if self.list != list {
-            self.list = list;
-            self.fold();
-            cx.notify();
+    fn follow_the_grid(&mut self, cx: &mut Context<Self>) {
+        if self.list.has_read_nothing()
+            && let LastPage::Read(article) = self.grid.read(cx).last_page()
+        {
+            self.list = CommentList::on_the_last_page_of(article);
         }
+        let shows_times = self.grid.read(cx).live_settings().shows_times;
+        self.list.set_shows_times(shows_times);
+        self.fold();
+        cx.notify();
+    }
+
+    pub fn go_on_with(
+        &mut self,
+        article: &LongPage,
+        gap: Option<Gap>,
+        cx: &mut Context<Self>,
+    ) -> usize {
+        let new_comments = self.list.go_on_with(article, gap);
+        self.new_comments_below += new_comments;
+        self.fold();
+        cx.notify();
+        new_comments
     }
 
     fn has_room_for(&mut self, room: Room) {
@@ -111,6 +132,10 @@ impl CommentListView {
 
     fn settle(&mut self, top: f64) {
         let lowest = self.lowest_top();
+        self.stays_at_the_bottom |= top >= lowest;
+        if self.stays_at_the_bottom {
+            self.new_comments_below = 0;
+        }
         self.top = if self.stays_at_the_bottom {
             lowest
         } else {
@@ -129,9 +154,13 @@ impl CommentListView {
 
     fn scroll_to(&mut self, top: f64, cx: &mut Context<Self>) {
         self.glide.stop();
-        self.stays_at_the_bottom = top >= self.lowest_top();
+        self.stays_at_the_bottom = top.max(0.0) >= self.lowest_top();
         self.settle(top);
         cx.notify();
+    }
+
+    pub fn scroll_exactly(&mut self, rows: f64, cx: &mut Context<Self>) {
+        self.scroll_to(self.top + rows, cx);
     }
 
     fn scroll_smoothly(&mut self, rows: f64, cx: &mut Context<Self>) {
@@ -163,27 +192,36 @@ impl CommentListView {
         self.scroll_to(top, cx);
     }
 
+    fn new_comments_button(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let label = format!("↓ {} 則新推文", self.new_comments_below);
+        let button = Button::new(NEW_COMMENTS_BUTTON)
+            .debug_selector(|| NEW_COMMENTS_BUTTON.to_owned())
+            .on_click(cx.listener(|this, _, _, cx| this.scroll_to(this.lowest_top(), cx)));
+        over_the_comments(button, label).bottom_2()
+    }
+
     fn prepare(
         view: &Entity<Self>,
         bounds: Bounds<Pixels>,
         window: &mut Window,
         cx: &mut App,
     ) -> Prepared {
-        let (placement, room) = GridPlacement::filling(FONT_SIZE, bounds, window.scale_factor());
+        let font_size = view.read(cx).grid.read(cx).live_settings().font_size;
+        let (placement, room) = GridPlacement::filling(font_size, bounds, window.scale_factor());
         view.update(cx, |view, _| view.has_room_for(room));
         let view = view.read(cx);
         let metrics = placement.metrics;
         let top = view.shown_top(cx);
         let hidden = (top.fract() * f64::from(metrics.line_height)).round();
         let placement = placement.moved_up(hidden as i32);
-        let first = top.floor() as usize;
         let rows = || {
             view.rows_in_sight(cx)
                 .map(|(on_screen, row)| (on_screen, view.list.cells(row)))
         };
         let mut plan = PaintPlan::of_rows(rows(), metrics, Visible::EVERYTHING);
-        let links = view.list.links_on(&view.rows);
-        let numbered = rows().map(|(on_screen, cells)| (on_screen, first + on_screen, cells));
+        let in_sight: Vec<FoldedRow> = view.rows_in_sight(cx).map(|(_, row)| row.clone()).collect();
+        let links = view.list.links_on(&in_sight);
+        let numbered = rows().map(|(on_screen, cells)| (on_screen, on_screen, cells));
         let links = underline_links(&mut plan, numbered, &links, placement)
             .into_iter()
             .map(|(area, link)| (area.intersect(&bounds), link.address.clone()))
@@ -222,10 +260,27 @@ impl CommentListView {
         follow_the_wheel(part.placement, hitbox, window, move |rows, cx| {
             view.update(cx, |view, cx| match rows {
                 RowsTurned::Smoothly(rows) => view.scroll_smoothly(rows, cx),
-                RowsTurned::Exactly(rows) => view.scroll_to(view.top + rows, cx),
+                RowsTurned::Exactly(rows) => view.scroll_exactly(rows, cx),
             });
         });
     }
+}
+
+pub(crate) fn over_the_comments(button: Button, label: impl Into<SharedString>) -> Div {
+    let label = label.into();
+    let selector = label.clone();
+    div()
+        .absolute()
+        .w_full()
+        .flex()
+        .justify_center()
+        .font_family(bundled_font::FAMILY)
+        .child(
+            div()
+                .block_mouse_except_scroll()
+                .debug_selector(move || selector.to_string())
+                .child(button.small().primary().label(label)),
+        )
 }
 
 fn open_clicked_links(
@@ -274,7 +329,9 @@ impl Render for CommentListView {
             window.request_animation_frame();
         }
         let (prepared, painted) = (cx.entity(), cx.entity());
+        let new_comments = (self.new_comments_below > 0).then(|| self.new_comments_button(cx));
         div()
+            .relative()
             .track_focus(&self.focus)
             .debug_selector(|| COMMENT_LIST.to_owned())
             .size_full()
@@ -286,5 +343,6 @@ impl Render for CommentListView {
                 )
                 .size_full(),
             )
+            .children(new_comments)
     }
 }

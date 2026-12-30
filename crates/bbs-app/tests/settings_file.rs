@@ -4,7 +4,7 @@ use std::path::PathBuf;
 use bbs_app::{
     palette::Palette,
     picture_size::PictureSize,
-    settings::{FontSettings, PictureSettings, Settings},
+    settings::{FontSettings, LiveSettings, PictureSettings, Settings},
     settings_store::{Problem, SettingsFile},
     site::{ConnectionKind, Encoding, Site, SiteError},
 };
@@ -23,6 +23,11 @@ body = "small"
 signature = "normal"
 comments = "off"
 animate = false
+
+[live]
+seconds_between_updates = 10
+font_size = 20
+shows_times = true
 
 [[sites]]
 connection = "websocket"
@@ -43,6 +48,11 @@ fn everything_changed() -> Settings {
             signature: PictureSize::Normal,
             comments: PictureSize::Off,
             animate: false,
+        },
+        live: LiveSettings {
+            seconds_between_updates: 10,
+            font_size: 20,
+            shows_times: true,
         },
         sites: vec![Site::websocket("wss://example.invalid/bbs").unwrap()],
     }
@@ -121,6 +131,29 @@ fn settings_left_out_of_the_file_keep_their_defaults() {
         ..Settings::default()
     };
     assert_eq!(settings, expected);
+}
+
+#[test]
+fn live_mode_has_defaults_and_numbers_out_of_range_are_brought_back() {
+    let live = |contents: &str| {
+        let (settings, problem) = Folder::with(contents).load();
+        assert_eq!(problem, None);
+        let live = settings.live;
+        (
+            live.seconds_between_updates,
+            live.font_size,
+            live.shows_times,
+        )
+    };
+    assert_eq!(live("palette = \"vga\""), (3, 16, false));
+    for (written, used) in [(-5, 1), (0, 1), (1, 1), (60, 60), (61, 60), (100_000, 60)] {
+        let contents = format!("[live]\nseconds_between_updates = {written}");
+        assert_eq!(live(&contents), (used, 16, false), "{written}");
+    }
+    for (written, used) in [(0, 8), (30, 30), (5000, 96)] {
+        let contents = format!("[live]\nfont_size = {written}");
+        assert_eq!(live(&contents), (3, used, false), "{written}");
+    }
 }
 
 #[test]
@@ -222,7 +255,7 @@ fn a_site_that_cannot_be_used_stays_in_the_file() {
     let mut file = SettingsFile::at(folder.path.clone());
     file.load();
     let left = Some(Problem::UnusableSites {
-        first_line: 19,
+        first_line: 24,
         count: 4,
     });
     for _ in 0..2 {

@@ -23,6 +23,7 @@ pub struct Comment {
     pub content: String,
     pub time: String,
     pub cells_before_the_time: Vec<Cell>,
+    pub cells_of_the_time: Vec<Cell>,
 }
 
 pub fn read_comment(row: &[Cell]) -> Option<Comment> {
@@ -56,6 +57,7 @@ pub fn read_comment(row: &[Cell]) -> Option<Comment> {
             .to_owned(),
         time,
         cells_before_the_time: shown.to_vec(),
+        cells_of_the_time: row[start_of_the_time..].to_vec(),
     })
 }
 
