@@ -33,6 +33,8 @@ pub(crate) struct Pager {
     answers: bool,
     returns_to_the_list: bool,
     listed_author: &'static str,
+    asks_to_confirm: bool,
+    typed: String,
 }
 
 impl Pager {
@@ -68,6 +70,8 @@ impl Pager {
             answers: true,
             returns_to_the_list: false,
             listed_author: "somebody",
+            asks_to_confirm: false,
+            typed: String::new(),
         }
     }
 
@@ -129,9 +133,44 @@ impl Pager {
         big5(&page)
     }
 
+    fn answer_like_ptt(&mut self, key: &[u8]) -> Vec<u8> {
+        let (comment, answer) = match self.typed.split_once('\r') {
+            Some((comment, answer)) => (comment.to_owned(), Some(answer.to_owned())),
+            None => (self.typed.clone(), None),
+        };
+        if key == b"\x08" {
+            self.typed.pop();
+            return b"\x08 \x08".to_vec();
+        }
+        if key != b"\r" {
+            self.typed += std::str::from_utf8(key).unwrap();
+            return key.to_vec();
+        }
+        if comment.is_empty() {
+            self.place = Place::List;
+            return self.page();
+        }
+        let Some(answer) = answer else {
+            self.typed.push('\r');
+            return big5(&format!(
+                "\x1b[24;1H\x1b[K推 me: \x1b[7m{comment:<40}\x1b[m 確定[y/N]:"
+            ));
+        };
+        if answer == "y" {
+            self.lines
+                .push(vec![format!("推 me: {comment:<40} 12/30 14:00")]);
+        }
+        self.typed.clear();
+        self.place = Place::List;
+        self.page()
+    }
+
     fn answer(&mut self, key: &[u8]) -> Vec<u8> {
         if !self.answers {
             return Vec::new();
+        }
+        if self.place == Place::CommentPrompt && self.asks_to_confirm {
+            return self.answer_like_ptt(key);
         }
         if self.place == Place::CommentPrompt {
             if key == b"\r" {
@@ -671,6 +710,103 @@ fn a_comment_stays_in_the_article_and_never_shows_the_list(cx: &mut TestAppConte
     client.press_until("space", "a new comment");
 }
 
+fn article_that_asks_to_confirm(lines: usize) -> Site {
+    let mut pager = Pager::with_a_header(lines);
+    pager.asks_to_confirm = true;
+    Site::with(pager)
+}
+
+fn comment_and_answer(client: &mut Client, answer: &str) {
+    client.cx.simulate_input("X");
+    client.wait_for_page_with("Your comment");
+    client.cx.simulate_input("so good");
+    client.wait_for_page_with("so good");
+    client.key("enter");
+    client.wait_for_page_with("確定");
+    client.cx.simulate_input(answer);
+    client.key("enter");
+}
+
+fn shows_the_new_comment(client: &mut Client) -> bool {
+    client
+        .text()
+        .last()
+        .is_some_and(|line| line.starts_with("推 me: so good"))
+}
+
+#[gpui::test]
+fn a_sent_comment_is_shown_at_once_wherever_the_person_was_reading(cx: &mut TestAppContext) {
+    for reading in ["the end", "above the end", "the middle", "the top"] {
+        let site = article_that_asks_to_confirm(300);
+        let mut client = site.reader_of("a title", cx);
+        match reading {
+            "the end" | "above the end" => {
+                client.key("end");
+                client.wait_for_page_with("line 300");
+                client.settle();
+                if reading == "above the end" {
+                    client.key("pageup");
+                }
+            }
+            "the middle" => client.press_until("space", "line 60"),
+            _ => {}
+        }
+        client.settle();
+        comment_and_answer(&mut client, "y");
+        client.wait_until("the new comment", |client| {
+            client.page().contains("推 me: so good")
+        });
+        client.settle();
+        assert!(shows_the_new_comment(&mut client), "{reading}");
+        client.press_until("pageup", "line 250");
+    }
+}
+
+#[gpui::test]
+fn a_comment_answered_no_stays_where_the_person_was_reading(cx: &mut TestAppContext) {
+    let site = article_that_asks_to_confirm(300);
+    let mut client = site.reader_of("a title", cx);
+    client.press_until("space", "line 60");
+    client.settle();
+    let reading = client.text();
+    for answer in ["n", ""] {
+        let before = site.got(b"\x1b[C");
+        comment_and_answer(&mut client, answer);
+        client.wait_until("the way back", |_| site.got(b"\x1b[C") == before + 1);
+        client.settle();
+        assert_eq!(client.text(), reading, "{answer:?}");
+    }
+    assert_eq!(site.got(END), 0);
+}
+
+#[gpui::test]
+fn an_answer_that_was_changed_to_yes_counts_as_yes(cx: &mut TestAppContext) {
+    let site = article_that_asks_to_confirm(300);
+    let mut client = site.reader_of("a title", cx);
+    client.cx.simulate_input("X");
+    client.wait_for_page_with("Your comment");
+    client.cx.simulate_input("so good");
+    client.key("enter");
+    client.wait_for_page_with("確定");
+    client.cx.simulate_input("n");
+    client.key("backspace");
+    client.cx.simulate_input("y");
+    client.key("enter");
+    client.wait_until("the end", |_| site.got(END) == 1);
+    client.settle();
+    assert!(shows_the_new_comment(&mut client));
+}
+
+#[gpui::test]
+fn a_comment_on_a_short_article_is_shown(cx: &mut TestAppContext) {
+    let site = article_that_asks_to_confirm(23);
+    let mut client = site.reader_of("a title", cx);
+    comment_and_answer(&mut client, "y");
+    client.wait_until("the end", |_| site.got(END) == 1);
+    client.settle();
+    assert!(shows_the_new_comment(&mut client));
+}
+
 #[gpui::test]
 fn a_comment_in_the_middle_of_an_article_stays_there(cx: &mut TestAppContext) {
     let site = Site::with(Pager::with_a_header(300));
@@ -763,7 +899,7 @@ fn scrolling_right_after_a_comment_stays_in_the_article(cx: &mut TestAppContext)
     client.cx.simulate_keystrokes("enter up up down");
     client.wait_until("the end again", |_| site.got(END) == 2);
     client.settle();
-    assert_eq!(client.text(), numbered(177..=199));
+    assert_eq!(client.text(), numbered(178..=200));
     assert_eq!(site.got(b"\x1b[B"), 0);
     assert_eq!(site.got(b"\x1b[C"), 1);
 }
