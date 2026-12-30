@@ -181,7 +181,8 @@ impl LiveWindow {
             self.leave_live_mode(window, cx);
         } else if self.can_enter_live_mode(cx) {
             self.grid.update(cx, |grid, cx| grid.go_to_the_end(cx));
-            let live = cx.new(|cx| LiveMode::new(self.session.clone(), self.grid.clone(), cx));
+            let live =
+                cx.new(|cx| LiveMode::new(self.session.clone(), self.grid.clone(), window, cx));
             cx.subscribe_in(&live, window, |this, _, why, window, cx| {
                 this.end_live_mode(*why, window, cx);
             })

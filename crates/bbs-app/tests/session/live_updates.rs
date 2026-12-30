@@ -6,7 +6,7 @@ use bbs_app::grid_view::PATIENCE;
 use bbs_app::live_mode::PAUSE_BUTTON;
 use bbs_app::live_window::{LIVE_MODE_BUTTON, LIVE_MODE_ENDED_NOTICE};
 use bbs_app::session::ConnectionStatus;
-use gpui::TestAppContext;
+use gpui::{TestAppContext, WindowVisibility};
 
 use crate::live_mode::{comment, live, long_thread, numbered, thread};
 use crate::long_page::{SERIES, Site};
@@ -573,4 +573,97 @@ fn a_key_up_in_a_list_that_fits_keeps_following(cx: &mut TestAppContext) {
     client.wait_for_an_update();
     assert!(!client.shows(NEW_COMMENTS_BUTTON));
     assert_eq!(client.listed().last(), numbered(40..=40).last());
+}
+
+const HALF_AN_HOUR: Duration = Duration::from_secs(30 * 60);
+const PAUSED_FOR_WANT_OF_COMMENTS: &str = "已暫停，按一下繼續";
+
+impl Client<'_> {
+    fn update_until(&mut self, end: Duration) {
+        let mut passed = Duration::ZERO;
+        while passed < end {
+            self.wait_for_an_update();
+            passed += INTERVAL;
+        }
+    }
+}
+
+#[gpui::test]
+fn half_an_hour_without_a_new_comment_pauses(cx: &mut TestAppContext) {
+    let site = Site::with(thread((1..=3).map(comment)));
+    let mut client = live(&site, cx);
+    client.update_until(HALF_AN_HOUR - INTERVAL * 2);
+    site.gets_comments(4..=4);
+    client.update_until(HALF_AN_HOUR);
+    assert!(client.shows(WAITS));
+    assert!(!client.shows(PAUSED_FOR_WANT_OF_COMMENTS));
+    client.update_until(INTERVAL * 2);
+    assert!(client.shows(PAUSED_FOR_WANT_OF_COMMENTS));
+    assert!(client.shows(PAUSED));
+    let sent = site.server.upstream();
+    client.pass(HALF_AN_HOUR);
+    client.settle();
+    assert_eq!(site.server.upstream(), sent);
+
+    site.gets_comments(5..=5);
+    client.click(PAUSED_FOR_WANT_OF_COMMENTS);
+    client.finish_the_update();
+    assert_eq!(site.server.upstream(), [sent, one_update()].concat());
+    assert!(client.listed().last().unwrap().contains("comment 5"));
+    assert!(!client.shows(PAUSED_FOR_WANT_OF_COMMENTS));
+    client.update_until(INTERVAL * 5);
+    assert!(client.shows(WAITS));
+}
+
+#[gpui::test]
+fn a_minimized_window_sends_nothing_until_it_is_restored(cx: &mut TestAppContext) {
+    let site = Site::with(long_thread());
+    let mut client = live(&site, cx);
+    client
+        .cx
+        .simulate_visibility_change(WindowVisibility::Hidden);
+    client.pass(HALF_AN_HOUR * 2);
+    client.settle();
+    assert_eq!(site.sent_since_entering(), b"");
+    client
+        .cx
+        .simulate_visibility_change(WindowVisibility::Visible);
+    client.finish_the_update();
+    assert_eq!(site.sent_since_entering(), one_update());
+    client.wait_for_an_update();
+    assert_eq!(
+        site.sent_since_entering(),
+        [one_update(), one_update()].concat()
+    );
+}
+
+#[gpui::test]
+fn restoring_the_window_leaves_a_pause_of_the_person_alone(cx: &mut TestAppContext) {
+    let site = Site::with(long_thread());
+    let mut client = live(&site, cx);
+    client.click(PAUSE_BUTTON);
+    for visibility in [WindowVisibility::Hidden, WindowVisibility::Visible] {
+        client.cx.simulate_visibility_change(visibility);
+        client.pass(INTERVAL * 5);
+        client.settle();
+    }
+    assert!(client.shows(PAUSED));
+    assert_eq!(site.sent_since_entering(), b"");
+}
+
+#[gpui::test]
+fn live_mode_entered_just_before_the_window_is_minimized_waits(cx: &mut TestAppContext) {
+    let site = Site::with(long_thread());
+    let mut client = site.reader_of("a title", cx);
+    site.stops_answering();
+    client.click(LIVE_MODE_BUTTON);
+    client
+        .cx
+        .simulate_visibility_change(WindowVisibility::Hidden);
+    site.answers_again();
+    let last_page = site.pager.lock().unwrap().answer(END);
+    client.page_gets(&last_page);
+    client.pass(INTERVAL * 5);
+    client.settle();
+    assert_eq!(site.sent_since_entering(), b"");
 }

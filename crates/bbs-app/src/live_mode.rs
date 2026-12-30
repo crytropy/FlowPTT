@@ -1,14 +1,19 @@
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use gpui::{
     App, AppContext, Context, Entity, EventEmitter, FocusHandle, Focusable, InteractiveElement,
     IntoElement, ParentElement, Render, Styled, Subscription, Task, Window, div,
+    prelude::FluentBuilder,
 };
-use gpui_kit::component::{Disableable, Sizable, button::Button};
+use gpui_kit::component::{
+    Disableable, Sizable,
+    button::{Button, ButtonVariants},
+};
 
 use crate::{
     article_header::ArticleHeader,
     article_reader::LastPage,
+    bundled_font,
     comment_list_view::CommentListView,
     comment_update::{CommentUpdate, Next, Stopped, Whereabouts},
     grid_view::{GridView, PATIENCE},
@@ -17,6 +22,9 @@ use crate::{
 };
 
 pub const PAUSE_BUTTON: &str = "pause-updates";
+const CONTINUE_NOTICE: &str = "continue-updates";
+const CONTINUE_LABEL: &str = "已暫停，按一下繼續";
+const LONGEST_WITHOUT_A_NEW_COMMENT: Duration = Duration::from_secs(30 * 60);
 const SECONDS_BETWEEN_UPDATES: u64 = 3;
 
 enum Phase {
@@ -31,33 +39,51 @@ enum Phase {
     Over,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Pause {
+    ByThePerson,
+    WithoutNewComments,
+}
+
 pub struct LiveMode {
     session: Entity<Session>,
     grid: Entity<GridView>,
     comments: Entity<CommentListView>,
     header: Option<ArticleHeader>,
     phase: Phase,
-    is_paused: bool,
+    pause: Option<Pause>,
+    is_in_sight: bool,
+    newest_comment_at: Instant,
     timer: Option<Task<()>>,
-    _follows: [Subscription; 2],
+    _follows: [Subscription; 3],
 }
 
 impl EventEmitter<Stopped> for LiveMode {}
 
 impl LiveMode {
-    pub fn new(session: Entity<Session>, grid: Entity<GridView>, cx: &mut Context<Self>) -> Self {
+    pub fn new(
+        session: Entity<Session>,
+        grid: Entity<GridView>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
         let model = session.read(cx).model().clone();
         Self {
             _follows: [
                 cx.observe(&grid, |this, _, cx| this.take_over_at_the_last_page(cx)),
                 cx.observe(&model, |this, _, cx| this.follow_the_site(cx)),
+                cx.observe_window_visibility(window, |this, visibility, _, cx| {
+                    this.follow_the_window(visibility.is_visible(), cx);
+                }),
             ],
             comments: cx.new(|cx| CommentListView::new(grid.clone(), cx)),
             session,
             grid,
             header: None,
             phase: Phase::WaitingForTheLastPage,
-            is_paused: false,
+            pause: None,
+            is_in_sight: window.is_visible(),
+            newest_comment_at: cx.background_executor().now(),
             timer: None,
         }
     }
@@ -100,7 +126,7 @@ impl LiveMode {
             may_still_get_an_answer,
         };
         let interval = Duration::from_secs(SECONDS_BETWEEN_UPDATES);
-        self.timer = (!self.is_paused).then(|| Self::after(interval, Self::start_an_update, cx));
+        self.timer = (!self.is_paused()).then(|| Self::after(interval, Self::start_an_update, cx));
         cx.notify();
     }
 
@@ -116,6 +142,12 @@ impl LiveMode {
     }
 
     fn start_an_update(&mut self, cx: &mut Context<Self>) {
+        let now = cx.background_executor().now();
+        if now.duration_since(self.newest_comment_at) >= LONGEST_WITHOUT_A_NEW_COMMENT {
+            self.pause = Some(Pause::WithoutNewComments);
+            self.hold_still(cx);
+            return;
+        }
         let Some(header) = &self.header else {
             return;
         };
@@ -159,7 +191,7 @@ impl LiveMode {
 
     fn follow_the_site(&mut self, cx: &mut Context<Self>) {
         match self.phase {
-            Phase::Updating { .. } if !self.is_paused => self.go_on_with_the_update(cx),
+            Phase::Updating { .. } if !self.is_paused() => self.go_on_with_the_update(cx),
             Phase::Resting {
                 may_still_get_an_answer: false,
             } => {
@@ -181,8 +213,12 @@ impl LiveMode {
             Next::Waits => {}
             Next::Sends(key) => self.send(key, cx),
             Next::HasRead { article, gap } => {
-                self.comments
+                let new_comments = self
+                    .comments
                     .update(cx, |comments, cx| comments.go_on_with(&article, gap, cx));
+                if new_comments > 0 {
+                    self.newest_comment_at = cx.background_executor().now();
+                }
                 self.finish_the_update(was_paused, cx);
             }
             Next::GivesUp => self.finish_the_update(was_paused, cx),
@@ -198,16 +234,29 @@ impl LiveMode {
     }
 
     fn pause_or_go_on(&mut self, cx: &mut Context<Self>) {
-        self.is_paused = !self.is_paused;
-        if self.is_paused {
-            self.hold_still();
+        if self.pause.take().is_none() {
+            self.pause = Some(Pause::ByThePerson);
+            self.hold_still(cx);
         } else {
             self.update_at_once(cx);
         }
-        cx.notify();
     }
 
-    fn hold_still(&mut self) {
+    fn is_paused(&self) -> bool {
+        self.pause.is_some() || !self.is_in_sight
+    }
+
+    fn follow_the_window(&mut self, is_in_sight: bool, cx: &mut Context<Self>) {
+        self.is_in_sight = is_in_sight;
+        if !is_in_sight {
+            self.hold_still(cx);
+        } else if self.pause.is_none() {
+            self.update_at_once(cx);
+        }
+    }
+
+    fn hold_still(&mut self, cx: &mut Context<Self>) {
+        cx.notify();
         self.timer = None;
         if let Phase::Updating { was_paused, .. } = &mut self.phase {
             *was_paused = true;
@@ -215,6 +264,8 @@ impl LiveMode {
     }
 
     fn update_at_once(&mut self, cx: &mut Context<Self>) {
+        cx.notify();
+        self.newest_comment_at = cx.background_executor().now();
         match self.phase {
             Phase::Updating { .. } => {
                 self.wait_for_an_answer(cx);
@@ -225,9 +276,27 @@ impl LiveMode {
         }
     }
 
+    fn continue_notice(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        div()
+            .absolute()
+            .top_2()
+            .w_full()
+            .flex()
+            .justify_center()
+            .font_family(bundled_font::FAMILY)
+            .child(
+                Button::new(CONTINUE_NOTICE)
+                    .small()
+                    .primary()
+                    .label(CONTINUE_LABEL)
+                    .debug_selector(|| CONTINUE_LABEL.to_owned())
+                    .on_click(cx.listener(|this, _, _, cx| this.pause_or_go_on(cx))),
+            )
+    }
+
     fn status(&self) -> String {
         match self.phase {
-            _ if self.is_paused => "已暫停".to_owned(),
+            _ if self.is_paused() => "已暫停".to_owned(),
             Phase::Resting { .. } => format!("每 {SECONDS_BETWEEN_UPDATES} 秒更新"),
             _ => "更新中".to_owned(),
         }
@@ -246,20 +315,29 @@ impl Render for LiveMode {
         let selector = status.clone();
         let pause = Button::new(PAUSE_BUTTON)
             .small()
-            .label(if self.is_paused { "繼續" } else { "暫停" })
+            .label(if self.pause.is_some() {
+                "繼續"
+            } else {
+                "暫停"
+            })
             .disabled(matches!(self.phase, Phase::WaitingForTheLastPage))
             .debug_selector(|| PAUSE_BUTTON.to_owned())
             .on_click(cx.listener(|this, _, _, cx| this.pause_or_go_on(cx)));
+        let is_without_new_comments = self.pause == Some(Pause::WithoutNewComments);
         div()
             .size_full()
             .flex()
             .flex_col()
             .child(
                 div()
+                    .relative()
                     .flex_1()
                     .min_h_0()
                     .overflow_hidden()
-                    .child(self.comments.clone()),
+                    .child(self.comments.clone())
+                    .when(is_without_new_comments, |list| {
+                        list.child(self.continue_notice(cx))
+                    }),
             )
             .child(status_bar(div().debug_selector(move || selector).child(status)).right(pause))
     }

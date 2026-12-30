@@ -94,10 +94,17 @@ impl CommentListView {
         cx.notify();
     }
 
-    pub fn go_on_with(&mut self, article: &LongPage, gap: Option<Gap>, cx: &mut Context<Self>) {
-        self.new_comments_below += self.list.go_on_with(article, gap);
+    pub fn go_on_with(
+        &mut self,
+        article: &LongPage,
+        gap: Option<Gap>,
+        cx: &mut Context<Self>,
+    ) -> usize {
+        let new_comments = self.list.go_on_with(article, gap);
+        self.new_comments_below += new_comments;
         self.fold();
         cx.notify();
+        new_comments
     }
 
     fn has_room_for(&mut self, room: Room) {
