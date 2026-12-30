@@ -5,16 +5,12 @@ use gpui::{
     IntoElement, ParentElement, Render, Styled, Subscription, Task, Window, div,
     prelude::FluentBuilder,
 };
-use gpui_kit::component::{
-    Disableable, Sizable,
-    button::{Button, ButtonVariants},
-};
+use gpui_kit::component::{Disableable, Sizable, button::Button};
 
 use crate::{
     article_header::ArticleHeader,
     article_reader::LastPage,
-    bundled_font,
-    comment_list_view::CommentListView,
+    comment_list_view::{CommentListView, over_the_comments},
     comment_update::{CommentUpdate, Next, Stopped, Whereabouts},
     grid_view::{GridView, PATIENCE},
     session::Session,
@@ -23,9 +19,7 @@ use crate::{
 
 pub const PAUSE_BUTTON: &str = "pause-updates";
 const CONTINUE_NOTICE: &str = "continue-updates";
-const CONTINUE_LABEL: &str = "已暫停，按一下繼續";
 const LONGEST_WITHOUT_A_NEW_COMMENT: Duration = Duration::from_secs(30 * 60);
-const SECONDS_BETWEEN_UPDATES: u64 = 3;
 
 enum Phase {
     WaitingForTheLastPage,
@@ -70,7 +64,10 @@ impl LiveMode {
         let model = session.read(cx).model().clone();
         Self {
             _follows: [
-                cx.observe(&grid, |this, _, cx| this.take_over_at_the_last_page(cx)),
+                cx.observe(&grid, |this, _, cx| {
+                    this.take_over_at_the_last_page(cx);
+                    cx.notify();
+                }),
                 cx.observe(&model, |this, _, cx| this.follow_the_site(cx)),
                 cx.observe_window_visibility(window, |this, visibility, _, cx| {
                     this.follow_the_window(visibility.is_visible(), cx);
@@ -125,7 +122,7 @@ impl LiveMode {
         self.phase = Phase::Resting {
             may_still_get_an_answer,
         };
-        let interval = Duration::from_secs(SECONDS_BETWEEN_UPDATES);
+        let interval = Duration::from_secs(self.seconds_between_updates(cx).into());
         self.timer = (!self.is_paused()).then(|| Self::after(interval, Self::start_an_update, cx));
         cx.notify();
     }
@@ -277,27 +274,19 @@ impl LiveMode {
     }
 
     fn continue_notice(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
-        div()
-            .absolute()
-            .top_2()
-            .w_full()
-            .flex()
-            .justify_center()
-            .font_family(bundled_font::FAMILY)
-            .child(
-                Button::new(CONTINUE_NOTICE)
-                    .small()
-                    .primary()
-                    .label(CONTINUE_LABEL)
-                    .debug_selector(|| CONTINUE_LABEL.to_owned())
-                    .on_click(cx.listener(|this, _, _, cx| this.pause_or_go_on(cx))),
-            )
+        let button = Button::new(CONTINUE_NOTICE)
+            .on_click(cx.listener(|this, _, _, cx| this.pause_or_go_on(cx)));
+        over_the_comments(button, "已暫停，按一下繼續").top_2()
     }
 
-    fn status(&self) -> String {
+    fn seconds_between_updates(&self, cx: &App) -> u16 {
+        self.grid.read(cx).live_settings().seconds_between_updates
+    }
+
+    fn status(&self, cx: &App) -> String {
         match self.phase {
             _ if self.is_paused() => "已暫停".to_owned(),
-            Phase::Resting { .. } => format!("每 {SECONDS_BETWEEN_UPDATES} 秒更新"),
+            Phase::Resting { .. } => format!("每 {} 秒更新", self.seconds_between_updates(cx)),
             _ => "更新中".to_owned(),
         }
     }
@@ -311,7 +300,7 @@ impl Focusable for LiveMode {
 
 impl Render for LiveMode {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let status = self.status();
+        let status = self.status(cx);
         let selector = status.clone();
         let pause = Button::new(PAUSE_BUTTON)
             .small()

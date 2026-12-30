@@ -867,18 +867,25 @@ const LIVE_ROWS: [&str; 7] = [
 ];
 
 fn live_page() -> String {
-    let mut page = String::new();
-    for (index, row) in LIVE_ROWS.iter().enumerate() {
-        page += &format!("\x1b[{};1H{row}", index + 1);
-    }
-    page += "\x1b[24;1H  瀏覽 第 9/9 頁 (100%)  目前顯示: 第 201~207 行\x1b[24;80H";
     let recording = Recording {
-        chunks: vec![Chunk {
-            at: Duration::ZERO,
-            bytes: big5(&page),
-        }],
+        chunks: vec![live_chunk(0, &LIVE_ROWS)],
     };
     file_for_the_test("live-thread.rec", &recording.to_text())
+}
+
+fn live_chunk(at: u64, rows: &[&str]) -> Chunk {
+    let mut page = "\x1b[H\x1b[2J".to_owned();
+    for (index, row) in rows.iter().enumerate() {
+        page += &format!("\x1b[{};1H{row}", index + 1);
+    }
+    page += &format!(
+        "\x1b[24;1H  瀏覽 第 9/9 頁 (100%)  目前顯示: 第 201~{} 行\x1b[24;80H",
+        200 + rows.len()
+    );
+    Chunk {
+        at: Duration::from_millis(at),
+        bytes: big5(&page),
+    }
 }
 
 type ColorsFrom<'a> = &'a [(u32, [u8; 4])];
@@ -958,5 +965,41 @@ fn comments_are_folded_at_the_width_of_the_window_in_their_own_colors() {
                 page.request_name
             );
         }
+    }
+}
+
+#[test]
+fn new_comments_below_are_told_over_the_ones_being_read() {
+    let after = [&LIVE_ROWS[..], &LIVE_ROWS[5..], &LIVE_ROWS[5..6]].concat();
+    let chunks = [live_chunk(0, &LIVE_ROWS), live_chunk(1000, &after)];
+    let recording = |name, chunks: &[Chunk]| {
+        let recording = Recording {
+            chunks: chunks.to_vec(),
+        };
+        file_for_the_test(name, &recording.to_text())
+    };
+    let before = recording("live-before.rec", &chunks[..1]);
+    let updated = recording("live-updated.rec", &chunks);
+    for window in [
+        resized("240x144", "1", 8, 18),
+        resized("300x184", "1.25", 10, 23),
+        resized("360x216", "1.5", 12, 27),
+        resized("480x288", "2", 16, 36),
+    ] {
+        let picture = |recording: &str| {
+            let options = ["--live", "--scroll", "-3", "--from", "0", "--replay"];
+            take_screenshot(&window, &[&options[..], &[recording]].concat())
+        };
+        let (before, updated) = (picture(&before), picture(&updated));
+        let changed = |rows: Range<u32>| {
+            let height = window.line_height;
+            (rows.start * height..rows.end * height)
+                .flat_map(|y| (0..before.image.width()).map(move |x| (x, y)))
+                .filter(|(x, y)| before.image.get_pixel(*x, *y) != updated.image.get_pixel(*x, *y))
+                .count()
+        };
+        let name = &updated.request_name;
+        assert_eq!(changed(0..5), 0, "the comments being read moved in {name}");
+        assert!(changed(5..8) > 500, "no notice in {name}");
     }
 }

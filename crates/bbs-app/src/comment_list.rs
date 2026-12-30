@@ -4,7 +4,7 @@ use bbs_screen::{Cell, Color, Glyph, Style};
 
 use crate::{
     article_page::{PlacedRow, text_of, without_a_wrap_mark},
-    comment::read_comment,
+    comment::{Comment, read_comment},
     long_page::LongPage,
     web_address::{RowOfALine, WebLink, links_in_a_line},
 };
@@ -21,9 +21,32 @@ const ENOUGH_LINES_TO_BE_SURE: usize = 3;
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct CommentList {
-    lines: Vec<Vec<Cell>>,
+    lines: Vec<ShownLine>,
+    shows_times: bool,
     lines_read: Vec<ArticleLine>,
     last_line_read: usize,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct ShownLine {
+    cells: Vec<Cell>,
+    length_without_the_time: usize,
+}
+
+impl ShownLine {
+    fn without_a_time(cells: Vec<Cell>) -> Self {
+        Self {
+            length_without_the_time: cells.len(),
+            cells,
+        }
+    }
+
+    fn of(comment: Comment) -> Self {
+        let mut line = Self::without_a_time(comment.cells_before_the_time);
+        line.cells.push(Cell::BLANK);
+        line.cells.extend(comment.cells_of_the_time);
+        line
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -31,7 +54,7 @@ struct ArticleLine {
     number: usize,
     text: String,
     is_comment: bool,
-    shown: Vec<Cell>,
+    shown: ShownLine,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -41,11 +64,11 @@ pub enum Gap {
 }
 
 impl Gap {
-    fn mark(self) -> Vec<Cell> {
-        dim_cells(&match self {
+    fn mark(self) -> ShownLine {
+        ShownLine::without_a_time(dim_cells(&match self {
             Self::Lines(lines) => format!("略過 {lines} 列"),
             Self::ArticleChanged => "文章有變動".to_owned(),
-        })
+        }))
     }
 }
 
@@ -139,10 +162,25 @@ impl CommentList {
         self.lines_read.get(index)
     }
 
+    pub fn set_shows_times(&mut self, shows_times: bool) {
+        self.shows_times = shows_times;
+    }
+
+    fn shown_lines(&self) -> impl Iterator<Item = (usize, &[Cell])> {
+        (0..self.lines.len()).map(|number| (number, self.shown_line(number)))
+    }
+
+    fn shown_line(&self, number: usize) -> &[Cell] {
+        let line = &self.lines[number];
+        if self.shows_times {
+            &line.cells
+        } else {
+            &line.cells[..line.length_without_the_time]
+        }
+    }
+
     pub fn folded(&self, columns: usize) -> Vec<FoldedRow> {
-        self.lines
-            .iter()
-            .enumerate()
+        self.shown_lines()
             .flat_map(|(line, cells)| {
                 fold(cells, columns.max(FEWEST_COLUMNS))
                     .into_iter()
@@ -152,13 +190,15 @@ impl CommentList {
     }
 
     pub fn cells(&self, row: &FoldedRow) -> &[Cell] {
-        &self.lines[row.line][row.columns.clone()]
+        &self.shown_line(row.line)[row.columns.clone()]
     }
 
     pub fn links_on(&self, rows: &[FoldedRow]) -> Vec<WebLink> {
-        self.lines
-            .iter()
-            .enumerate()
+        let (Some(first), Some(last)) = (rows.first(), rows.last()) else {
+            return Vec::new();
+        };
+        (first.line..=last.line)
+            .map(|line| (line, self.shown_line(line)))
             .flat_map(|(line, cells)| {
                 links_in_a_line(&[RowOfALine {
                     number: line,
@@ -209,7 +249,7 @@ fn article_lines<'a>(rows: impl Iterator<Item = &'a PlacedRow>) -> Vec<ArticleLi
                 text: parts.iter().map(|part| text_of(&part.cells)).collect(),
                 is_comment: comment.is_some(),
                 shown: comment
-                    .map_or_else(|| dimmed(parts), |comment| comment.cells_before_the_time),
+                    .map_or_else(|| ShownLine::without_a_time(dimmed(parts)), ShownLine::of),
             }
         })
         .collect()

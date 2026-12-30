@@ -7,7 +7,8 @@ use gpui_kit::component::{
     alert::Alert,
     button::Button,
     setting::{
-        SelectIndex, SettingField, SettingGroup, SettingItem, SettingPage, Settings as SettingsView,
+        NumberFieldOptions, SelectIndex, SettingField, SettingGroup, SettingItem, SettingPage,
+        Settings as SettingsView,
     },
     status_bar::StatusBar,
 };
@@ -19,7 +20,7 @@ use crate::{
     palette::Palette,
     passwords::Passwords,
     picture_size::PictureSize,
-    settings::{FontSettings, Settings},
+    settings::{FontSettings, SECONDS_BETWEEN_UPDATES, Settings},
     settings_store::{BROKEN_FILE, Problem, SettingsStore},
     site_list::{ConnectTo, SiteList},
 };
@@ -267,6 +268,66 @@ impl SettingsPage {
             )
     }
 
+    fn live_mode(&self, cx: &App) -> SettingPage {
+        let font_size = self.store.read(cx).settings().live.font_size;
+        SettingPage::new("實況")
+            .group(
+                SettingGroup::new().title("更新").item(
+                    SettingItem::new("更新間隔", self.seconds_between_updates())
+                        .description("幾秒讀一次，1 到 60。讀取太快可能會被站方限速"),
+                ),
+            )
+            .group(
+                SettingGroup::new()
+                    .title("推文清單")
+                    .item(
+                        SettingItem::new(
+                            "字級",
+                            self.dropdown(
+                                fixed_sizes(Some(font_size)),
+                                |settings| settings.live.font_size.to_string().into(),
+                                |settings, size| {
+                                    if let Ok(size) = size.parse() {
+                                        settings.live.font_size = size;
+                                    }
+                                },
+                            ),
+                        )
+                        .description("跟「外觀」的字級分開"),
+                    )
+                    .item(SettingItem::new(
+                        "顯示時間",
+                        self.switch(
+                            |settings| settings.live.shows_times,
+                            |settings, shows| settings.live.shows_times = shows,
+                        ),
+                    )),
+            )
+    }
+
+    fn seconds_between_updates(&self) -> SettingField<f64> {
+        let (shown, changed) = (self.store.clone(), self.store.clone());
+        let seconds = |settings: &Settings| f64::from(settings.live.seconds_between_updates);
+        SettingField::number_input(
+            NumberFieldOptions {
+                min: (*SECONDS_BETWEEN_UPDATES.start()).into(),
+                max: (*SECONDS_BETWEEN_UPDATES.end()).into(),
+                step: 1.0,
+            },
+            move |cx| seconds(shown.read(cx).settings()),
+            move |chosen, cx| {
+                changed.update(cx, |store, cx| {
+                    let chosen = chosen.round() as u16;
+                    store.change(
+                        |settings| settings.live.seconds_between_updates = chosen,
+                        cx,
+                    );
+                });
+            },
+        )
+        .default_value(seconds(&Settings::default()))
+    }
+
     fn font_options(
         &self,
         font: &FontSettings,
@@ -333,7 +394,8 @@ impl Render for SettingsPage {
                         })
                         .page(self.appearance(cx))
                         .page(self.connection())
-                        .page(self.pictures()),
+                        .page(self.pictures())
+                        .page(self.live_mode(cx)),
                 ),
             )
     }
@@ -356,15 +418,19 @@ fn problem_text(problem: Problem) -> String {
 }
 
 fn size_options(font: &FontSettings) -> Vec<(SharedString, SharedString)> {
+    std::iter::once((FOLLOWS_THE_WINDOW.into(), "跟著視窗大小".into()))
+        .chain(fixed_sizes(font.size))
+        .collect()
+}
+
+fn fixed_sizes(chosen: Option<u16>) -> Vec<(SharedString, SharedString)> {
     let mut sizes = FONT_SIZES.to_vec();
-    sizes.extend(font.size);
+    sizes.extend(chosen);
     sizes.sort_unstable();
     sizes.dedup();
-    let fixed = sizes
+    sizes
         .into_iter()
-        .map(|size| (size.to_string().into(), size.to_string().into()));
-    std::iter::once((FOLLOWS_THE_WINDOW.into(), "跟著視窗大小".into()))
-        .chain(fixed)
+        .map(|size| (size.to_string().into(), size.to_string().into()))
         .collect()
 }
 

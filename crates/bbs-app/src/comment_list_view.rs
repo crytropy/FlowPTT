@@ -1,8 +1,8 @@
 use bbs_screen::DEFAULT_BACKGROUND;
 use gpui::{
-    App, Bounds, Context, CursorStyle, Entity, FocusHandle, Focusable, Hitbox, HitboxBehavior,
+    App, Bounds, Context, CursorStyle, Div, Entity, FocusHandle, Focusable, Hitbox, HitboxBehavior,
     InteractiveElement, IntoElement, KeystrokeEvent, MouseButton, MouseDownEvent, MouseUpEvent,
-    ParentElement, Pixels, Render, Styled, Subscription, Window, canvas, div,
+    ParentElement, Pixels, Render, SharedString, Styled, Subscription, Window, canvas, div,
 };
 use gpui_kit::component::{
     Sizable,
@@ -25,7 +25,6 @@ use crate::{
 
 pub const COMMENT_LIST: &str = "comment-list";
 pub const NEW_COMMENTS_BUTTON: &str = "new-comments";
-pub const FONT_SIZE: u16 = 16;
 
 pub struct CommentListView {
     grid: Entity<GridView>,
@@ -89,8 +88,10 @@ impl CommentListView {
             && let LastPage::Read(article) = self.grid.read(cx).last_page()
         {
             self.list = CommentList::on_the_last_page_of(article);
-            self.fold();
         }
+        let shows_times = self.grid.read(cx).live_settings().shows_times;
+        self.list.set_shows_times(shows_times);
+        self.fold();
         cx.notify();
     }
 
@@ -158,6 +159,10 @@ impl CommentListView {
         cx.notify();
     }
 
+    pub fn scroll_exactly(&mut self, rows: f64, cx: &mut Context<Self>) {
+        self.scroll_to(self.top + rows, cx);
+    }
+
     fn scroll_smoothly(&mut self, rows: f64, cx: &mut Context<Self>) {
         let before = self.shown_top(cx);
         self.scroll_to(self.top + rows, cx);
@@ -189,26 +194,10 @@ impl CommentListView {
 
     fn new_comments_button(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let label = format!("↓ {} 則新推文", self.new_comments_below);
-        let selector = label.clone();
-        div()
-            .absolute()
-            .bottom_2()
-            .w_full()
-            .flex()
-            .justify_center()
-            .font_family(bundled_font::FAMILY)
-            .child(
-                div().debug_selector(move || selector).child(
-                    Button::new(NEW_COMMENTS_BUTTON)
-                        .small()
-                        .primary()
-                        .label(label)
-                        .debug_selector(|| NEW_COMMENTS_BUTTON.to_owned())
-                        .on_click(
-                            cx.listener(|this, _, _, cx| this.scroll_to(this.lowest_top(), cx)),
-                        ),
-                ),
-            )
+        let button = Button::new(NEW_COMMENTS_BUTTON)
+            .debug_selector(|| NEW_COMMENTS_BUTTON.to_owned())
+            .on_click(cx.listener(|this, _, _, cx| this.scroll_to(this.lowest_top(), cx)));
+        over_the_comments(button, label).bottom_2()
     }
 
     fn prepare(
@@ -217,21 +206,22 @@ impl CommentListView {
         window: &mut Window,
         cx: &mut App,
     ) -> Prepared {
-        let (placement, room) = GridPlacement::filling(FONT_SIZE, bounds, window.scale_factor());
+        let font_size = view.read(cx).grid.read(cx).live_settings().font_size;
+        let (placement, room) = GridPlacement::filling(font_size, bounds, window.scale_factor());
         view.update(cx, |view, _| view.has_room_for(room));
         let view = view.read(cx);
         let metrics = placement.metrics;
         let top = view.shown_top(cx);
         let hidden = (top.fract() * f64::from(metrics.line_height)).round();
         let placement = placement.moved_up(hidden as i32);
-        let first = top.floor() as usize;
         let rows = || {
             view.rows_in_sight(cx)
                 .map(|(on_screen, row)| (on_screen, view.list.cells(row)))
         };
         let mut plan = PaintPlan::of_rows(rows(), metrics, Visible::EVERYTHING);
-        let links = view.list.links_on(&view.rows);
-        let numbered = rows().map(|(on_screen, cells)| (on_screen, first + on_screen, cells));
+        let in_sight: Vec<FoldedRow> = view.rows_in_sight(cx).map(|(_, row)| row.clone()).collect();
+        let links = view.list.links_on(&in_sight);
+        let numbered = rows().map(|(on_screen, cells)| (on_screen, on_screen, cells));
         let links = underline_links(&mut plan, numbered, &links, placement)
             .into_iter()
             .map(|(area, link)| (area.intersect(&bounds), link.address.clone()))
@@ -270,10 +260,27 @@ impl CommentListView {
         follow_the_wheel(part.placement, hitbox, window, move |rows, cx| {
             view.update(cx, |view, cx| match rows {
                 RowsTurned::Smoothly(rows) => view.scroll_smoothly(rows, cx),
-                RowsTurned::Exactly(rows) => view.scroll_to(view.top + rows, cx),
+                RowsTurned::Exactly(rows) => view.scroll_exactly(rows, cx),
             });
         });
     }
+}
+
+pub(crate) fn over_the_comments(button: Button, label: impl Into<SharedString>) -> Div {
+    let label = label.into();
+    let selector = label.clone();
+    div()
+        .absolute()
+        .w_full()
+        .flex()
+        .justify_center()
+        .font_family(bundled_font::FAMILY)
+        .child(
+            div()
+                .block_mouse_except_scroll()
+                .debug_selector(move || selector.to_string())
+                .child(button.small().primary().label(label)),
+        )
 }
 
 fn open_clicked_links(

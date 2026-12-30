@@ -29,7 +29,7 @@ use crate::{
     picture_player::{PlayedFrame, play},
     picture_size::PixelSize,
     picture_store::PictureStore,
-    settings::PictureSettings,
+    settings::{LiveSettings, PictureSettings},
     site::Encoding,
     web_address::{RowOfALine, WebLink, links_in_a_line},
 };
@@ -81,6 +81,7 @@ pub struct GridView {
     blinking: Blinking,
     pub(crate) mouse_selection: MouseSelection,
     look: Look,
+    live_settings: LiveSettings,
     reader: ArticleReader,
     has_handed_the_site_over: bool,
     glide: Glide,
@@ -108,6 +109,7 @@ impl GridView {
             zoomed: None,
             model,
             look: Look::default(),
+            live_settings: LiveSettings::default(),
             reader: ArticleReader::default(),
             has_handed_the_site_over: false,
             glide: Glide::default(),
@@ -147,6 +149,17 @@ impl GridView {
     pub fn set_look(&mut self, look: Look, cx: &mut Context<Self>) {
         if self.look != look {
             self.look = look;
+            cx.notify();
+        }
+    }
+
+    pub fn live_settings(&self) -> &LiveSettings {
+        &self.live_settings
+    }
+
+    pub fn set_live_settings(&mut self, settings: LiveSettings, cx: &mut Context<Self>) {
+        if self.live_settings != settings {
+            self.live_settings = settings;
             cx.notify();
         }
     }

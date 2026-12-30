@@ -1,10 +1,11 @@
 use bbs_app::article_page::text_in;
-use bbs_app::comment_list_view::{COMMENT_LIST, FONT_SIZE};
+use bbs_app::comment_list_view::COMMENT_LIST;
 use bbs_app::glide::GLIDE_TIME;
 use bbs_app::grid_placement::GridPlacement;
 use bbs_app::grid_view::{GRID, PATIENCE, PATIENCE_WITH_A_KEY};
 use bbs_app::live_window::LIVE_MODE_BUTTON;
 use bbs_app::session::ConnectionStatus;
+use bbs_app::settings::LiveSettings;
 use gpui::{Modifiers, ScrollDelta, ScrollEvent, TestAppContext, point, px, size};
 
 use crate::long_page::{Pager, Site};
@@ -81,7 +82,7 @@ impl Client<'_> {
     fn list_placement(&mut self) -> GridPlacement {
         let bounds = self.cx.debug_bounds(COMMENT_LIST).unwrap();
         let scale_factor = self.cx.update(|window, _| window.scale_factor());
-        GridPlacement::filling(FONT_SIZE, bounds, scale_factor).0
+        GridPlacement::filling(LiveSettings::default().font_size, bounds, scale_factor).0
     }
 
     pub(crate) fn turn_the_wheel_over_the_list(&mut self, lines: f32) {

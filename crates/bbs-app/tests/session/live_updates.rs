@@ -6,9 +6,10 @@ use bbs_app::grid_view::PATIENCE;
 use bbs_app::live_mode::PAUSE_BUTTON;
 use bbs_app::live_window::{LIVE_MODE_BUTTON, LIVE_MODE_ENDED_NOTICE};
 use bbs_app::session::ConnectionStatus;
-use gpui::{TestAppContext, WindowVisibility};
+use bbs_app::settings::LiveSettings;
+use gpui::{Modifiers, TestAppContext, WindowVisibility};
 
-use crate::live_mode::{comment, live, long_thread, numbered, thread};
+use crate::live_mode::{comment, comment_saying, live, long_thread, numbered, thread};
 use crate::long_page::{SERIES, Site};
 use crate::{Client, LONG_ENOUGH_TO_NOTICE_UNWANTED_ACTIVITY, TIMEOUT};
 
@@ -666,4 +667,65 @@ fn live_mode_entered_just_before_the_window_is_minimized_waits(cx: &mut TestAppC
     client.pass(INTERVAL * 5);
     client.settle();
     assert_eq!(site.sent_since_entering(), b"");
+}
+
+impl Client<'_> {
+    fn choose(&mut self, change: impl FnOnce(&mut LiveSettings)) {
+        self.with_grid(|grid, _, cx| {
+            let mut settings = *grid.live_settings();
+            change(&mut settings);
+            grid.set_live_settings(settings, cx);
+        });
+    }
+}
+
+#[gpui::test]
+fn another_interval_counts_from_the_next_update(cx: &mut TestAppContext) {
+    let site = Site::with(long_thread());
+    let mut client = live(&site, cx);
+    client.choose(|settings| settings.seconds_between_updates = 20);
+    assert!(client.shows("每 20 秒更新"));
+    client.wait_for_an_update();
+    assert_eq!(site.sent_since_entering(), one_update());
+    client.pass(Duration::from_secs(19));
+    client.settle();
+    assert_eq!(site.sent_since_entering(), one_update());
+    client.pass(Duration::from_secs(1));
+    client.finish_the_update();
+    assert_eq!(
+        site.sent_since_entering(),
+        [one_update(), one_update()].concat()
+    );
+}
+
+#[gpui::test]
+fn another_font_size_and_the_times_show_at_once(cx: &mut TestAppContext) {
+    let site = Site::with(long_thread());
+    let mut client = live_in_a_low_window(&site, cx);
+    let before = client.listed();
+    client.choose(|settings| {
+        settings.font_size = 32;
+        settings.shows_times = true;
+    });
+    let after = client.listed();
+    assert!(after.len() < before.len());
+    assert_eq!(after.last().unwrap(), "推 somebody: comment 60 12/30 16:36");
+}
+
+#[gpui::test]
+fn a_button_over_an_address_does_not_open_it(cx: &mut TestAppContext) {
+    let address = format!("https://a.example/{}", "b".repeat(30));
+    let links = (1..=60).map(|_| comment_saying(&address));
+    let site = Site::with(thread(links));
+    let mut client = live(&site, cx);
+    client.resize_the_window(640.0, 300.0);
+    client.key("pageup");
+    site.gets_comments(61..=61);
+    client.wait_for_an_update();
+    let place = client.cx.debug_bounds(NEW_COMMENTS_BUTTON).unwrap();
+    client.click(NEW_COMMENTS_BUTTON);
+    assert_eq!(client.cx.opened_url(), None);
+    assert!(!client.shows(NEW_COMMENTS_BUTTON));
+    client.cx.simulate_click(place.center(), Modifiers::none());
+    assert_eq!(client.cx.opened_url(), Some(address));
 }

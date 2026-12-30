@@ -14,7 +14,7 @@ use bbs_app::{
     passwords_in_memory::PasswordsInMemory,
     picture_size::PictureSize,
     session::Session,
-    settings::{PictureSettings, Settings},
+    settings::{LiveSettings, PictureSettings, Settings},
     settings_page::{PROBLEM, SETTINGS_BUTTON, SITES_BUTTON},
     settings_store::{Problem, SettingsStore},
     site::{ConnectionKind, Encoding, Site},
@@ -218,6 +218,34 @@ fn picture_sizes_are_chosen_for_each_part_of_an_article(cx: &mut TestAppContext)
     };
     assert_eq!(program.settings().pictures, chosen);
     assert_eq!(program.after_a_restart().pictures, chosen);
+}
+
+#[gpui::test]
+fn live_mode_has_a_page_of_its_own(cx: &mut TestAppContext) {
+    let mut program = Program::start(cx);
+    program.open_settings();
+    program.click("實況");
+    let labels = program.labels();
+    assert!(labels.iter().any(|label| label == "字級: 16"), "{labels:?}");
+    program.click("更新間隔");
+    program.press("secondary-a");
+    program.cx.simulate_input("12");
+    program.draw();
+    program.click("字級: 16");
+    program.click("20");
+    program.click("顯示時間");
+    let chosen = LiveSettings {
+        seconds_between_updates: 12,
+        font_size: 20,
+        shows_times: true,
+    };
+    assert_eq!(program.settings().live, chosen);
+    assert_eq!(program.after_a_restart().live, chosen);
+    assert_eq!(program.look().font_size, None);
+    let used = program
+        .grid
+        .read_with(program.cx, |grid, _| *grid.live_settings());
+    assert_eq!(used, chosen);
 }
 
 #[gpui::test]

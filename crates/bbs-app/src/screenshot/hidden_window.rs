@@ -11,7 +11,7 @@ use windows::Win32::{
     UI::WindowsAndMessaging::GetWindowRect,
 };
 
-use super::{Shot, TIME_TO_LIST_FONTS, prepare, window_content};
+use super::{OnceLaidOut, Shot, TIME_TO_LIST_FONTS, act_once_laid_out, prepare, window_content};
 use crate::{
     grid_view::{INITIAL_HEIGHT, INITIAL_WIDTH},
     win32_window::{change_scale, set_client_size, win32_handle},
@@ -55,13 +55,22 @@ async fn capture_hidden_window(shot: Shot, cx: &mut AsyncApp) -> Result<RgbaImag
         })),
         ..Default::default()
     };
+    let once_laid_out = OnceLaidOut::default();
+    let act = once_laid_out.clone();
     let window = cx
-        .update(|cx| cx.open_window(options, move |window, cx| window_content(shot, window, cx)))
+        .update(|cx| {
+            cx.open_window(options, move |window, cx| {
+                window_content(shot, &act, window, cx)
+            })
+        })
         .await?;
     let handle = window.update(cx, |_, window, _| win32_handle(window))??;
     let wanted = (width as i32, height as i32);
     set_scale_factor(handle, scale_factor)?;
     set_client_size(handle, wanted)?;
+    cx.update_window(window.into(), |_, window, cx| {
+        act_once_laid_out(&once_laid_out, window, cx);
+    })?;
     if has_pictures {
         cx.update_window(window.into(), |_, window, cx| window.draw(cx).clear(cx))?;
         cx.background_executor().timer(TIME_TO_OPEN_PICTURES).await;

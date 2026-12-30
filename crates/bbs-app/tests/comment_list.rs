@@ -313,3 +313,19 @@ fn the_first_comments_of_an_article_are_all_new() {
     list.go_on_with(&article, None);
     assert_eq!(contents(&list), ["a"]);
 }
+
+#[test]
+fn times_are_shown_when_asked_for() {
+    let first = comment("一");
+    let mut list = list_of(30, &[&first, "作者的回覆"]);
+    list.set_shows_times(true);
+    assert_eq!(
+        texts(&list, WIDE_ENOUGH),
+        ["推 somebody: 一 12/30 16:36", "作者的回覆"]
+    );
+    let row = &list.folded(WIDE_ENOUGH)[0];
+    let time = list.cells(row).last().unwrap();
+    assert_eq!(time.style.visible_foreground(), Color::White);
+    list.set_shows_times(false);
+    assert_eq!(texts(&list, WIDE_ENOUGH)[0], "推 somebody: 一");
+}
