@@ -213,7 +213,11 @@ impl LiveWindow {
         let unanswered_key = live
             .update(cx, |live, _| live.end())
             .filter(|_| is_connected);
+        let was_composing = live.read(cx).comment_box().read(cx).is_composing(cx);
         self.grid.update(cx, |grid, cx| {
+            if was_composing {
+                grid.reset_the_input_method(window, cx);
+            }
             grid.stay_unless_the_key_to_the_end_was_sent();
             grid.take_the_site_back(unanswered_key, cx);
         });

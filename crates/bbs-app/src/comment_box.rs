@@ -9,6 +9,8 @@ use gpui_kit::component::{
     input::{Input, InputEvent, InputState, Paste},
 };
 
+#[cfg(windows)]
+use crate::composed_text;
 use crate::{
     bundled_font, comment::CommentKind, comment_sending::Draft, live_window, site::Encoding,
 };
@@ -56,8 +58,12 @@ impl CommentBox {
         self.field.read(cx).value()
     }
 
-    pub fn takes_keys(&self, window: &Window, cx: &App) -> bool {
-        self.focus_handle(cx).is_focused(window) && !self.field.read(cx).is_composing()
+    pub fn has_the_keyboard(&self, window: &Window, cx: &App) -> bool {
+        self.focus_handle(cx).is_focused(window)
+    }
+
+    pub fn is_composing(&self, cx: &App) -> bool {
+        self.field.read(cx).is_composing()
     }
 
     pub fn take(
@@ -119,7 +125,13 @@ impl Render for CommentBox {
                     .debug_selector(|| COMMENT_FIELD.to_owned())
                     .flex_1()
                     .min_w_0()
-                    .child(Input::new(&self.field).small()),
+                    .child(Input::new(&self.field).small())
+                    .map(|field| {
+                        #[cfg(windows)]
+                        let field = field
+                            .child(composed_text::keep_candidates_off_the_text_in(&self.field));
+                        field
+                    }),
             )
             .child(self.kinds(cx))
     }

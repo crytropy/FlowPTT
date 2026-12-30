@@ -10,15 +10,15 @@ use crate::win32_handle::win32_handle;
 
 const FIRST_CANDIDATE_LIST: u32 = 0;
 
-pub fn tell_the_input_method(cell: PixelRect, window: &Window) {
+pub fn tell_the_input_method(area: PixelRect, window: &Window) {
     let Some(handle) = win32_handle(window) else {
         return;
     };
     let area = RECT {
-        left: cell.x,
-        top: cell.y,
-        right: cell.x + cell.width,
-        bottom: cell.y + cell.height,
+        left: area.x,
+        top: area.y,
+        right: area.x + area.width,
+        bottom: area.y + area.height,
     };
     let composition = COMPOSITIONFORM {
         dwStyle: CFS_POINT,
@@ -46,7 +46,7 @@ pub fn tell_the_input_method(cell: PixelRect, window: &Window) {
             tracing::error!("could not tell the input method where the composition starts");
         }
         if !ImmSetCandidateWindow(context, &candidates).as_bool() {
-            tracing::error!("could not tell the input method which cell candidates keep off");
+            tracing::error!("could not tell the input method what candidates keep off");
         }
         let _ = ImmReleaseContext(handle, context);
     }

@@ -623,7 +623,7 @@ impl GridView {
         cx.notify();
     }
 
-    fn reset_the_input_method(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(crate) fn reset_the_input_method(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.is_resetting_the_input_method = true;
         cx.on_next_frame(window, |_, window, cx| {
             cx.on_next_frame(window, |this, _, cx| {

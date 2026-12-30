@@ -15,6 +15,8 @@ pub mod comment_sending;
 pub mod comment_update;
 #[cfg(windows)]
 mod composed_cell;
+#[cfg(windows)]
+mod composed_text;
 pub mod composition;
 #[cfg(windows)]
 pub mod credential_manager;

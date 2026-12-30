@@ -15,6 +15,7 @@ use crate::{
     comment_sending::Draft,
     comment_update::{CommentUpdate, Next, Stopped, Whereabouts},
     grid_view::{GridView, PATIENCE},
+    keys::bytes_for_key,
     session::Session,
     status_bar::status_bar,
 };
@@ -119,13 +120,19 @@ impl LiveMode {
     }
 
     fn take_key(&mut self, event: &KeystrokeEvent, window: &Window, cx: &mut Context<Self>) {
-        if !self.comment_box.read(cx).takes_keys(window, cx) {
+        let comment_box = self.comment_box.read(cx);
+        if !comment_box.has_the_keyboard(window, cx) {
             return;
         }
-        let scrolls = self.comments.update(cx, |comments, cx| {
-            comments.scrolls_with(&event.keystroke, cx)
-        });
-        if scrolls || event.keystroke.key == "tab" {
+        let stops_here = if comment_box.is_composing(cx) {
+            bytes_for_key(&event.keystroke).is_some()
+        } else {
+            let scrolls = self.comments.update(cx, |comments, cx| {
+                comments.scrolls_with(&event.keystroke, cx)
+            });
+            scrolls || event.keystroke.key == "tab"
+        };
+        if stops_here {
             cx.stop_propagation();
         }
     }

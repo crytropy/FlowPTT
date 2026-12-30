@@ -3,6 +3,7 @@ mod big5;
 mod choosing_a_site;
 mod closing;
 mod comment_prompts;
+mod composing_a_comment;
 mod input_method;
 mod keyboard;
 mod links;
