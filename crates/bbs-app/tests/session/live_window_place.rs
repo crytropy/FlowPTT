@@ -1,4 +1,5 @@
 use bbs_app::close_prompt::{CLOSE_BUTTON, KEEP_OPEN_BUTTON, PROMPT};
+use bbs_app::live_mode::PAUSE_BUTTON;
 use bbs_app::live_window::LIVE_MODE_BUTTON;
 use bbs_app::passwords::Passwords;
 use bbs_app::passwords_in_memory::PasswordsInMemory;
@@ -176,4 +177,22 @@ fn an_article_without_a_header_leaves_the_window_as_it_was(cx: &mut TestAppConte
     assert!(!reader.client.is_live());
     assert_eq!(reader.size(), size(px(1100.0), px(900.0)));
     assert_eq!(reader.client.cx.window_title().as_deref(), Some(TITLE));
+}
+
+#[gpui::test]
+fn the_way_out_of_live_mode_is_inside_the_window_at_every_size(cx: &mut TestAppContext) {
+    let site = Site::with(long_thread());
+    let mut reader = Reader::of_a_thread(&site, "", cx);
+    reader.enter();
+    for (width, height) in [(360.0, 600.0), (240.0, 200.0)] {
+        reader.client.resize_the_window(width, height);
+        let button = reader.client.cx.debug_bounds(LIVE_MODE_BUTTON).unwrap();
+        let pause = reader.client.cx.debug_bounds(PAUSE_BUTTON).unwrap();
+        for button in [button, pause] {
+            assert!(
+                button.left() >= px(0.0) && button.right() <= px(width),
+                "{button:?} in a window {width} wide"
+            );
+        }
+    }
 }

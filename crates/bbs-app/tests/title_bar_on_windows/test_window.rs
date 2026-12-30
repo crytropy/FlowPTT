@@ -116,6 +116,14 @@ impl TestWindow {
     }
 
     pub async fn open_connected_in_front(site: &FakeServer, cx: &mut AsyncApp) -> Self {
+        Self::open_connected_with(site, None, cx).await
+    }
+
+    pub async fn open_connected_with(
+        site: &FakeServer,
+        settings: Option<Entity<SettingsStore>>,
+        cx: &mut AsyncApp,
+    ) -> Self {
         let destination = Destination {
             options: ConnectOptions::new(site.endpoint()),
             site: Site::ptt(),
@@ -129,7 +137,14 @@ impl TestWindow {
         .await;
         let options = cx.update(|cx| titled_window::options(cx));
         let window = Self::open_showing(options, Rc::default(), cx, |window, cx| {
-            cx.new(|cx| LiveWindow::new(session, window, cx))
+            let passwords = cx.new(|_| Passwords::default());
+            cx.new(|cx| {
+                let mut live = LiveWindow::new(session, window, cx);
+                if let Some(settings) = settings {
+                    live.give_settings(settings, passwords, cx);
+                }
+                live
+            })
         })
         .await;
         window.bring_to_front(cx).await;
