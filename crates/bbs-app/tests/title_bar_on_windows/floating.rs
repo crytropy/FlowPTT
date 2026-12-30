@@ -290,6 +290,13 @@ pub async fn live_mode_stays_on_top_and_gives_the_place_back(cx: &mut AsyncApp) 
     assert_eq!(live.outer(), before);
     let place = reader.remembered().expect("the place is saved");
     assert_eq!((place.x, place.y), (floating.left, floating.top));
+    assert_eq!(
+        browser.window_over(&reader),
+        browser.0.win32,
+        "leaving live mode in the background covers the window in front"
+    );
+    live.bring_to_front(cx).await;
+    assert_eq!(browser.window_over(&reader), live.win32);
     browser.covers(&reader, cx).await;
     println!("the window left live mode at {before:?} and other windows cover it again");
 

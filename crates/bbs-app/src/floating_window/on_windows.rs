@@ -6,11 +6,12 @@ use windows::{
         UI::{
             HiDpi::GetDpiForWindow,
             WindowsAndMessaging::{
-                GetClientRect, GetWindowPlacement, GetWindowRect, HWND_NOTOPMOST, HWND_TOPMOST,
-                IsIconic, IsZoomed, SW_SHOWMAXIMIZED, SW_SHOWMINNOACTIVE, SW_SHOWNORMAL,
-                SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SetWindowPlacement,
-                SetWindowPos, ShowWindow, USER_DEFAULT_SCREEN_DPI, WINDOWPLACEMENT,
-                WPF_RESTORETOMAXIMIZED,
+                GWL_EXSTYLE, GetClientRect, GetForegroundWindow, GetWindowLongPtrW,
+                GetWindowPlacement, GetWindowRect, HWND_NOTOPMOST, HWND_TOPMOST, IsIconic,
+                IsZoomed, SW_SHOWMAXIMIZED, SW_SHOWMINNOACTIVE, SW_SHOWNORMAL, SWP_NOACTIVATE,
+                SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SetWindowPlacement, SetWindowPos, ShowWindow,
+                USER_DEFAULT_SCREEN_DPI, WINDOW_EX_STYLE, WINDOWPLACEMENT, WPF_RESTORETOMAXIMIZED,
+                WS_EX_TOPMOST,
             },
         },
     },
@@ -77,13 +78,14 @@ fn float_and_remember(window: Handle, remembered: Option<WindowPlace>) -> Result
     logged(move_to(window, corner, |scale_factor| {
         with_the_frame(window, size, scale_factor)
     }));
-    logged(set_on_top(window, HWND_TOPMOST));
+    logged(put_in_order(window, HWND_TOPMOST));
     before.frame_while_floating = logged(frame(window)).unwrap_or_default();
     Ok(before)
 }
 
 fn put_back(window: Handle, before: Before) -> Result<()> {
-    set_on_top(window, HWND_NOTOPMOST)?;
+    let in_front = unsafe { GetForegroundWindow() };
+    put_in_order(window, HWND_NOTOPMOST)?;
     if unsafe { IsIconic(window) }.as_bool() {
         return put_back_once_restored(window, before);
     }
@@ -102,7 +104,19 @@ fn put_back(window: Handle, before: Before) -> Result<()> {
     if before.was_maximized {
         let _ = unsafe { ShowWindow(window, SW_SHOWMAXIMIZED) };
     }
-    Ok(())
+    go_behind(window, in_front)
+}
+
+fn go_behind(window: Handle, in_front: Handle) -> Result<()> {
+    if in_front.is_invalid() || in_front == window || is_on_top(in_front) {
+        return Ok(());
+    }
+    put_in_order(window, in_front)
+}
+
+fn is_on_top(window: Handle) -> bool {
+    let style = unsafe { GetWindowLongPtrW(window, GWL_EXSTYLE) };
+    WINDOW_EX_STYLE(style as u32).contains(WS_EX_TOPMOST)
 }
 
 fn put_back_once_restored(window: Handle, before: Before) -> Result<()> {
@@ -151,9 +165,9 @@ fn move_to(
     Ok(())
 }
 
-fn set_on_top(window: Handle, order: Handle) -> Result<()> {
+fn put_in_order(window: Handle, after: Handle) -> Result<()> {
     let in_place = SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE;
-    unsafe { SetWindowPos(window, Some(order), 0, 0, 0, 0, in_place) }
+    unsafe { SetWindowPos(window, Some(after), 0, 0, 0, 0, in_place) }
 }
 
 fn is_restored(window: Handle) -> bool {
