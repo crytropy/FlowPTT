@@ -1,4 +1,4 @@
-use bbs_screen::{ROWS, ScreenModel};
+use bbs_screen::{Cell, DEFAULT_BACKGROUND, ROWS, ScreenModel};
 
 use crate::article_page::text_of;
 
@@ -11,7 +11,7 @@ const MARKS_OF_THE_KINDS: [char; 3] = ['推', '噓', '→'];
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum CommentPrompt {
     ForTheKind { offers_a_boo: bool },
-    ForTheContent,
+    ForTheContent { columns_of_the_field: Option<usize> },
     ToConfirm { content: String },
 }
 
@@ -30,7 +30,9 @@ impl CommentPrompt {
             Some(comment) => content_of(comment).map(|content| Self::ToConfirm {
                 content: content.to_owned(),
             }),
-            None => content_of(&prompt).map(|_| Self::ForTheContent),
+            None => content_of(&prompt).map(|_| Self::ForTheContent {
+                columns_of_the_field: columns_of_the_empty_field(page),
+            }),
         }
     }
 }
@@ -42,6 +44,14 @@ pub fn comment_to_confirm(page: &ScreenModel) -> Option<String> {
         .find_map(|row| before_the_question(&row).map(str::to_owned))
 }
 
+fn columns_of_the_empty_field(page: &ScreenModel) -> Option<usize> {
+    let is_in_a_field = |cell: &&Cell| cell.style.visible_background() != DEFAULT_BACKGROUND;
+    let (before, field) = page.rows()[ROW_OF_THE_PROMPT].split_at(page.cursor().column);
+    let columns = field.iter().take_while(is_in_a_field).count();
+    let starts_here = !before.iter().any(|cell| is_in_a_field(&cell));
+    (starts_here && columns > 0).then_some(columns)
+}
+
 fn before_the_question(row: &str) -> Option<&str> {
     row.rsplit_once(ASKS_TO_CONFIRM).map(|(comment, _)| comment)
 }
@@ -51,6 +61,7 @@ fn content_of(comment: &str) -> Option<&str> {
         .strip_prefix(MARKS_OF_THE_KINDS)?
         .trim_start()
         .split_once(':')?;
+    let author = author.trim_end();
     let is_a_name = !author.is_empty()
         && author
             .chars()

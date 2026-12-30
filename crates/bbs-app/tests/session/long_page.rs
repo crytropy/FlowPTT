@@ -90,6 +90,10 @@ impl Pager {
         pager
     }
 
+    pub(crate) fn return_to_the_article(&mut self) {
+        self.place = Place::Article;
+    }
+
     fn shown(&self) -> (Vec<&String>, usize) {
         let mut rows = Vec::new();
         let mut last = self.top;

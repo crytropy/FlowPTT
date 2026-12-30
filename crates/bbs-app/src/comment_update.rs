@@ -6,7 +6,7 @@ use crate::{
     article_header::{ArticleHeader, ListedArticle},
     article_page::{ArticlePage, PageRead, Place, ROWS_OF_TEXT, read_page},
     comment_list::{CommentList, Gap},
-    comment_sending::{CommentSending, Draft, Progress},
+    comment_sending::{CommentSending, Draft, Progress, Refusal},
     keys::{END, LEFT, PAGE_DOWN, PAGE_UP, RIGHT},
     long_page::{Expected, Joining, LongPage},
 };
@@ -45,9 +45,19 @@ impl Whereabouts {
 #[derive(Debug)]
 pub enum Next {
     Waits,
+    WaitsForTheRest,
     Sends(Cow<'static, [u8]>),
-    HasSentTheComment { next_key: &'static [u8] },
-    HasRead { article: LongPage, gap: Option<Gap> },
+    HasSentTheComment {
+        next_key: &'static [u8],
+    },
+    CommentWasRefused {
+        refusal: Refusal,
+        next_key: &'static [u8],
+    },
+    HasRead {
+        article: LongPage,
+        gap: Option<Gap>,
+    },
     GivesUp,
     Stops(Stopped),
 }
@@ -89,13 +99,24 @@ impl CommentUpdate {
         };
         let key = match Whereabouts::on(page, header)? {
             Whereabouts::InTheArticle => LEFT,
-            Whereabouts::OnTheList => update.key_on_the_list(),
+            Whereabouts::OnTheList => update.key_on_the_list(page),
         };
         Ok((update, key))
     }
 
     pub fn is_for_a_comment(&self) -> bool {
         self.is_for_a_comment
+    }
+
+    pub fn has_confirmed_the_comment(&self) -> bool {
+        matches!(&self.step, Step::SendingTheComment(sending) if sending.is_confirmed())
+    }
+
+    pub fn most_columns(&self) -> Option<usize> {
+        match &self.step {
+            Step::SendingTheComment(sending) => sending.most_columns(),
+            _ => None,
+        }
     }
 
     pub fn unanswered_key(&self) -> Option<&'static [u8]> {
@@ -115,10 +136,10 @@ impl CommentUpdate {
         }
     }
 
-    fn key_on_the_list(&mut self) -> &'static [u8] {
+    fn key_on_the_list(&mut self, list: &ScreenModel) -> &'static [u8] {
         let (step, key) = match self.comment.take() {
             Some(comment) => {
-                let (sending, key) = CommentSending::start(comment);
+                let (sending, key) = CommentSending::start(comment, list);
                 (Step::SendingTheComment(sending), key)
             }
             None => (Step::EnteringTheArticle, RIGHT),
@@ -130,19 +151,14 @@ impl CommentUpdate {
     pub fn follow(&mut self, page: &ScreenModel, list: &CommentList) -> Next {
         match &mut self.step {
             Step::LeavingTheArticle => match Whereabouts::on(page, &self.header) {
-                Ok(Whereabouts::OnTheList) => Next::Sends(self.key_on_the_list().into()),
+                Ok(Whereabouts::OnTheList) => Next::Sends(self.key_on_the_list(page).into()),
                 Err(Stopped::AnotherArticle) => Next::Stops(Stopped::AnotherArticle),
                 _ => Next::Waits,
             },
-            Step::SendingTheComment(sending) => match sending.follow(page, &self.header) {
-                Progress::Waits => Next::Waits,
-                Progress::Sends(keys) => Next::Sends(keys),
-                Progress::Sent => {
-                    self.step = Step::EnteringTheArticle;
-                    Next::HasSentTheComment { next_key: RIGHT }
-                }
-                Progress::Stops(why) => Next::Stops(why),
-            },
+            Step::SendingTheComment(sending) => {
+                let progress = sending.follow(page, &self.header);
+                self.go_on_after(progress)
+            }
             Step::EnteringTheArticle => match read_page(page) {
                 PageRead::Article(article)
                     if ArticleHeader::on(&article).as_ref() != Some(&self.header) =>
@@ -171,6 +187,36 @@ impl CommentUpdate {
                 PageRead::ArticleThatCannotBePlaced => Next::Stops(Stopped::UnknownPage),
                 PageRead::SomethingElse => Next::Waits,
             },
+        }
+    }
+
+    pub fn take_as_the_answer(&mut self, page: &ScreenModel) -> Next {
+        match &mut self.step {
+            Step::SendingTheComment(sending) => {
+                let progress = sending.take_as_the_answer(page, &self.header);
+                self.go_on_after(progress)
+            }
+            _ => Next::Waits,
+        }
+    }
+
+    fn go_on_after(&mut self, progress: Progress) -> Next {
+        match progress {
+            Progress::Waits => Next::Waits,
+            Progress::WaitsForTheRest => Next::WaitsForTheRest,
+            Progress::Sends(keys) => Next::Sends(keys),
+            Progress::Sent => {
+                self.step = Step::EnteringTheArticle;
+                Next::HasSentTheComment { next_key: RIGHT }
+            }
+            Progress::Refused(refusal) => {
+                self.step = Step::EnteringTheArticle;
+                Next::CommentWasRefused {
+                    refusal,
+                    next_key: RIGHT,
+                }
+            }
+            Progress::Stops(why) => Next::Stops(why),
         }
     }
 

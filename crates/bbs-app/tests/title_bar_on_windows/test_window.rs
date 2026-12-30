@@ -9,7 +9,7 @@ use bbs_app::grid_view::GridView;
 use bbs_app::live_window::LiveWindow;
 use bbs_app::paint_plan::Visible;
 use bbs_app::passwords::Passwords;
-use bbs_app::paste_prompt::ask_to_leave_out;
+use bbs_app::paste_prompt::{PASTING, ask_to_leave_out};
 use bbs_app::session::{ConnectionStatus, Session};
 use bbs_app::settings::Settings;
 use bbs_app::settings_page::{FirstShown, SettingsAccess};
@@ -84,7 +84,7 @@ impl Dialog {
             }
             Self::PastePrompt => {
                 let focus = window.focused(cx).expect("the grid has the keyboard");
-                ask_to_leave_out(&['한'], focus, |_| {}, window, cx);
+                ask_to_leave_out(&['한'], &PASTING, focus, |_, _| {}, window, cx);
             }
             Self::ClosePrompt => {
                 ask_to_close(|_| {}, window, cx);

@@ -18,13 +18,13 @@ use crate::{
     comment_update::Stopped,
     grid_view::GridView,
     keys::TextToSend,
-    live_mode::{LiveMode, ReadyToLeave},
+    live_mode::{LeftOver, LiveMode, ReadyToLeave},
     login::{
         AutomaticLogin, asks_for_the_account, asks_for_the_password, says_the_password_is_wrong,
     },
     lost_keyboard,
     passwords::{Password, Passwords, SavedPassword, StoreFailed},
-    paste_prompt::ask_to_leave_out,
+    paste_prompt::{PASTING, ask_to_leave_out},
     pasted_text::text_to_paste,
     session::{ConnectionStatus, Session},
     settings_page::SettingsAccess,
@@ -58,6 +58,7 @@ enum RefusedLogin {
 struct EndOfLiveMode {
     why: Stopped,
     article_number: usize,
+    keeps_unsent_text: bool,
 }
 
 pub struct LiveWindow {
@@ -65,6 +66,7 @@ pub struct LiveWindow {
     grid: Entity<GridView>,
     live_mode: Option<Entity<LiveMode>>,
     live_mode_ended: Option<EndOfLiveMode>,
+    left_over: LeftOver,
     settings: Option<SettingsAccess>,
     last_status: ConnectionStatus,
     saved_password: SavedPassword,
@@ -113,6 +115,7 @@ impl LiveWindow {
             grid,
             live_mode: None,
             live_mode_ended: None,
+            left_over: LeftOver::default(),
             settings: None,
             saved_password: SavedPassword::Missing,
             password_notice: None,
@@ -187,8 +190,16 @@ impl LiveWindow {
             }
         } else if self.can_enter_live_mode(cx) {
             self.grid.update(cx, |grid, cx| grid.go_to_the_end(cx));
-            let live =
-                cx.new(|cx| LiveMode::new(self.session.clone(), self.grid.clone(), window, cx));
+            let left_over = std::mem::take(&mut self.left_over);
+            let live = cx.new(|cx| {
+                LiveMode::new(
+                    self.session.clone(),
+                    self.grid.clone(),
+                    left_over,
+                    window,
+                    cx,
+                )
+            });
             cx.subscribe_in(&live, window, |this, _, why: &Stopped, window, cx| {
                 this.end_live_mode(*why, window, cx);
             })
@@ -209,6 +220,10 @@ impl LiveWindow {
         let Some(live) = self.live_mode.take() else {
             return;
         };
+        self.left_over = live.update(cx, |live, cx| live.left_over(cx));
+        if let Some(question) = live.update(cx, |live, _| live.take_the_question()) {
+            window.close_dialog_by_id(question, cx);
+        }
         let is_connected = self.session.read(cx).status() == ConnectionStatus::Connected;
         let unanswered_key = live
             .update(cx, |live, _| live.end())
@@ -233,6 +248,7 @@ impl LiveWindow {
             self.live_mode_ended = Some(EndOfLiveMode {
                 why,
                 article_number: self.grid.read(cx).article_number(),
+                keeps_unsent_text: !self.left_over.unsent.is_empty(),
             });
         }
     }
@@ -243,15 +259,24 @@ impl LiveWindow {
         }
     }
 
-    fn why_live_mode_ended(&self, cx: &App) -> Option<&'static str> {
+    fn why_live_mode_ended(&self, cx: &App) -> Option<String> {
         let ended = self.live_mode_ended.as_ref()?;
-        (ended.article_number == self.grid.read(cx).article_number()).then_some(match ended.why {
+        if ended.article_number != self.grid.read(cx).article_number() {
+            return None;
+        }
+        let why = match ended.why {
             Stopped::NoLastPage => "讀不到文章的最後一頁，已離開實況模式",
             Stopped::NoHeader => "讀不到文章的作者和標題，沒辦法自動更新，已離開實況模式",
             Stopped::UnknownPage => "PTT 換到認不出的頁面，已離開實況模式",
             Stopped::AnotherArticle => "列表的游標不在這篇文章上，已離開實況模式",
             Stopped::AnotherComment => "PTT 收到的推文跟打的不一樣，還沒送出，已離開實況模式",
-        })
+        };
+        let and_the_text = if ended.keeps_unsent_text {
+            "，沒送出的字下次進實況模式會放回輸入框"
+        } else {
+            ""
+        };
+        Some(format!("{why}{and_the_text}"))
     }
 
     pub fn connect_to(&mut self, site: &Site, window: &mut Window, cx: &mut Context<Self>) {
@@ -269,6 +294,7 @@ impl LiveWindow {
         }
         window.close_all_dialogs(cx);
         self.start_over(window, cx);
+        self.left_over.most_columns = None;
         self.session
             .update(cx, |session, cx| session.connect_to(site, cx));
         window.focus(&self.grid.focus_handle(cx), cx);
@@ -515,18 +541,25 @@ impl LiveWindow {
         } = text_to_paste(&text, self.session.read(cx).site().encoding());
         let session = self.session.clone();
         let grid = self.grid.clone();
-        let paste = move |cx: &mut App| {
+        let paste = move |_: &mut Window, cx: &mut App| {
             grid.update(cx, |grid, cx| grid.site_gets(&bytes, cx));
             session.update(cx, |session, cx| session.paste(&bytes, cx));
         };
         if without_code.is_empty() {
-            paste(cx);
+            paste(window, cx);
         } else {
             if !matches!(self.login, AutomaticLogin::WatchingForARefusal) {
                 self.login = AutomaticLogin::Over;
             }
             let grid = self.grid.focus_handle(cx);
-            self.paste_prompt = Some(ask_to_leave_out(&without_code, grid, paste, window, cx));
+            self.paste_prompt = Some(ask_to_leave_out(
+                &without_code,
+                &PASTING,
+                grid,
+                paste,
+                window,
+                cx,
+            ));
         }
     }
 
