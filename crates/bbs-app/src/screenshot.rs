@@ -30,7 +30,9 @@ pub use hidden_window::capture;
 pub use off_screen::capture;
 
 pub struct Shot {
+    pub pages_before: Vec<ScreenModel>,
     pub model: ScreenModel,
+    pub rows_to_scroll: f64,
     pub visible: Visible,
     pub selection: Option<Selection>,
     pub scale_factor: f32,
@@ -55,10 +57,18 @@ fn prepare(cx: &mut App) -> gpui::Result<()> {
 }
 
 fn window_content(shot: Shot, window: &mut Window, cx: &mut App) -> Entity<Root> {
-    let model = cx.new(|_| shot.model);
-    let grid = cx.new(|cx| GridView::new(model, cx).still(shot.visible));
+    let mut pages = shot.pages_before.into_iter().chain([shot.model]);
+    let model = cx.new(|_| pages.next().expect("there is a page to draw"));
+    let grid = cx.new(|cx| GridView::new(model.clone(), cx).still(shot.visible));
+    for page in pages {
+        model.update(cx, |model, _| *model = page);
+        grid.update(cx, |grid, cx| grid.follow_the_site(cx));
+    }
+    if shot.rows_to_scroll != 0.0 {
+        grid.update(cx, |grid, cx| grid.scroll_exactly(shot.rows_to_scroll, cx));
+    }
     if let Some(selection) = shot.selection {
-        grid.update(cx, |grid, cx| grid.select(selection, cx));
+        grid.update(cx, |grid, cx| grid.select_in_sight(selection, cx));
     }
     let store = cx.new(|_| SettingsStore::unsaved(shot.settings));
     grid_follows(&grid, &store, true, cx);

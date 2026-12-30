@@ -1,0 +1,160 @@
+use bbs_screen::{COLUMNS, Cell, Color, Glyph, Position, ROWS, Row, ScreenModel};
+
+pub const ROWS_OF_TEXT: usize = ROWS - 1;
+
+const STATUS_ROW: usize = ROWS - 1;
+const CURSOR_WHEN_THE_PAGE_IS_COMPLETE: Position = Position {
+    row: STATUS_ROW,
+    column: COLUMNS - 1,
+};
+const LONGEST_HEADER: usize = 5;
+const FIRST_COLUMN_OF_A_WRAP_MARK: usize = 70;
+const LAST_COLUMN_OF_A_FULL_ROW: usize = 76;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub struct Place {
+    pub line: usize,
+    pub part: usize,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PlacedRow {
+    pub place: Place,
+    pub cells: Row,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ArticlePage {
+    pub rows: Vec<PlacedRow>,
+    pub is_the_end: bool,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum PageRead {
+    SomethingElse,
+    ArticleThatCannotBePlaced,
+    Article(ArticlePage),
+}
+
+#[derive(Clone, Copy)]
+struct Status {
+    percent: usize,
+    first_line: usize,
+    last_line: usize,
+}
+
+pub fn read_page(page: &ScreenModel) -> PageRead {
+    if page.cursor() != CURSOR_WHEN_THE_PAGE_IS_COMPLETE {
+        return PageRead::SomethingElse;
+    }
+    let rows = page.rows();
+    let Some(status) = read_status(&text_of(&rows[STATUS_ROW])) else {
+        return PageRead::SomethingElse;
+    };
+    let text = &rows[..STATUS_ROW];
+    let is_the_end = status.percent == 100;
+    [has_a_wrap_mark, is_full]
+        .into_iter()
+        .find_map(|wraps| places(text, status, wraps))
+        .filter(|places| is_the_end || places.len() == text.len())
+        .map_or(PageRead::ArticleThatCannotBePlaced, |places| {
+            PageRead::Article(ArticlePage {
+                rows: places
+                    .into_iter()
+                    .zip(text)
+                    .map(|(place, cells)| PlacedRow {
+                        place,
+                        cells: *cells,
+                    })
+                    .collect(),
+                is_the_end,
+            })
+        })
+}
+
+pub fn text_of(row: &Row) -> String {
+    let text: String = row
+        .iter()
+        .filter_map(|cell| match cell.glyph {
+            Glyph::Narrow(character) | Glyph::WideLeft(character) => Some(character),
+            Glyph::WideRight(_) => None,
+        })
+        .collect();
+    text.trim_end().to_owned()
+}
+
+fn read_status(text: &str) -> Option<Status> {
+    let (_, rest) = text.trim_start().strip_prefix("瀏覽 第")?.split_once('(')?;
+    let (percent, rest) = rest.split_once("%)")?;
+    let (_, rest) = rest.split_once("目前顯示: 第 ")?;
+    let (first_line, rest) = rest.split_once('~')?;
+    let (last_line, _) = rest.split_once(" 行")?;
+    let number = |text: &str| text.trim().parse().ok();
+    let status = Status {
+        percent: number(percent)?,
+        first_line: number(first_line)?,
+        last_line: number(last_line)?,
+    };
+    (1..=status.last_line)
+        .contains(&status.first_line)
+        .then_some(status)
+}
+
+fn places(rows: &[Row], status: Status, wraps: fn(&Row) -> bool) -> Option<Vec<Place>> {
+    let mut next = Place {
+        line: status.first_line,
+        part: 0,
+    };
+    let mut places = Vec::with_capacity(rows.len());
+    for row in rows {
+        if next.line > status.last_line {
+            if !text_of(row).is_empty() {
+                return None;
+            }
+            continue;
+        }
+        places.push(next);
+        next = if wraps(row) || is_the_line_under_the_header(row, next) {
+            Place {
+                part: next.part + 1,
+                ..next
+            }
+        } else {
+            Place {
+                line: next.line + 1,
+                part: 0,
+            }
+        };
+    }
+    let has_every_line =
+        next.line > status.last_line || (next.line == status.last_line && next.part > 0);
+    has_every_line.then_some(places)
+}
+
+fn is_the_line_under_the_header(row: &Row, place: Place) -> bool {
+    place.line <= LONGEST_HEADER
+        && place.part == 0
+        && row[..LAST_COLUMN_OF_A_FULL_ROW].iter().all(|cell| {
+            matches!(cell.glyph, Glyph::WideLeft('─') | Glyph::WideRight('─'))
+                && cell.style.foreground == Color::Cyan
+        })
+}
+
+fn has_a_wrap_mark(row: &Row) -> bool {
+    last_character(row).is_some_and(|(column, cell)| {
+        column >= FIRST_COLUMN_OF_A_WRAP_MARK
+            && cell.glyph == Glyph::Narrow('\\')
+            && cell.style.visible_foreground() == Color::BrightWhite
+    })
+}
+
+fn is_full(row: &Row) -> bool {
+    last_character(row).is_some_and(|(column, _)| column >= LAST_COLUMN_OF_A_FULL_ROW)
+}
+
+fn last_character(row: &Row) -> Option<(usize, Cell)> {
+    row.iter()
+        .copied()
+        .enumerate()
+        .rfind(|(_, cell)| cell.glyph != Glyph::Narrow(' '))
+}

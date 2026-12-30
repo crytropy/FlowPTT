@@ -1,7 +1,9 @@
 use bbs_codec::encode_in;
 use gpui::{KeyDownEvent, Keystroke, Modifiers};
 
-use crate::site::Encoding;
+use crate::{article_reader::ScrollKey, site::Encoding};
+
+pub const SPACE: &str = " ";
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum CharacterKey {
@@ -22,6 +24,26 @@ pub fn bytes_for_key(keystroke: &Keystroke) -> Option<Vec<u8>> {
         (_, _, true) | (true, true, _) => None,
         (true, false, false) => ctrl_letter(&keystroke.key).map(|byte| vec![byte]),
         (false, shift, false) => named_key(&keystroke.key, shift).map(|bytes| bytes.to_vec()),
+    }
+}
+
+pub fn scroll_key(keystroke: &Keystroke) -> Option<ScrollKey> {
+    let Modifiers {
+        control,
+        alt,
+        shift,
+        platform,
+        function: _,
+    } = keystroke.modifiers;
+    if control || alt || shift || platform {
+        return None;
+    }
+    match keystroke.key.as_str() {
+        "pagedown" | "right" | "space" => Some(ScrollKey::PageDown),
+        "pageup" => Some(ScrollKey::PageUp),
+        "down" => Some(ScrollKey::LineDown),
+        "up" => Some(ScrollKey::LineUp),
+        _ => None,
     }
 }
 

@@ -1,6 +1,6 @@
 use std::collections::HashMap;
 
-use bbs_screen::DEFAULT_BACKGROUND;
+use bbs_screen::{DEFAULT_BACKGROUND, ROWS};
 use gpui::{
     App, Bounds, ContentMask, Element, ElementId, ElementInputHandler, Entity, Focusable, FontId,
     GlobalElementId, Hitbox, HitboxBehavior, Hsla, InspectorElementId, LayoutId, PathBuilder,
@@ -8,8 +8,9 @@ use gpui::{
     size,
 };
 
+use crate::article_page::ROWS_OF_TEXT;
 use crate::grid_placement::GridPlacement;
-use crate::grid_view::GridView;
+use crate::grid_view::{GridView, rows_in_sight};
 use crate::look::Look;
 use crate::mouse_selection::{HIGHLIGHT_RGBA, follow_the_mouse};
 use crate::paint_plan::{
@@ -35,9 +36,15 @@ impl GridElement {
 
 pub struct PreparedGrid {
     placement: GridPlacement,
+    parts: Vec<Part>,
+    hitbox: Hitbox,
+}
+
+struct Part {
+    placement: GridPlacement,
+    visible_in: Option<Bounds<Pixels>>,
     plan: PaintPlan,
     highlight: Vec<PixelRect>,
-    hitbox: Hitbox,
 }
 
 impl Element for GridElement {
@@ -80,10 +87,50 @@ impl Element for GridElement {
         let placement =
             GridPlacement::with_font_up_to(look.font_size, bounds, window.scale_factor());
         let page = view.shown_page(cx);
+        let metrics = placement.metrics;
+        let parts =
+            match view.long_page(cx) {
+                None => vec![Part {
+                    placement,
+                    visible_in: None,
+                    plan: PaintPlan::new(look.palette, &page, metrics, self.visible),
+                    highlight: view
+                        .mouse_selection
+                        .highlight(page.as_ref(), 0..ROWS, metrics),
+                }],
+                Some((long, top)) => {
+                    let in_sight = rows_in_sight(top);
+                    let hidden = ((top - top.floor()) * f64::from(metrics.line_height)).round();
+                    let rows = in_sight
+                        .clone()
+                        .enumerate()
+                        .filter_map(|(row, number)| Some((row, long.row(number)?)));
+                    let status_row = [(ROWS_OF_TEXT, &page.rows()[ROWS_OF_TEXT])];
+                    vec![
+                        Part {
+                            placement: placement.moved_up(hidden as i32),
+                            visible_in: Some(placement.bounds(PixelRect {
+                                x: 0,
+                                y: 0,
+                                width: metrics.grid_width(),
+                                height: metrics.line_height * ROWS_OF_TEXT as i32,
+                            })),
+                            plan: PaintPlan::of_rows(rows, metrics, self.visible),
+                            highlight: view.mouse_selection.highlight(long, in_sight, metrics),
+                        },
+                        Part {
+                            placement,
+                            visible_in: None,
+                            plan: PaintPlan::of_rows(status_row, metrics, self.visible)
+                                .with_cursor(look.palette, &page, metrics, self.visible),
+                            highlight: vec![],
+                        },
+                    ]
+                }
+            };
         PreparedGrid {
             placement,
-            plan: PaintPlan::new(look.palette, &page, placement.metrics, self.visible),
-            highlight: view.mouse_selection.highlight(&page, placement.metrics),
+            parts,
             hitbox: window.insert_hitbox(bounds, HitboxBehavior::Normal),
         }
     }
@@ -96,8 +143,7 @@ impl Element for GridElement {
         _request_layout: &mut (),
         PreparedGrid {
             placement,
-            plan,
-            highlight,
+            parts,
             hitbox,
         }: &mut PreparedGrid,
         window: &mut Window,
@@ -119,26 +165,36 @@ impl Element for GridElement {
         }
         follow_the_mouse(&self.typed_into, *placement, hitbox.clone(), window);
         let look = self.typed_into.read(cx).look().clone();
+        window.paint_quad(fill(bounds, look.hsla(DEFAULT_BACKGROUND)));
+        for part in parts {
+            let mask = part.visible_in.map(|bounds| ContentMask { bounds });
+            window.with_content_mask(mask, |window| part.paint(&look, window));
+        }
+    }
+}
+
+impl Part {
+    fn paint(&self, look: &Look, window: &mut Window) {
         let hsla = |color| look.hsla(color);
+        let placement = self.placement;
         let painter = GridPainter {
-            look: &look,
-            placement: *placement,
+            look,
+            placement,
             font_size: placement.length(placement.metrics.font_size()),
         };
-        window.paint_quad(fill(bounds, hsla(DEFAULT_BACKGROUND)));
-        for (rect, color) in &plan.backgrounds {
+        for (rect, color) in &self.plan.backgrounds {
             window.paint_quad(fill(placement.bounds(*rect), hsla(*color)));
         }
-        for shape in &plan.shapes {
+        for shape in &self.plan.shapes {
             painter.paint_shape(shape, window);
         }
-        for run in &plan.text_runs {
+        for run in &self.plan.text_runs {
             painter.paint_text_run(run, window);
         }
-        for rect in highlight {
+        for rect in &self.highlight {
             window.paint_quad(fill(placement.bounds(*rect), rgba(HIGHLIGHT_RGBA)));
         }
-        for (line, color) in &plan.cursor {
+        for (line, color) in &self.plan.cursor {
             window.paint_quad(fill(placement.bounds(*line), hsla(*color)));
         }
     }

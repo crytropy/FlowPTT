@@ -6,5 +6,5 @@ mod snapshot;
 
 pub use color::{Color, DEFAULT_BACKGROUND, Style};
 pub use event::{EraseRange, ScreenEvent};
-pub use model::{COLUMNS, Cell, Glyph, Position, ROWS, ScreenModel};
+pub use model::{COLUMNS, Cell, Cells, Glyph, Position, ROWS, Row, ScreenModel};
 pub use selection::Selection;

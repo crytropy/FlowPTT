@@ -41,7 +41,7 @@ impl Client<'_> {
             .simulate_mouse_up(point, MouseButton::Left, Modifiers::none());
     }
 
-    fn drag(&mut self, from: Position, to: Position) {
+    pub(crate) fn drag(&mut self, from: Position, to: Position) {
         let (from, to) = (self.middle_of(from), self.middle_of(to));
         self.mouse_down(from);
         self.mouse_move(to);
@@ -66,7 +66,7 @@ impl Client<'_> {
         (copied != ALREADY_ON_THE_CLIPBOARD).then_some(copied)
     }
 
-    fn copied(&mut self) -> Option<String> {
+    pub(crate) fn copied(&mut self) -> Option<String> {
         self.copied_with("ctrl-shift-c")
     }
 }

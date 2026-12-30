@@ -26,18 +26,30 @@ pub struct Cell {
 }
 
 impl Cell {
-    pub(crate) const BLANK: Cell = Cell {
+    pub const BLANK: Cell = Cell {
         glyph: Glyph::Narrow(' '),
         style: Style::DEFAULT,
     };
 }
 
+pub type Row = [Cell; COLUMNS];
+
+pub trait Cells {
+    fn cell(&self, position: Position) -> Cell;
+}
+
+impl Cells for ScreenModel {
+    fn cell(&self, position: Position) -> Cell {
+        self.rows[position.row][position.column]
+    }
+}
+
 const WHOLE_GRID: RangeInclusive<usize> = 0..=ROWS - 1;
-const BLANK_ROW: [Cell; COLUMNS] = [Cell::BLANK; COLUMNS];
+const BLANK_ROW: Row = [Cell::BLANK; COLUMNS];
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ScreenModel {
-    rows: [[Cell; COLUMNS]; ROWS],
+    rows: [Row; ROWS],
     cursor: Position,
     wraps: bool,
     wrap_pending: bool,
@@ -63,6 +75,10 @@ impl ScreenModel {
 
     pub fn cell(&self, position: Position) -> Cell {
         self.rows[position.row][position.column]
+    }
+
+    pub fn rows(&self) -> &[Row; ROWS] {
+        &self.rows
     }
 
     pub fn cursor(&self) -> Position {

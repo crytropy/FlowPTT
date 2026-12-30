@@ -19,11 +19,15 @@ usage:
                  [--select ROW,COLUMN-ROW,COLUMN]
                  [--settings SETTINGS.toml] [--settings-page] [--title-bar]
                  [--site-list | --site-form | --site-removal]
-                 [--replay RECORDING [--at MILLIS]] OUT.png
+                 [--replay RECORDING [--at MILLIS] [--from MILLIS]] [--scroll ROWS]
+                 OUT.png
       Draws a page in the background and saves it as a PNG.
       Without --replay, it is the fake page.
       With --replay, it is the page RECORDING ends on. With --at, the replay stops after the
       packets of that time (the first number on each line of RECORDING).
+      With --from, every page from that time on is read in turn, so the pages of an article
+      are joined into a long page.
+      With --scroll, a long page is then scrolled by ROWS, up when negative. It can be 1.5.
       FACTOR is the display scale: 1 (default), 1.25, 1.5, 2...
       WIDTHxHEIGHT is the size of the picture in pixels. Without --size, it is what the first
       window of bbs-app measures at that scale.
@@ -49,6 +53,8 @@ struct Request {
     title_bar: bool,
     recording: Option<PathBuf>,
     until: Option<Duration>,
+    from: Option<Duration>,
+    rows_to_scroll: f64,
     path: PathBuf,
 }
 
@@ -63,6 +69,8 @@ fn parse(mut arguments: impl Iterator<Item = String>) -> Option<Request> {
     let mut title_bar = false;
     let mut recording = None;
     let mut until = None;
+    let mut from = None;
+    let mut rows_to_scroll = 0.0;
     let mut path = None;
     while let Some(argument) = arguments.next() {
         match argument.as_str() {
@@ -83,12 +91,14 @@ fn parse(mut arguments: impl Iterator<Item = String>) -> Option<Request> {
             "--title-bar" => title_bar = true,
             "--replay" => recording = Some(PathBuf::from(arguments.next()?)),
             "--at" => until = Some(Duration::from_millis(arguments.next()?.parse().ok()?)),
+            "--from" => from = Some(Duration::from_millis(arguments.next()?.parse().ok()?)),
+            "--scroll" => rows_to_scroll = arguments.next()?.parse().ok()?,
             flag if flag.starts_with("--") => return None,
             _ if path.is_some() => return None,
             out => path = Some(PathBuf::from(out)),
         }
     }
-    let stops_without_a_recording = until.is_some() && recording.is_none();
+    let stops_without_a_recording = (until.is_some() || from.is_some()) && recording.is_none();
     if stops_without_a_recording || !(0.5..=4.0).contains(&scale_factor) {
         return None;
     }
@@ -103,6 +113,8 @@ fn parse(mut arguments: impl Iterator<Item = String>) -> Option<Request> {
         title_bar,
         recording,
         until,
+        from,
+        rows_to_scroll,
         path: path?,
     })
 }
@@ -126,11 +138,22 @@ fn parse_selection(text: &str) -> Option<Selection> {
     Some(Selection::between(position(one)?, position(other)?))
 }
 
-fn replayed_page(path: &Path, until: Duration) -> Result<ScreenModel> {
+fn replayed_pages(
+    path: &Path,
+    from: Option<Duration>,
+    until: Duration,
+) -> Result<Vec<ScreenModel>> {
     let in_recording = || path.display().to_string();
     let text = std::fs::read_to_string(path).with_context(in_recording)?;
     let recording = Recording::parse(&text).with_context(in_recording)?;
-    Ok(replay_until(&recording, until).model)
+    let from = from.unwrap_or(until);
+    let last = recording.chunks_until(until).count();
+    Ok(recording
+        .chunks_until(until)
+        .enumerate()
+        .filter(|(index, chunk)| chunk.at >= from || index + 1 == last)
+        .map(|(_, chunk)| replay_until(&recording, chunk.at).model)
+        .collect())
 }
 
 fn settings_in(path: &Path) -> Result<Settings> {
@@ -142,12 +165,14 @@ fn settings_in(path: &Path) -> Result<Settings> {
 }
 
 fn run(request: &Request) -> Result<()> {
-    let page = match &request.recording {
-        Some(path) => replayed_page(path, request.until.unwrap_or(Duration::MAX))?,
-        None => fake_page(),
+    let mut pages = match &request.recording {
+        Some(path) => replayed_pages(path, request.from, request.until.unwrap_or(Duration::MAX))?,
+        None => vec![fake_page()],
     };
     let shot = Shot {
-        model: page,
+        model: pages.pop().unwrap_or_default(),
+        pages_before: pages,
+        rows_to_scroll: request.rows_to_scroll,
         visible: request.visible,
         selection: request.selection,
         settings: match &request.settings {

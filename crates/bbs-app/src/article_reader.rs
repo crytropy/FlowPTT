@@ -1,0 +1,410 @@
+use bbs_screen::ScreenModel;
+
+use crate::{
+    article_page::{ArticlePage, PageRead, Place, ROWS_OF_TEXT, read_page, text_of},
+    long_page::{Expected, Joining, LongPage},
+};
+
+pub const PAGE_DOWN: &[u8] = b"\x1b[6~";
+pub const PAGE_UP: &[u8] = b"\x1b[5~";
+
+const FIRST_CHARACTER_OF_LISTS_AND_MENUS: char = '【';
+const ROWS_PER_PAGE_KEY: f64 = ROWS_OF_TEXT as f64 - 1.0;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ScrollKey {
+    PageDown,
+    PageUp,
+    LineDown,
+    LineUp,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum Pressed {
+    BelongsToTheSite,
+    Scrolled { to_send: Option<Vec<u8>> },
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Direction {
+    Up,
+    Down,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Edge {
+    Top,
+    End,
+}
+
+struct Asked {
+    direction: Direction,
+    answers_owed: usize,
+    gave_up: bool,
+}
+
+struct SitePage {
+    first: Place,
+    first_row: String,
+    is_the_end: bool,
+}
+
+impl SitePage {
+    fn of(page: &ArticlePage) -> Self {
+        Self {
+            first: page.rows[0].place,
+            first_row: text_of(&page.rows[0].cells),
+            is_the_end: page.is_the_end,
+        }
+    }
+}
+
+struct Reading {
+    long: LongPage,
+    piece_above_a_gap: Option<LongPage>,
+    site: SitePage,
+    top: f64,
+    still_to_scroll: f64,
+    wants: Option<Direction>,
+    asked: Option<Asked>,
+    site_has_a_key_to_answer: bool,
+    edge_to_reach: Option<Edge>,
+    key_for_the_last_page: Option<Vec<u8>>,
+    is_shown: bool,
+    was_interrupted: bool,
+}
+
+#[derive(Default)]
+pub struct ArticleReader {
+    reading: Option<Reading>,
+}
+
+impl ArticleReader {
+    pub fn long_page(&self) -> Option<(&LongPage, f64)> {
+        self.reading
+            .as_ref()
+            .filter(|reading| reading.is_shown)
+            .map(|reading| (&reading.long, reading.top))
+    }
+
+    pub fn follow(&mut self, page: &ScreenModel) -> Option<Vec<u8>> {
+        match read_page(page) {
+            PageRead::Article(page) => {
+                let went_on = self
+                    .reading
+                    .as_mut()
+                    .is_some_and(|reading| reading.take(&page));
+                if !went_on {
+                    self.reading = Some(Reading::starting_with(page));
+                }
+                self.next_key()
+            }
+            PageRead::ArticleThatCannotBePlaced => {
+                self.reading = None;
+                None
+            }
+            PageRead::SomethingElse => {
+                if let Some(reading) = &mut self.reading
+                    && !reading.waits_only_for_its_own_page()
+                {
+                    reading.is_shown = false;
+                    reading.was_interrupted = true;
+                    if reading.was_left_for(page) {
+                        self.reading = None;
+                    }
+                }
+                None
+            }
+        }
+    }
+
+    pub fn press(&mut self, key: ScrollKey, bytes: &[u8]) -> Pressed {
+        let Some(reading) = &mut self.reading else {
+            return Pressed::BelongsToTheSite;
+        };
+        if !reading.is_shown || reading.site_has_a_key_to_answer {
+            return Pressed::BelongsToTheSite;
+        }
+        let rows = match key {
+            ScrollKey::PageDown => ROWS_PER_PAGE_KEY,
+            ScrollKey::PageUp => -ROWS_PER_PAGE_KEY,
+            ScrollKey::LineDown => 1.0,
+            ScrollKey::LineUp => -1.0,
+        };
+        if rows > 0.0 && reading.is_at_the_very_end() {
+            if reading.site.is_the_end {
+                return Pressed::BelongsToTheSite;
+            }
+            reading.key_for_the_last_page = Some(bytes.to_vec());
+        } else {
+            reading.top = reading.top.round();
+            reading.scroll_by(rows);
+        }
+        Pressed::Scrolled {
+            to_send: self.next_key(),
+        }
+    }
+
+    pub fn scroll_by(&mut self, rows: f64) -> Option<Vec<u8>> {
+        let reading = self.reading.as_mut().filter(|reading| reading.is_shown)?;
+        reading.scroll_by(rows);
+        self.next_key()
+    }
+
+    pub fn site_gets(&mut self, bytes: &[u8]) {
+        if let Some(reading) = &mut self.reading {
+            reading.site_gets(bytes);
+        }
+    }
+
+    pub fn stop_waiting(&mut self, page: &ScreenModel) {
+        if let Some(reading) = &mut self.reading {
+            reading.site_has_a_key_to_answer = false;
+            reading.wants = None;
+            reading.still_to_scroll = 0.0;
+            reading.key_for_the_last_page = None;
+            if let Some(asked) = &mut reading.asked {
+                asked.gave_up = true;
+            }
+        }
+        if read_page(page) == PageRead::SomethingElse {
+            self.follow(page);
+        }
+    }
+
+    fn next_key(&mut self) -> Option<Vec<u8>> {
+        let reading = self.reading.as_mut()?;
+        if !reading.is_shown || reading.site_has_a_key_to_answer || reading.is_waiting() {
+            return None;
+        }
+        if reading.site.is_the_end
+            && let Some(key) = reading.key_for_the_last_page.take()
+        {
+            reading.site_gets(&key);
+            return Some(key);
+        }
+        let direction = reading.direction_to_ask_for()?;
+        reading.ask_for(direction);
+        Some(match direction {
+            Direction::Down => PAGE_DOWN.to_vec(),
+            Direction::Up => PAGE_UP.to_vec(),
+        })
+    }
+}
+
+impl Reading {
+    fn starting_with(page: ArticlePage) -> Self {
+        let site = SitePage::of(&page);
+        let long = LongPage::starting_with(page);
+        Self {
+            top: long.highest_top() as f64,
+            long,
+            piece_above_a_gap: None,
+            site,
+            still_to_scroll: 0.0,
+            wants: None,
+            asked: None,
+            site_has_a_key_to_answer: false,
+            edge_to_reach: None,
+            key_for_the_last_page: None,
+            is_shown: true,
+            was_interrupted: false,
+        }
+    }
+
+    fn is_waiting(&self) -> bool {
+        self.asked.as_ref().is_some_and(|asked| !asked.gave_up)
+    }
+
+    fn waits_only_for_its_own_page(&self) -> bool {
+        self.is_waiting() && !self.site_has_a_key_to_answer
+    }
+
+    fn was_left_for(&self, page: &ScreenModel) -> bool {
+        let first_row = text_of(&page.rows()[0]);
+        first_row.starts_with(FIRST_CHARACTER_OF_LISTS_AND_MENUS)
+            && first_row != self.site.first_row
+    }
+
+    fn take(&mut self, page: &ArticlePage) -> bool {
+        let expected = if self.was_interrupted {
+            Expected::SomeChangedLines
+        } else {
+            Expected::TheSameText
+        };
+        let has_moved = page.rows[0].place != self.site.first;
+        let was_asked_for = has_moved && self.is_the_page_asked_for(page);
+        let went_on = match self.long.join(page, expected) {
+            Joining::Joined => {
+                self.close_the_gap(page);
+                true
+            }
+            Joining::NothingInCommon if was_asked_for => self.keep_above_the_gap(page),
+            Joining::NothingInCommon | Joining::DifferentText => false,
+        };
+        if !went_on {
+            return false;
+        }
+        self.site = SitePage::of(page);
+        if was_asked_for {
+            self.count_an_answer();
+        } else if has_moved {
+            self.go_where_the_site_is();
+        }
+        if !was_asked_for {
+            self.site_has_a_key_to_answer = false;
+        }
+        self.is_shown = true;
+        self.was_interrupted = false;
+        self.settle();
+        true
+    }
+
+    fn is_the_page_asked_for(&self, page: &ArticlePage) -> bool {
+        let first = page.rows[0].place;
+        let reaches_the_edge_of_a_key = match self.edge_to_reach {
+            Some(Edge::End) => page.is_the_end,
+            Some(Edge::Top) => first.line == 1,
+            None => false,
+        };
+        !(self.site_has_a_key_to_answer && reaches_the_edge_of_a_key)
+            && match self.asked.as_ref().map(|asked| asked.direction) {
+                Some(Direction::Down) => first > self.site.first,
+                Some(Direction::Up) => first < self.site.first,
+                None => false,
+            }
+    }
+
+    fn count_an_answer(&mut self) {
+        if let Some(asked) = &mut self.asked {
+            asked.answers_owed -= 1;
+            if asked.answers_owed == 0 {
+                self.asked = None;
+            }
+        }
+    }
+
+    fn go_where_the_site_is(&mut self) {
+        if let Some(number) = self.long.number_of(self.site.first) {
+            self.top = number as f64;
+        }
+        self.asked = None;
+        self.forget_the_last_scroll();
+    }
+
+    fn forget_the_last_scroll(&mut self) {
+        self.still_to_scroll = 0.0;
+        self.wants = None;
+        self.key_for_the_last_page = None;
+        self.piece_above_a_gap = None;
+    }
+
+    fn keep_above_the_gap(&mut self, page: &ArticlePage) -> bool {
+        if page.rows[page.rows.len() - 1].place >= self.long.first_place() {
+            return false;
+        }
+        match &mut self.piece_above_a_gap {
+            Some(piece) => piece.join(page, Expected::TheSameText) == Joining::Joined,
+            None => {
+                self.piece_above_a_gap = Some(LongPage::starting_with(page.clone()));
+                true
+            }
+        }
+    }
+
+    fn close_the_gap(&mut self, page: &ArticlePage) {
+        if let Some(mut piece) = self.piece_above_a_gap.take()
+            && piece.join(page, Expected::TheSameText) == Joining::Joined
+        {
+            let _ = self.long.join(&piece.as_page(), Expected::TheSameText);
+        }
+    }
+
+    fn scroll_by(&mut self, rows: f64) {
+        self.edge_to_reach = None;
+        self.key_for_the_last_page = None;
+        if rows * self.still_to_scroll < 0.0 {
+            self.still_to_scroll = 0.0;
+        }
+        self.still_to_scroll += rows;
+        self.wants = Some(if rows > 0.0 {
+            Direction::Down
+        } else {
+            Direction::Up
+        });
+        self.settle();
+    }
+
+    fn settle(&mut self) {
+        let highest = self.long.highest_top() as f64;
+        let lowest = self.long.lowest_top() as f64;
+        let wanted = self.top + self.still_to_scroll;
+        self.top = wanted.clamp(highest, lowest);
+        let beyond = wanted - self.top;
+        self.still_to_scroll = if (beyond < 0.0 && self.long.starts_at_the_top())
+            || (beyond > 0.0 && self.long.reaches_the_end())
+        {
+            0.0
+        } else {
+            beyond.clamp(-ROWS_PER_PAGE_KEY, ROWS_PER_PAGE_KEY)
+        };
+        match self.edge_to_reach {
+            Some(Edge::End) if self.long.reaches_the_end() => self.top = lowest,
+            Some(Edge::Top) if self.long.starts_at_the_top() => self.top = highest,
+            _ => {}
+        }
+    }
+
+    fn is_at_the_very_end(&self) -> bool {
+        self.long.reaches_the_end() && self.top >= self.long.lowest_top() as f64
+    }
+
+    fn site_gets(&mut self, bytes: &[u8]) {
+        self.forget_the_last_scroll();
+        let reaches_the_article = self.is_shown && !self.site_has_a_key_to_answer;
+        let (edge, is_already_there) = match bytes {
+            _ if !reaches_the_article => (None, false),
+            b"\x1b[4~" | b"$" | b"G" => (Some(Edge::End), self.site.is_the_end),
+            b"\x1b[1~" | b"0" | b"g" => (Some(Edge::Top), self.site.first.line == 1),
+            _ => (None, false),
+        };
+        self.edge_to_reach = edge;
+        if !is_already_there || self.is_waiting() {
+            self.site_has_a_key_to_answer = true;
+        }
+        self.settle();
+    }
+
+    fn direction_to_ask_for(&mut self) -> Option<Direction> {
+        if self.piece_above_a_gap.is_some() || self.key_for_the_last_page.is_some() {
+            return Some(Direction::Down);
+        }
+        let less_than_a_page = |rows: f64| rows < ROWS_OF_TEXT as f64;
+        let is_needed = match self.wants? {
+            Direction::Down => {
+                !self.long.reaches_the_end()
+                    && less_than_a_page(self.long.lowest_top() as f64 - self.top)
+            }
+            Direction::Up => {
+                !self.long.starts_at_the_top()
+                    && less_than_a_page(self.top - self.long.highest_top() as f64)
+            }
+        };
+        if !is_needed {
+            self.wants = None;
+        }
+        self.wants
+    }
+
+    fn ask_for(&mut self, direction: Direction) {
+        let still_owed = match &self.asked {
+            Some(asked) if asked.direction == direction => asked.answers_owed,
+            _ => 0,
+        };
+        self.asked = Some(Asked {
+            direction,
+            answers_owed: still_owed + 1,
+            gave_up: false,
+        });
+    }
+}

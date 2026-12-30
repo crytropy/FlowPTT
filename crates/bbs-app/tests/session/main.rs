@@ -3,6 +3,7 @@ mod closing;
 mod input_method;
 mod keyboard;
 mod logging_in;
+mod long_page;
 mod over_ssh;
 mod pasting;
 mod saved_password;

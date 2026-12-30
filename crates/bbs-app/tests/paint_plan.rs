@@ -863,10 +863,10 @@ fn only_characters_with_ink_count_as_blinking_text() {
     model.put_narrow(at(0, 0), 'a', Style::default());
     model.put_narrow(at(0, 1), ' ', blinking(Style::default()));
     put_wide_text(&mut model, at(0, 2), "\u{3000}", blinking(Style::default()));
-    assert!(!has_blinking_text(&model));
+    assert!(!has_blinking_text(model.rows()));
 
     model.put_wide(at(5, 5), '雙', Style::default(), blinking(Style::default()));
-    assert!(has_blinking_text(&model));
+    assert!(has_blinking_text(model.rows()));
 }
 
 #[test]
