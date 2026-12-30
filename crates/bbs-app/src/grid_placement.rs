@@ -10,7 +10,32 @@ pub struct GridPlacement {
     scale_factor: f32,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Room {
+    pub columns: usize,
+    pub rows: f64,
+}
+
 impl GridPlacement {
+    pub fn filling(font_size: u16, available: Bounds<Pixels>, scale_factor: f32) -> (Self, Room) {
+        let device = |length: Pixels| (f32::from(length) * scale_factor).round() as i32;
+        let metrics = CellMetrics::with_font_size(f32::from(font_size) * scale_factor);
+        let width = device(available.size.width);
+        let room = Room {
+            columns: (width / metrics.cell_width).max(0) as usize,
+            rows: f64::from(device(available.size.height)) / f64::from(metrics.line_height),
+        };
+        let placement = Self {
+            metrics,
+            origin: (
+                device(available.origin.x) + width % metrics.cell_width / 2,
+                device(available.origin.y),
+            ),
+            scale_factor,
+        };
+        (placement, room)
+    }
+
     pub fn within(available: Bounds<Pixels>, scale_factor: f32) -> Self {
         Self::with_font_up_to(None, available, scale_factor)
     }

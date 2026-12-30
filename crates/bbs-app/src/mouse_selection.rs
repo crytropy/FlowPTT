@@ -1,7 +1,7 @@
 use bbs_screen::{Cells, Position, Selection};
 use gpui::{
     App, Entity, Hitbox, KeyBinding, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent,
-    Pixels, Point, ScrollDelta, ScrollEvent, Window,
+    Pixels, Point, Window,
 };
 
 use crate::{
@@ -9,6 +9,7 @@ use crate::{
     grid_view::GridView,
     long_page::RowInSight,
     paint_plan::{CellMetrics, PixelRect},
+    wheel::{RowsTurned, follow_the_wheel},
 };
 
 pub const KEY_CONTEXT: &str = "Grid";
@@ -171,19 +172,11 @@ pub fn follow_the_mouse(
             }
         }
     });
-    window.on_mouse_event({
-        let grid = grid.clone();
-        move |event: &ScrollEvent, phase, window, cx| {
-            if !phase.bubble() || !wheel_hitbox.should_handle_scroll(window) {
-                return;
-            }
-            grid.update(cx, |grid, cx| match event.delta {
-                ScrollDelta::Lines(lines) => grid.scroll_smoothly(-f64::from(lines.y), cx),
-                ScrollDelta::Pixels(pixels) => {
-                    let rows = pixels.y / placement.length(placement.metrics.line_height);
-                    grid.scroll_exactly(-f64::from(rows), cx);
-                }
-            });
-        }
+    let grid = grid.clone();
+    follow_the_wheel(placement, wheel_hitbox, window, move |rows, cx| {
+        grid.update(cx, |grid, cx| match rows {
+            RowsTurned::Smoothly(rows) => grid.scroll_smoothly(rows, cx),
+            RowsTurned::Exactly(rows) => grid.scroll_exactly(rows, cx),
+        });
     });
 }

@@ -1,3 +1,5 @@
+mod big5;
+
 use std::collections::HashMap;
 use std::io::{Read, Seek};
 use std::ops::Range;
@@ -9,6 +11,7 @@ use std::time::{Duration, Instant};
 
 use bbs_net::recording::{Chunk, Recording};
 use bbs_net::test_support::{RecordedPage, login_recording_path};
+use big5::big5;
 use image::RgbaImage;
 
 const BLACK: [u8; 4] = [0, 0, 0, 255];
@@ -851,4 +854,109 @@ fn the_settings_page_covers_the_middle_of_the_grid() {
         .filter(|(x, y)| differs(*x, *y))
         .count();
     assert!(changed > 20_000, "only {changed} pixels changed");
+}
+
+const LIVE_ROWS: [&str; 7] = [
+    "\x1b[1;37m推 \x1b[33msomebody\x1b[m\x1b[33m: 石頭 總之先自拍\x1b[m\x1b[68G12/30 16:36",
+    "\x1b[1;31m噓 \x1b[33manotherone\x1b[m\x1b[33m: 這段很長的推文會照視窗的寬度折成好幾列★α\x1b[m\x1b[68G12/30 16:37",
+    "\x1b[1;31m→ \x1b[33msomebody\x1b[m\x1b[33m: 看 https://a.example/watch?v=1234567890 這個\x1b[m\x1b[68G12/30 16:38",
+    "\x1b[32m※ 編輯: author (192.0.2.33 臺灣), 12/30/2026 16:39:00\x1b[m",
+    "作者插在推文中間的字",
+    "\x1b[1;37m推 \x1b[33mab\x1b[m\x1b[33m: 中\x1b[m\x1b[68G12/30 16:40",
+    "\x1b[1;37m推 \x1b[33msomebody\x1b[m\x1b[33m: 最後一則\x1b[m\x1b[68G12/30 16:41",
+];
+
+fn live_page() -> String {
+    let mut page = String::new();
+    for (index, row) in LIVE_ROWS.iter().enumerate() {
+        page += &format!("\x1b[{};1H{row}", index + 1);
+    }
+    page += "\x1b[24;1H  瀏覽 第 9/9 頁 (100%)  目前顯示: 第 201~207 行\x1b[24;80H";
+    let recording = Recording {
+        chunks: vec![Chunk {
+            at: Duration::ZERO,
+            bytes: big5(&page),
+        }],
+    };
+    file_for_the_test("live-thread.rec", &recording.to_text())
+}
+
+type ColorsFrom<'a> = &'a [(u32, [u8; 4])];
+
+const LIVE_COLUMNS: u32 = 30;
+const LIVE_WINDOWS: [WindowSize; 4] = [
+    resized("240x360", "1", 8, 18),
+    resized("300x460", "1.25", 10, 23),
+    resized("360x540", "1.5", 12, 27),
+    resized("480x720", "2", 16, 36),
+];
+
+#[test]
+fn comments_are_folded_at_the_width_of_the_window_in_their_own_colors() {
+    let recording = live_page();
+    let [white, red, name, text, dim] =
+        ['W', 'R', 'Y', 'y', 'K'].map(|letter| pcman_color(letter, false));
+    let rows: [(ColorsFrom, &str); 11] = [
+        (
+            &[(0, white), (3, name), (13, text)],
+            "推 somebody: 石頭 總之先自拍",
+        ),
+        (
+            &[(0, red), (3, name), (15, text)],
+            "噓 anotherone: 這段很長的推文",
+        ),
+        (&[(0, text)], "會照視窗的寬度折成好幾列★α"),
+        (
+            &[(0, red), (3, name), (13, text)],
+            "→ somebody: 看 https://a.exam",
+        ),
+        (&[(0, text)], "ple/watch?v=1234567890 這個"),
+        (&[(0, dim)], "※ 編輯: author (192.0.2.33 臺"),
+        (&[(0, dim)], "灣), 12/30/2026 16:39:00"),
+        (&[(0, dim)], "作者插在推文中間的字"),
+        (&[(0, white), (3, name), (7, text)], "推 ab: 中"),
+        (
+            &[(0, white), (3, name), (13, text)],
+            "推 somebody: 最後一則",
+        ),
+        (&[], ""),
+    ];
+    for window in LIVE_WINDOWS {
+        let page = take_screenshot(&window, &["--live", "--replay", &recording]);
+        let (width, height) = (window.cell_width, window.line_height);
+        let pixels = |row: u32, columns: Range<u32>| {
+            let image = &page.image;
+            (row * height..(row + 1) * height).flat_map(move |y| {
+                (columns.start * width..columns.end * width).map(move |x| image.get_pixel(x, y).0)
+            })
+        };
+        for (row, (colors, text)) in (0..).zip(rows) {
+            let mut column = 0;
+            for character in text.chars() {
+                let end = column + if character.is_ascii() { 1 } else { 2 };
+                let (_, foreground) = *colors.iter().rfind(|(first, _)| *first <= column).unwrap();
+                let cell = SnapshotCell {
+                    character: '字',
+                    foreground,
+                    background: BLACK,
+                };
+                let place = format!("{character:?} of {text:?} in {}", page.request_name);
+                assert!(
+                    pixels(row, column..end).all(|pixel| cell.allows(pixel)),
+                    "{place} has another color than {foreground:?}"
+                );
+                assert_eq!(
+                    pixels(row, column..end).any(|pixel| pixel != BLACK),
+                    character != ' ',
+                    "{place}"
+                );
+                column = end;
+            }
+            assert!(
+                pixels(row, column..LIVE_COLUMNS).all(|pixel| pixel == BLACK),
+                "something follows {text:?} in {}",
+                page.request_name
+            );
+        }
+    }
 }

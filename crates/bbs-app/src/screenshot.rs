@@ -1,10 +1,11 @@
 use std::{rc::Rc, time::Duration};
 
 use bbs_screen::{ScreenModel, Selection};
-use gpui::{App, AppContext, Entity, Window};
+use gpui::{App, AppContext, Entity, Render, Window};
 use gpui_kit::base::{ReduceMotionPreference, Root, set_reduce_motion_preference};
 
 use crate::{
+    comment_list_view::CommentListView,
     following_settings::grid_follows,
     grid_view::{GridView, INITIAL_HEIGHT, INITIAL_WIDTH},
     paint_plan::Visible,
@@ -34,6 +35,7 @@ pub struct Shot {
     pub pages_before: Vec<ScreenModel>,
     pub model: ScreenModel,
     pub rows_to_scroll: f64,
+    pub in_live_mode: bool,
     pub picture: Option<Vec<u8>>,
     pub visible: Visible,
     pub selection: Option<Selection>,
@@ -82,10 +84,24 @@ fn window_content(shot: Shot, window: &mut Window, cx: &mut App) -> Entity<Root>
             open_dialogs(&store, shot.site_dialog, window, cx);
         });
     }
-    if shot.title_bar {
-        titled_window::root(grid, window, cx)
+    if shot.in_live_mode {
+        let comments = cx.new(|cx| CommentListView::new(grid, cx));
+        root(comments, shot.title_bar, window, cx)
     } else {
-        cx.new(|cx| Root::new(grid, window, cx))
+        root(grid, shot.title_bar, window, cx)
+    }
+}
+
+fn root<V: Render>(
+    content: Entity<V>,
+    title_bar: bool,
+    window: &mut Window,
+    cx: &mut App,
+) -> Entity<Root> {
+    if title_bar {
+        titled_window::root(content, window, cx)
+    } else {
+        cx.new(|cx| Root::new(content, window, cx))
     }
 }
 

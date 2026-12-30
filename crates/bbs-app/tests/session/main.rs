@@ -1,8 +1,11 @@
+#[path = "../big5/mod.rs"]
+mod big5;
 mod choosing_a_site;
 mod closing;
 mod input_method;
 mod keyboard;
 mod links;
+mod live_mode;
 mod logging_in;
 mod long_page;
 mod over_ssh;

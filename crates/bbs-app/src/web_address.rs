@@ -1,9 +1,9 @@
 use std::ops::Range;
 
-use bbs_screen::{Glyph, Row};
+use bbs_screen::{Cell, Glyph};
 use gpui::http_client::Url;
 
-use crate::article_page::has_a_wrap_mark;
+use crate::article_page::without_a_wrap_mark;
 
 const STARTS: [&str; 2] = ["http://", "https://"];
 const NEVER_IN_AN_ADDRESS: [char; 4] = ['<', '>', '"', '\\'];
@@ -13,7 +13,7 @@ const BEFORE_AN_ADDRESS_INSIDE_ANOTHER: [u8; 3] = *b"/=:";
 #[derive(Clone, Copy)]
 pub struct RowOfALine<'a> {
     pub number: usize,
-    pub cells: &'a Row,
+    pub cells: &'a [Cell],
     pub goes_on_below: bool,
 }
 
@@ -54,18 +54,8 @@ pub fn links_in_a_line(rows: &[RowOfALine]) -> Vec<WebLink> {
     let mut text = String::new();
     let mut cells = Vec::new();
     for row in rows {
-        let is_marked = row.goes_on_below && has_a_wrap_mark(row.cells);
-        let last_mark = row
-            .cells
-            .iter()
-            .rposition(|cell| is_marked && cell.glyph == Glyph::Narrow('\\'));
-        let end = last_mark.unwrap_or_else(|| {
-            row.cells
-                .iter()
-                .rposition(|cell| cell.glyph != Glyph::Narrow(' '))
-                .map_or(0, |last| last + 1)
-        });
-        for (column, cell) in row.cells[..end].iter().enumerate() {
+        let shown = without_a_wrap_mark(row.cells, row.goes_on_below);
+        for (column, cell) in shown.iter().enumerate() {
             if let Glyph::Narrow(character) | Glyph::WideLeft(character) = cell.glyph {
                 cells.extend(std::iter::repeat_n(
                     (row.number, column),

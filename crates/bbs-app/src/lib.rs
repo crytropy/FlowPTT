@@ -6,6 +6,9 @@ pub mod article_reader;
 pub mod blinking;
 pub mod bundled_font;
 pub mod close_prompt;
+pub mod comment;
+pub mod comment_list;
+pub mod comment_list_view;
 #[cfg(windows)]
 mod composed_cell;
 pub mod composition;
@@ -69,6 +72,7 @@ pub mod typing_trial;
 pub mod upstream;
 pub mod web_address;
 pub mod web_client;
+mod wheel;
 #[cfg(windows)]
 mod win32_handle;
 #[cfg(all(windows, any(feature = "performance", feature = "screenshot")))]
