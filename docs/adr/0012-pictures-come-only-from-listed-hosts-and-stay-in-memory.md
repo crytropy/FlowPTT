@@ -2,7 +2,7 @@
 
 **長頁**接上一頁就會自己抓裡面的圖，不等使用者按。所以發文的人只要貼網址，就能讓每個讀者的程式去連那個主機。如果什麼主機都連，自己架圖床就能記下誰在什麼時候看了那篇文章。
 
-- **名單寫死在程式裡**：`i.imgur.com`、`imgur.com`、`i.meee.com.tw`、`meee.com.tw`、`pbs.twimg.com`、`i.urusai.cc`。比對整個主機名稱；網址裡有帳號密碼或埠號的不連。
+- **名單寫死在程式裡**：`i.imgur.com`、`imgur.com`、`i.meee.com.tw`、`meee.com.tw`、`pbs.twimg.com`、`i.urusai.cc`、`l.urusai.cc`。比對整個主機名稱；網址裡有帳號密碼或埠號的不連。
 - **一律用 HTTPS**，`http://` 先改成 `https://`。
 - **轉址自己跟**：HTTP client 不跟轉址，每次都重新比對名單，最多 5 次。
 - **不送 cookie、不送 Referer**，也不送看的是哪篇文章。

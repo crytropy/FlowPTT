@@ -39,6 +39,10 @@ fn pictures_on_the_listed_hosts_are_opened_over_https() {
             "https://meee.com.tw/w69IWMT.jpg",
         ),
         (
+            "https://l.urusai.cc/9X8Sq.jpg",
+            "https://l.urusai.cc/9X8Sq.jpg",
+        ),
+        (
             "https://i.urusai.cc/0iPEr.jpeg",
             "https://i.urusai.cc/0iPEr.jpeg",
         ),
@@ -65,6 +69,7 @@ fn nothing_else_is_opened() {
         "https://meee.com.tw/w69IWMT",
         "https://i.meee.com.tw/w69IWMT",
         "https://urusai.cc/0iPEr.jpeg",
+        "https://l.urusai.cc/9X8Sq",
         "https://x.com/somebody/status/123",
         "https://pbs.twimg.com/profile_images/1/a.jpg",
         "https://video.twimg.com/media/a.mp4",
