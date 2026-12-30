@@ -5,7 +5,7 @@
 V-10 的一部分。整理自本報告、`docs/adr/` 與合併的 PR，僅列 GPUI 與 gpui-kit 本身的問題，不包含 Windows 與 PTT 的問題。
 
 > **版本快照**：`gpui` 0.3.0、`gpui-kit` 1.0.0、Windows 11  
-> **統計結果**：共 **32** 個問題——**27** 個已繞過、**5** 個沒繞（其中 **1** 個 app 改不到：`#5`；**4** 個未處理：`#10`、`#13`、`#17`、`#19`）。
+> **統計結果**：共 **33** 個問題——**28** 個已繞過、**5** 個沒繞（其中 **1** 個 app 改不到：`#5`；**4** 個未處理：`#10`、`#13`、`#17`、`#19`）。
 
 **「目前繞法」判定標準**：
 
@@ -13,7 +13,7 @@ V-10 的一部分。整理自本報告、`docs/adr/` 與合併的 PR，僅列 GP
 - **沒繞（app 改不到）**：問題在 GPUI 裡面，app 這邊沒有辦法換掉。
 - **沒繞（未處理）**：app 沒有處理，接受現況。只是減輕、問題還碰得到的，也算這一種。
 
-「上游」那一欄：2026-12-19 查了 [zed-industries/gpui](https://github.com/zed-industries/gpui)、[zed-industries/zed](https://github.com/zed-industries/zed)（GPUI 以前在這裡）、[longbridge/gpui-kit](https://github.com/longbridge/gpui-kit) 的 issue、PR、文件，也讀了兩邊 main 上的原始碼。那天 crates.io 上最新的還是 `gpui` 0.3.0、`gpui-kit` 1.0.0，所以「只在 main」的修正我們還用不到。寫法：
+「上游」那一欄：2026-12-19 查了 [zed-industries/gpui](https://github.com/zed-industries/gpui)、[zed-industries/zed](https://github.com/zed-industries/zed)（GPUI 以前在這裡）、[longbridge/gpui-kit](https://github.com/longbridge/gpui-kit) 的 issue、PR、文件，也讀了兩邊 main 上的原始碼。那天 crates.io 上最新的還是 `gpui` 0.3.0、`gpui-kit` 1.0.0，所以「只在 main」的修正我們還用不到。第 33 件是 2026-12-31 才加的，也是那天查的。寫法：
 
 - **已修（只在 main）**：上游合併了修正，還沒發版。
 - **有 issue**：上游有人回報或有 PR，還沒修好。
@@ -24,19 +24,19 @@ V-10 的一部分。整理自本報告、`docs/adr/` 與合併的 PR，僅列 GP
 
 | 分組 | 幾個 | 繞了 | 沒繞 |
 | --- | ---: | ---: | ---: |
-| [視窗、截圖與 Windows 平台](#視窗截圖與-windows-平台) | 10 | 9 | 1 |
+| [視窗、截圖與 Windows 平台](#視窗截圖與-windows-平台) | 11 | 10 | 1 |
 | [繪圖、字型與算圖](#繪圖字型與算圖) | 7 | 5 | 2 |
 | [輸入法與鍵盤事件](#輸入法與鍵盤事件) | 7 | 5 | 2 |
 | [`gpui-kit` 周邊元件](#gpui-kit-周邊元件) | 6 | 6 | 0 |
 | [其他 API 細節與建置相依](#其他-api-細節與建置相依) | 2 | 2 | 0 |
-| **合計** | **32** | **27** | **5** |
+| **合計** | **33** | **28** | **5** |
 
 ### 上游查到的
 
 | 上游 | 幾個 | 哪幾個 |
 | --- | --- | --- |
 | 已修（只在 main） | 4 | #1、#3、#25、#32 |
-| 有 issue | 6 | #5、#11、#12、#18、#19、#21 |
+| 有 issue | 7 | #5、#11、#12、#18、#19、#21、#33 |
 | 官方寫法 | 9 | #9、#15、#17、#20、#22、#23、#26、#27、#28 |
 | 沒找到 | 13 | #2、#4、#6、#7、#8、#10、#13、#14、#16、#24、#29、#30、#31 |
 
@@ -58,6 +58,7 @@ V-10 的一部分。整理自本報告、`docs/adr/` 與合併的 PR，僅列 GP
 | 30 | `gpui-kit` | `Dialog` 的遮罩算成拖曳區，對話框開著時標題列三個按鈕失效 | **繞了**｜用 `deferred` 畫標題列 | 沒找到：遮罩算成拖曳區是 [gpui-kit#1865](https://github.com/longbridge/gpui-kit/pull/1865) 刻意加的，沒有人回報按鈕失效 | [V-06](03-windows-shell-and-ui.md#v-06-自繪標題列正常嗎)；#46 |
 | 31 | `gpui`、`gpui-kit` | 沒有單一執行個體的功能 | **繞了**｜自己寫 Win32 mutex 加管道 | 沒找到 | [V-09](03-windows-shell-and-ui.md#v-09-單一執行個體做得到嗎)、[ADR 0007](../adr/0007-one-window-per-launch-mode-through-a-win32-mutex-and-pipe.md)；#57 |
 | 32 | `gpui_platform_windows`、`gpui-kit` | `show_window_menu` 在 Windows 上沒有做事，自繪標題列按右鍵叫不出系統選單 | **繞了**｜自己 `TrackPopupMenu` | 已修（只在 main）：[gpui#457](https://github.com/zed-industries/gpui/issues/457) 是同一個問題，[gpui#483](https://github.com/zed-industries/gpui/pull/483) 修好。它等輸入處理完才叫 `TrackPopupMenu` | [V-06](03-windows-shell-and-ui.md#v-06-自繪標題列正常嗎)；#64 |
+| 33 | `gpui` | 沒有 API 可以把開著的一般視窗設成最上層。`WindowKind::PopUp` 開出來就是最上層，但在 Windows 上沒有可以拖的邊框，也不能中途換 | **繞了**｜開一般的視窗，進**實況模式**時自己 `SetWindowPos` 設 `HWND_TOPMOST`，離開時設 `HWND_NOTOPMOST`。在 FS024 上驗過，拖曳、改大小、最小化再還原、換顯示比例之後都還在最上層，見「[置頂的視窗](#置頂的視窗143)」 | 有 issue：[gpui#886](https://github.com/zed-industries/gpui/pull/886) 要加 `Window::set_always_on_top`，2026-12-31 還沒合併 | 「[置頂的視窗](#置頂的視窗143)」；#143 |
 
 ---
 
@@ -134,7 +135,43 @@ V-10 的一部分。整理自本報告、`docs/adr/` 與合併的 PR，僅列 GP
 
   以後要改，就是在 `crates/bbs-app/src/titled_window.rs` 的 `options` 加這一行。
 - **#5 有證據可以給上游。** [gpui#113](https://github.com/zed-industries/gpui/issues/113) 的維護者認為兩種取樣沒有差別；我們在 CI runner 的軟體算圖上量過：線性取樣 208 個像素不同，只把那一行改成最近點就是 0 個（[V-01](01-rendering-and-testing.md#v-01-能不能不搶焦點地測試和截圖)，CI run 50212540729、50213858420）。
-- **gpui-kit 的標題列可能還有一個問題**（不在 32 個裡，沒驗證）：[gpui-kit#4598](https://github.com/longbridge/gpui-kit/issues/4598) 說關閉鈕上緣約 8 px 會被當成調整大小的邊。
+- **gpui-kit 的標題列可能還有一個問題**（不在 33 個裡，沒驗證）：[gpui-kit#4598](https://github.com/longbridge/gpui-kit/issues/4598) 說關閉鈕上緣約 8 px 會被當成調整大小的邊。
+
+---
+
+## 置頂的視窗（#143）
+
+> **結論**：**可以**，要自己呼叫 Win32。一般的 GPUI 視窗用 `SetWindowPos` 設成最上層以後，GPUI 0.3.0 處理拖曳、改大小、最小化、換縮放時都不會把它拿掉。  
+> **依據**：FS024（實體 Windows 11，主螢幕 3840×2160、縮放 150%，左邊另一個螢幕 100%）的自動測試，2026-12-31，commit 3374a0d。真人還沒在自己的電腦上蓋在瀏覽器上用過。
+
+程式在 `crates/bbs-app/src/floating_window/on_windows.rs`，測試在 `crates/bbs-app/tests/title_bar_on_windows/floating.rs`，紀錄在 [v10-window-on-top-fs024.txt](../validation/v10-window-on-top-fs024.txt)。每做一件事，就用滑鼠點一下後面另一個佔滿螢幕的視窗，等它變成使用中的視窗，再問 Windows（`WindowFromPoint`）**實況模式**那塊的正中間是哪個視窗，也看 `WS_EX_TOPMOST` 還在不在。
+
+| 做什麼 | 怎麼做的 | 還在最上層 |
+| --- | --- | --- |
+| 拖標題列、拖右下角改大小、縮到最小（240×200） | `SendInput` 送真的滑鼠動作 | 在 |
+| 最小化再還原、最大化再還原 | `ShowWindow`；最大化另外用滑鼠雙擊標題列試一次 | 在 |
+| 換顯示比例，Windows 真的換 | 測試暫時換成 1280×720，Windows 把這個螢幕從 150% 改成 100%；還原後又變回 150% | 兩次都在；變回 150% 時視窗大小跟原本一樣 |
+| 換顯示比例，只送訊息 | 自己送 `WM_DPICHANGED`：100%、150%、125%、150% | 在 |
+| 第二次開程式把視窗叫出來 | 最小化後呼叫 `activate_window()`，就是門鈴響時做的事。沒有真的開第二次程式 | 在 |
+
+同一批測試也看過：離開後大小和位置跟進入前一樣、別的視窗又蓋得住它；連線中關視窗先問一次，答應後位置有存；記住的位置在螢幕外時回到看得到的地方，從 150% 的螢幕換到 100% 的螢幕再離開，大小也對；原本最大化的，離開後再最大化；最小化時斷線，視窗留在最小化，還原後在原本的地方。
+
+碰到的兩件事：
+
+- **離開時別的視窗正在使用**（例如看瀏覽器時斷線）：`HWND_NOTOPMOST` 只拿掉置頂，視窗還是疊在使用中的視窗上面，點那個視窗也叫不上來，因為它本來就是使用中的。CI 的 Windows runner 先測到。離開時多一步，把自己排到使用中的視窗後面。
+- **大小存成 100% 比例的整數**：在 150% 時，第一次回來的視窗可能差 1 個像素，之後就固定了。
+
+沒有驗的：
+
+- 從「設定 > 系統 > 顯示器」改縮放比例。測試用換解析度讓 Windows 換比例，程式收到的一樣是 `WM_DPICHANGED`，但不是同一個按鈕；沒有直接改 FS024 的縮放設定，因為那個設定會留在電腦上，測試中斷就還原不了。換解析度用 `CDS_FULLSCREEN`，程式一結束 Windows 就自己換回來。
+- 用滑鼠把視窗從一個螢幕拖到縮放不同的另一個螢幕。
+- 後面的視窗是測試程式自己開的，不是瀏覽器；全螢幕的影片、別的也置頂的程式都沒試。
+
+換解析度那一步平常會跳過，要設 `PTT_GPUI_MAY_CHANGE_THE_DISPLAY=1` 才跑：
+
+```bash
+scripts/windows-test.sh '$env:PTT_GPUI_MAY_CHANGE_THE_DISPLAY = "1"; cargo test --locked -p bbs-app --features screenshot --test title_bar_on_windows'
+```
 
 ---
 
