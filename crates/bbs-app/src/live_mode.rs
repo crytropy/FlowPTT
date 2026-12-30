@@ -2,7 +2,7 @@ use std::time::{Duration, Instant};
 
 use gpui::{
     App, AppContext, Context, Entity, EventEmitter, FocusHandle, Focusable, InteractiveElement,
-    IntoElement, ParentElement, Render, Styled, Subscription, Task, Window, div,
+    IntoElement, KeystrokeEvent, ParentElement, Render, Styled, Subscription, Task, Window, div,
     prelude::FluentBuilder,
 };
 use gpui_kit::component::{Disableable, Sizable, button::Button};
@@ -10,7 +10,9 @@ use gpui_kit::component::{Disableable, Sizable, button::Button};
 use crate::{
     article_header::ArticleHeader,
     article_reader::LastPage,
+    comment_box::{CommentBox, EnterPressed},
     comment_list_view::{CommentListView, over_the_comments},
+    comment_sending::Draft,
     comment_update::{CommentUpdate, Next, Stopped, Whereabouts},
     grid_view::{GridView, PATIENCE},
     session::Session,
@@ -40,20 +42,27 @@ enum Pause {
     WithoutNewComments,
 }
 
+pub struct ReadyToLeave;
+
 pub struct LiveMode {
     session: Entity<Session>,
     grid: Entity<GridView>,
     comments: Entity<CommentListView>,
+    comment_box: Entity<CommentBox>,
+    comment: Option<Draft>,
+    leaves_after_the_comment: bool,
     header: Option<ArticleHeader>,
     phase: Phase,
     pause: Option<Pause>,
     is_in_sight: bool,
     newest_comment_at: Instant,
     timer: Option<Task<()>>,
-    _follows: [Subscription; 3],
+    _follows: [Subscription; 5],
 }
 
 impl EventEmitter<Stopped> for LiveMode {}
+
+impl EventEmitter<ReadyToLeave> for LiveMode {}
 
 impl LiveMode {
     pub fn new(
@@ -63,6 +72,8 @@ impl LiveMode {
         cx: &mut Context<Self>,
     ) -> Self {
         let model = session.read(cx).model().clone();
+        let comment_box = cx.new(|cx| CommentBox::new(window, cx));
+        let this = cx.weak_entity();
         Self {
             _follows: [
                 cx.observe(&grid, |this, _, cx| {
@@ -73,7 +84,20 @@ impl LiveMode {
                 cx.observe_window_visibility(window, |this, visibility, _, cx| {
                     this.follow_the_window(visibility.is_visible(), cx);
                 }),
+                cx.subscribe_in(
+                    &comment_box,
+                    window,
+                    |this, _, _: &EnterPressed, window, cx| {
+                        this.send_the_comment(window, cx);
+                    },
+                ),
+                cx.intercept_keystrokes(move |event, window, cx| {
+                    let _ = this.update(cx, |this, cx| this.take_key(event, window, cx));
+                }),
             ],
+            comment_box,
+            comment: None,
+            leaves_after_the_comment: false,
             comments: cx.new(|cx| CommentListView::new(grid.clone(), cx)),
             session,
             grid,
@@ -88,6 +112,43 @@ impl LiveMode {
 
     pub fn comments(&self) -> &Entity<CommentListView> {
         &self.comments
+    }
+
+    pub fn comment_box(&self) -> &Entity<CommentBox> {
+        &self.comment_box
+    }
+
+    fn take_key(&mut self, event: &KeystrokeEvent, window: &Window, cx: &mut Context<Self>) {
+        if !self.comment_box.read(cx).takes_keys(window, cx) {
+            return;
+        }
+        let scrolls = self.comments.update(cx, |comments, cx| {
+            comments.scrolls_with(&event.keystroke, cx)
+        });
+        if scrolls || event.keystroke.key == "tab" {
+            cx.stop_propagation();
+        }
+    }
+
+    fn send_the_comment(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.comment.is_some() {
+            return;
+        }
+        let encoding = self.session.read(cx).site().encoding();
+        self.comment = self
+            .comment_box
+            .update(cx, |comment_box, cx| comment_box.take(encoding, window, cx));
+        if self.comment.is_some() {
+            if self.pause == Some(Pause::WithoutNewComments) {
+                self.pause = None;
+            }
+            self.update_at_once(cx);
+        }
+    }
+
+    pub fn may_leave_now(&mut self) -> bool {
+        let is_asked_again = std::mem::replace(&mut self.leaves_after_the_comment, true);
+        self.comment.is_none() || is_asked_again
     }
 
     pub fn take_over_at_the_last_page(&mut self, cx: &mut Context<Self>) {
@@ -112,7 +173,7 @@ impl LiveMode {
             | Phase::Resting {
                 unfinished: Some(update),
                 ..
-            } => Some(update.unanswered_key()),
+            } => update.unanswered_key(),
             _ => None,
         }
     }
@@ -135,8 +196,11 @@ impl LiveMode {
             may_still_get_an_answer,
         };
         let interval = Duration::from_secs(self.seconds_between_updates(cx).into());
-        self.timer = (!self.is_paused()).then(|| Self::after(interval, Self::start_an_update, cx));
+        self.timer = (!self.is_held()).then(|| Self::after(interval, Self::start_an_update, cx));
         cx.notify();
+        if self.comment.is_some() {
+            self.start_an_update(cx);
+        }
     }
 
     fn after(
@@ -172,7 +236,11 @@ impl LiveMode {
         let Some(header) = &self.header else {
             return;
         };
-        match CommentUpdate::start(self.session.read(cx).model().read(cx), header) {
+        match CommentUpdate::start(
+            self.session.read(cx).model().read(cx),
+            header,
+            self.comment.clone(),
+        ) {
             Ok((update, key)) => {
                 self.phase = Phase::Updating {
                     update,
@@ -196,8 +264,15 @@ impl LiveMode {
     }
 
     fn stop_waiting_for_an_answer(&mut self, cx: &mut Context<Self>) {
-        match self.whereabouts(cx) {
-            Ok(_) => {
+        let Phase::Updating { update, .. } = &self.phase else {
+            return;
+        };
+        match update.recognises(self.session.read(cx).model().read(cx)) {
+            Ok(()) if self.comment.is_some() && self.leaves_after_the_comment => {
+                cx.emit(ReadyToLeave);
+            }
+            Ok(()) if self.comment.is_some() => self.wait_for_an_answer(cx),
+            Ok(()) => {
                 tracing::warn!("the site did not answer, so this update is skipped");
                 let unfinished = match std::mem::replace(&mut self.phase, Phase::Over) {
                     Phase::Updating { update, .. } => Some(update),
@@ -216,7 +291,7 @@ impl LiveMode {
 
     fn follow_the_site(&mut self, cx: &mut Context<Self>) {
         match self.phase {
-            Phase::Updating { .. } if !self.is_paused() => self.go_on_with_the_update(cx),
+            Phase::Updating { .. } if !self.is_held() => self.go_on_with_the_update(cx),
             Phase::Resting {
                 may_still_get_an_answer: false,
                 ..
@@ -234,14 +309,27 @@ impl LiveMode {
             return;
         };
         let was_paused = *was_paused;
+        let is_for_a_comment = update.is_for_a_comment();
         let page = self.session.read(cx).model().read(cx);
         match update.follow(page, self.comments.read(cx).list()) {
             Next::Waits => {}
-            Next::Sends(key) => self.send(key, cx),
+            Next::Sends(keys) => self.send(&keys, cx),
+            Next::HasSentTheComment { next_key } => {
+                self.comment = None;
+                self.send(next_key, cx);
+                if self.leaves_after_the_comment {
+                    cx.emit(ReadyToLeave);
+                }
+                cx.notify();
+            }
             Next::HasRead { article, gap } => {
-                let new_comments = self
-                    .comments
-                    .update(cx, |comments, cx| comments.go_on_with(&article, gap, cx));
+                let new_comments = self.comments.update(cx, |comments, cx| {
+                    let new_comments = comments.go_on_with(&article, gap, cx);
+                    if is_for_a_comment {
+                        comments.scroll_to_the_bottom(cx);
+                    }
+                    new_comments
+                });
                 if new_comments > 0 {
                     self.newest_comment_at = cx.background_executor().now();
                 }
@@ -254,7 +342,7 @@ impl LiveMode {
 
     fn finish_the_update(&mut self, was_paused: bool, cx: &mut Context<Self>) {
         self.rest(None, false, cx);
-        if was_paused {
+        if was_paused && matches!(self.phase, Phase::Resting { .. }) {
             self.start_an_update(cx);
         }
     }
@@ -272,6 +360,12 @@ impl LiveMode {
         self.pause.is_some() || !self.is_in_sight
     }
 
+    fn is_held(&self) -> bool {
+        let is_busy_with_a_comment = self.comment.is_some()
+            || matches!(&self.phase, Phase::Updating { update, .. } if update.is_for_a_comment());
+        self.is_paused() && !is_busy_with_a_comment
+    }
+
     fn follow_the_window(&mut self, is_in_sight: bool, cx: &mut Context<Self>) {
         self.is_in_sight = is_in_sight;
         if !is_in_sight {
@@ -284,6 +378,9 @@ impl LiveMode {
 
     fn hold_still(&mut self, cx: &mut Context<Self>) {
         cx.notify();
+        if !self.is_held() {
+            return;
+        }
         self.timer = None;
         if let Phase::Updating { was_paused, .. } = &mut self.phase {
             *was_paused = true;
@@ -315,7 +412,8 @@ impl LiveMode {
 
     fn status(&self, cx: &App) -> String {
         match self.phase {
-            _ if self.is_paused() => "已暫停".to_owned(),
+            _ if self.comment.is_some() => "送出中".to_owned(),
+            _ if self.is_held() => "已暫停".to_owned(),
             Phase::Resting { .. } => format!("每 {} 秒更新", self.seconds_between_updates(cx)),
             _ => "更新中".to_owned(),
         }
@@ -324,7 +422,7 @@ impl LiveMode {
 
 impl Focusable for LiveMode {
     fn focus_handle(&self, cx: &App) -> FocusHandle {
-        self.comments.focus_handle(cx)
+        self.comment_box.focus_handle(cx)
     }
 }
 
@@ -358,6 +456,7 @@ impl Render for LiveMode {
                         list.child(self.continue_notice(cx))
                     }),
             )
+            .child(self.comment_box.clone())
             .child(status_bar(div().debug_selector(move || selector).child(status)).right(pause))
     }
 }

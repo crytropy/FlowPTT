@@ -1,9 +1,12 @@
+use std::borrow::Cow;
+
 use bbs_screen::ScreenModel;
 
 use crate::{
     article_header::{ArticleHeader, ListedArticle},
     article_page::{ArticlePage, PageRead, Place, ROWS_OF_TEXT, read_page},
     comment_list::{CommentList, Gap},
+    comment_sending::{CommentSending, Draft, Progress},
     keys::{END, LEFT, PAGE_DOWN, PAGE_UP, RIGHT},
     long_page::{Expected, Joining, LongPage},
 };
@@ -17,6 +20,7 @@ pub enum Stopped {
     NoHeader,
     UnknownPage,
     AnotherArticle,
+    AnotherComment,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -41,7 +45,8 @@ impl Whereabouts {
 #[derive(Debug)]
 pub enum Next {
     Waits,
-    Sends(&'static [u8]),
+    Sends(Cow<'static, [u8]>),
+    HasSentTheComment { next_key: &'static [u8] },
     HasRead { article: LongPage, gap: Option<Gap> },
     GivesUp,
     Stops(Stopped),
@@ -49,6 +54,7 @@ pub enum Next {
 
 enum Step {
     LeavingTheArticle,
+    SendingTheComment(CommentSending),
     EnteringTheArticle,
     GoingToTheEnd,
     ReadingBack(Box<PagesReadBack>),
@@ -64,6 +70,8 @@ struct PagesReadBack {
 
 pub struct CommentUpdate {
     header: ArticleHeader,
+    comment: Option<Draft>,
+    is_for_a_comment: bool,
     step: Step,
 }
 
@@ -71,34 +79,69 @@ impl CommentUpdate {
     pub fn start(
         page: &ScreenModel,
         header: &ArticleHeader,
+        comment: Option<Draft>,
     ) -> Result<(Self, &'static [u8]), Stopped> {
-        let step = match Whereabouts::on(page, header)? {
-            Whereabouts::InTheArticle => Step::LeavingTheArticle,
-            Whereabouts::OnTheList => Step::EnteringTheArticle,
-        };
-        let update = Self {
+        let mut update = Self {
             header: header.clone(),
-            step,
+            is_for_a_comment: comment.is_some(),
+            comment,
+            step: Step::LeavingTheArticle,
         };
-        let key = update.unanswered_key();
+        let key = match Whereabouts::on(page, header)? {
+            Whereabouts::InTheArticle => LEFT,
+            Whereabouts::OnTheList => update.key_on_the_list(),
+        };
         Ok((update, key))
     }
 
-    pub fn unanswered_key(&self) -> &'static [u8] {
+    pub fn is_for_a_comment(&self) -> bool {
+        self.is_for_a_comment
+    }
+
+    pub fn unanswered_key(&self) -> Option<&'static [u8]> {
         match &self.step {
-            Step::LeavingTheArticle => LEFT,
-            Step::EnteringTheArticle => RIGHT,
-            Step::GoingToTheEnd => END,
-            Step::ReadingBack(back) => back.key(),
+            Step::LeavingTheArticle => Some(LEFT),
+            Step::SendingTheComment(_) => None,
+            Step::EnteringTheArticle => Some(RIGHT),
+            Step::GoingToTheEnd => Some(END),
+            Step::ReadingBack(back) => Some(back.key()),
         }
+    }
+
+    pub fn recognises(&self, page: &ScreenModel) -> Result<(), Stopped> {
+        match &self.step {
+            Step::SendingTheComment(sending) => sending.recognises(page, &self.header),
+            _ => Whereabouts::on(page, &self.header).map(drop),
+        }
+    }
+
+    fn key_on_the_list(&mut self) -> &'static [u8] {
+        let (step, key) = match self.comment.take() {
+            Some(comment) => {
+                let (sending, key) = CommentSending::start(comment);
+                (Step::SendingTheComment(sending), key)
+            }
+            None => (Step::EnteringTheArticle, RIGHT),
+        };
+        self.step = step;
+        key
     }
 
     pub fn follow(&mut self, page: &ScreenModel, list: &CommentList) -> Next {
         match &mut self.step {
             Step::LeavingTheArticle => match Whereabouts::on(page, &self.header) {
-                Ok(Whereabouts::OnTheList) => self.goes_on_with(Step::EnteringTheArticle),
+                Ok(Whereabouts::OnTheList) => Next::Sends(self.key_on_the_list().into()),
                 Err(Stopped::AnotherArticle) => Next::Stops(Stopped::AnotherArticle),
                 _ => Next::Waits,
+            },
+            Step::SendingTheComment(sending) => match sending.follow(page, &self.header) {
+                Progress::Waits => Next::Waits,
+                Progress::Sends(keys) => Next::Sends(keys),
+                Progress::Sent => {
+                    self.step = Step::EnteringTheArticle;
+                    Next::HasSentTheComment { next_key: RIGHT }
+                }
+                Progress::Stops(why) => Next::Stops(why),
             },
             Step::EnteringTheArticle => match read_page(page) {
                 PageRead::Article(article)
@@ -109,7 +152,10 @@ impl CommentUpdate {
                 PageRead::Article(article) if article.is_the_end => {
                     self.read_the_last_page(article, list)
                 }
-                PageRead::Article(_) => self.goes_on_with(Step::GoingToTheEnd),
+                PageRead::Article(_) => {
+                    self.step = Step::GoingToTheEnd;
+                    Next::Sends(END.into())
+                }
                 PageRead::ArticleThatCannotBePlaced => Next::Stops(Stopped::UnknownPage),
                 PageRead::SomethingElse => Next::Waits,
             },
@@ -139,18 +185,14 @@ impl CommentUpdate {
                 gap,
             };
         }
-        self.goes_on_with(Step::ReadingBack(Box::new(PagesReadBack {
+        self.step = Step::ReadingBack(Box::new(PagesReadBack {
             read: last_page.clone(),
             last_page,
             piece_above: None,
             top_of_the_site,
             pages: 1,
-        })))
-    }
-
-    fn goes_on_with(&mut self, step: Step) -> Next {
-        self.step = step;
-        Next::Sends(self.unanswered_key())
+        }));
+        Next::Sends(PAGE_UP.into())
     }
 }
 
@@ -195,7 +237,7 @@ impl PagesReadBack {
             };
         }
         self.pages += 1;
-        Next::Sends(self.key())
+        Next::Sends(self.key().into())
     }
 
     fn join(&mut self, page: &ArticlePage) -> bool {

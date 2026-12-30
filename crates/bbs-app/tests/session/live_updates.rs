@@ -18,33 +18,33 @@ const RIGHT: &[u8] = b"\x1b[C";
 const END: &[u8] = b"\x1b[4~";
 const PAGE_UP: &[u8] = b"\x1b[5~";
 const PAGE_DOWN: &[u8] = b"\x1b[6~";
-const INTERVAL: Duration = Duration::from_secs(3);
+pub(crate) const INTERVAL: Duration = Duration::from_secs(3);
 const MOMENT: Duration = Duration::from_millis(100);
 const WAITS: &str = "每 3 秒更新";
-const UPDATES: &str = "更新中";
-const PAUSED: &str = "已暫停";
+pub(crate) const UPDATES: &str = "更新中";
+pub(crate) const PAUSED: &str = "已暫停";
 
-fn one_update() -> Vec<u8> {
+pub(crate) fn one_update() -> Vec<u8> {
     [LEFT, RIGHT, END].concat()
 }
 
 impl Site {
-    fn sent_since_entering(&self) -> Vec<u8> {
+    pub(crate) fn sent_since_entering(&self) -> Vec<u8> {
         self.server.upstream()[END.len()..].to_vec()
     }
 
-    fn gets_comments(&self, numbers: std::ops::RangeInclusive<usize>) {
+    pub(crate) fn gets_comments(&self, numbers: std::ops::RangeInclusive<usize>) {
         let mut pager = self.pager.lock().unwrap();
         pager
             .lines
             .extend(numbers.map(|number| vec![comment(number)]));
     }
 
-    fn stops_answering(&self) {
+    pub(crate) fn stops_answering(&self) {
         self.pager.lock().unwrap().answers = false;
     }
 
-    fn would_answer(&self, key: &[u8]) -> Vec<u8> {
+    pub(crate) fn would_answer(&self, key: &[u8]) -> Vec<u8> {
         let mut pager = self.pager.lock().unwrap();
         let answers = std::mem::replace(&mut pager.answers, true);
         let answer = pager.answer(key);
@@ -52,13 +52,13 @@ impl Site {
         answer
     }
 
-    fn answers_again(&self) {
+    pub(crate) fn answers_again(&self) {
         self.pager.lock().unwrap().answers = true;
     }
 }
 
 impl Client<'_> {
-    fn finish_the_update(&mut self) {
+    pub(crate) fn finish_the_update(&mut self) {
         let deadline = Instant::now() + TIMEOUT;
         while self.shows(UPDATES) {
             assert!(Instant::now() < deadline, "the update never ends");
@@ -71,7 +71,7 @@ impl Client<'_> {
         Duration::from_secs(seconds.into())
     }
 
-    fn wait_for_an_update(&mut self) {
+    pub(crate) fn wait_for_an_update(&mut self) {
         let interval = self.interval();
         self.pass(interval);
         self.finish_the_update();

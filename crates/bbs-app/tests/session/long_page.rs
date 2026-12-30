@@ -10,6 +10,7 @@ use bbs_screen::Position;
 use gpui::{EntityInputHandler, Modifiers, ScrollDelta, ScrollEvent, TestAppContext, point};
 
 use crate::big5::big5;
+use crate::comment_prompts::{CommentPrompts, Reply};
 use crate::{Client, LONG_ENOUGH_TO_NOTICE_UNWANTED_ACTIVITY, TIMEOUT, script};
 
 const ROWS_OF_TEXT: usize = 23;
@@ -38,6 +39,7 @@ pub(crate) struct Pager {
     pub(crate) listed_author: &'static str,
     asks_to_confirm: bool,
     typed: String,
+    pub(crate) prompts: Option<CommentPrompts>,
 }
 
 impl Pager {
@@ -76,6 +78,7 @@ impl Pager {
             listed_author: "somebody",
             asks_to_confirm: false,
             typed: String::new(),
+            prompts: None,
         }
     }
 
@@ -172,6 +175,22 @@ impl Pager {
     pub(crate) fn answer(&mut self, key: &[u8]) -> Vec<u8> {
         if !self.answers {
             return Vec::new();
+        }
+        if let Some(prompts) = &mut self.prompts {
+            if self.place == Place::CommentPrompt {
+                return match prompts.take(key) {
+                    Reply::Asks(prompt) => prompt,
+                    Reply::Returns(comment) => {
+                        self.lines.extend(comment.map(|row| vec![row]));
+                        self.place = Place::List;
+                        self.page()
+                    }
+                };
+            }
+            if key == b"X" {
+                self.place = Place::CommentPrompt;
+                return prompts.open();
+            }
         }
         if self.place == Place::CommentPrompt && self.asks_to_confirm {
             return self.answer_like_ptt(key);

@@ -2,6 +2,7 @@
 mod big5;
 mod choosing_a_site;
 mod closing;
+mod comment_prompts;
 mod input_method;
 mod keyboard;
 mod links;
@@ -15,6 +16,7 @@ mod pictures;
 mod saved_password;
 mod scrolling;
 mod selecting;
+mod sending_comments;
 mod typing_trial;
 
 use std::cell::Cell;

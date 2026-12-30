@@ -18,7 +18,7 @@ use crate::{
     comment_update::Stopped,
     grid_view::GridView,
     keys::TextToSend,
-    live_mode::LiveMode,
+    live_mode::{LiveMode, ReadyToLeave},
     login::{
         AutomaticLogin, asks_for_the_account, asks_for_the_password, says_the_password_is_wrong,
     },
@@ -163,6 +163,10 @@ impl LiveWindow {
         self.live_mode.as_ref().map(|live| live.read(cx).comments())
     }
 
+    pub fn live_mode(&self) -> Option<&Entity<LiveMode>> {
+        self.live_mode.as_ref()
+    }
+
     fn receiver_of_keys(&self, cx: &App) -> FocusHandle {
         match &self.live_mode {
             Some(live) => live.focus_handle(cx),
@@ -177,14 +181,20 @@ impl LiveWindow {
     }
 
     fn toggle_live_mode(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.live_mode.is_some() {
-            self.leave_live_mode(window, cx);
+        if let Some(live) = &self.live_mode {
+            if live.update(cx, |live, _| live.may_leave_now()) {
+                self.leave_live_mode(window, cx);
+            }
         } else if self.can_enter_live_mode(cx) {
             self.grid.update(cx, |grid, cx| grid.go_to_the_end(cx));
             let live =
                 cx.new(|cx| LiveMode::new(self.session.clone(), self.grid.clone(), window, cx));
-            cx.subscribe_in(&live, window, |this, _, why, window, cx| {
+            cx.subscribe_in(&live, window, |this, _, why: &Stopped, window, cx| {
                 this.end_live_mode(*why, window, cx);
+            })
+            .detach();
+            cx.subscribe_in(&live, window, |this, _, _: &ReadyToLeave, window, cx| {
+                this.leave_live_mode(window, cx);
             })
             .detach();
             window.focus(&live.focus_handle(cx), cx);
@@ -236,6 +246,7 @@ impl LiveWindow {
             Stopped::NoHeader => "讀不到文章的作者和標題，沒辦法自動更新，已離開實況模式",
             Stopped::UnknownPage => "PTT 換到認不出的頁面，已離開實況模式",
             Stopped::AnotherArticle => "列表的游標不在這篇文章上，已離開實況模式",
+            Stopped::AnotherComment => "PTT 收到的推文跟打的不一樣，還沒送出，已離開實況模式",
         })
     }
 

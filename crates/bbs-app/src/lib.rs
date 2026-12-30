@@ -7,8 +7,11 @@ pub mod blinking;
 pub mod bundled_font;
 pub mod close_prompt;
 pub mod comment;
+pub mod comment_box;
 pub mod comment_list;
 pub mod comment_list_view;
+pub mod comment_prompt;
+pub mod comment_sending;
 pub mod comment_update;
 #[cfg(windows)]
 mod composed_cell;

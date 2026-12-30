@@ -1,8 +1,8 @@
 use bbs_screen::DEFAULT_BACKGROUND;
 use gpui::{
-    App, Bounds, Context, CursorStyle, Div, Entity, FocusHandle, Focusable, Hitbox, HitboxBehavior,
-    InteractiveElement, IntoElement, KeystrokeEvent, MouseButton, MouseDownEvent, MouseUpEvent,
-    ParentElement, Pixels, Render, SharedString, Styled, Subscription, Window, canvas, div,
+    App, Bounds, Context, CursorStyle, Div, Entity, Hitbox, HitboxBehavior, InteractiveElement,
+    IntoElement, Keystroke, MouseButton, MouseDownEvent, MouseUpEvent, ParentElement, Pixels,
+    Render, SharedString, Styled, Subscription, Window, canvas, div,
 };
 use gpui_kit::component::{
     Sizable,
@@ -28,7 +28,6 @@ pub const NEW_COMMENTS_BUTTON: &str = "new-comments";
 
 pub struct CommentListView {
     grid: Entity<GridView>,
-    focus: FocusHandle,
     list: CommentList,
     rows: Vec<FoldedRow>,
     room: Room,
@@ -38,7 +37,6 @@ pub struct CommentListView {
     glide: Glide,
     pressed_link: Option<String>,
     _follows_the_grid: Subscription,
-    _sees_keys_before_shortcuts: Subscription,
 }
 
 struct Prepared {
@@ -49,14 +47,9 @@ struct Prepared {
 
 impl CommentListView {
     pub fn new(grid: Entity<GridView>, cx: &mut Context<Self>) -> Self {
-        let this = cx.weak_entity();
         let mut view = Self {
             _follows_the_grid: cx.observe(&grid, |this, _, cx| this.follow_the_grid(cx)),
-            _sees_keys_before_shortcuts: cx.intercept_keystrokes(move |event, window, cx| {
-                let _ = this.update(cx, |this, cx| this.take_key(event, window, cx));
-            }),
             grid,
-            focus: cx.focus_handle(),
             list: CommentList::default(),
             rows: Vec::new(),
             room: Room {
@@ -170,14 +163,14 @@ impl CommentListView {
             .add(before - self.top, cx.background_executor().now());
     }
 
-    fn take_key(&mut self, event: &KeystrokeEvent, window: &Window, cx: &mut Context<Self>) {
-        if !self.focus.is_focused(window) {
-            return;
-        }
-        let Some(bytes) = bytes_for_key(&event.keystroke) else {
-            return;
+    pub fn scroll_to_the_bottom(&mut self, cx: &mut Context<Self>) {
+        self.scroll_to(self.lowest_top(), cx);
+    }
+
+    pub fn scrolls_with(&mut self, keystroke: &Keystroke, cx: &mut Context<Self>) -> bool {
+        let Some(bytes) = bytes_for_key(keystroke) else {
+            return false;
         };
-        cx.stop_propagation();
         let page = (self.room.rows.floor() - 1.0).max(1.0);
         let row = self.top.round();
         let top = match bytes.as_slice() {
@@ -187,16 +180,17 @@ impl CommentListView {
             PAGE_DOWN => row + page,
             HOME => 0.0,
             END => self.lowest_top(),
-            _ => return,
+            _ => return false,
         };
         self.scroll_to(top, cx);
+        true
     }
 
     fn new_comments_button(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let label = format!("↓ {} 則新推文", self.new_comments_below);
         let button = Button::new(NEW_COMMENTS_BUTTON)
             .debug_selector(|| NEW_COMMENTS_BUTTON.to_owned())
-            .on_click(cx.listener(|this, _, _, cx| this.scroll_to(this.lowest_top(), cx)));
+            .on_click(cx.listener(|this, _, _, cx| this.scroll_to_the_bottom(cx)));
         over_the_comments(button, label).bottom_2()
     }
 
@@ -317,12 +311,6 @@ fn open_clicked_links(
     });
 }
 
-impl Focusable for CommentListView {
-    fn focus_handle(&self, _cx: &App) -> FocusHandle {
-        self.focus.clone()
-    }
-}
-
 impl Render for CommentListView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         if !self.glide.is_over(cx.background_executor().now()) {
@@ -332,7 +320,6 @@ impl Render for CommentListView {
         let new_comments = (self.new_comments_below > 0).then(|| self.new_comments_button(cx));
         div()
             .relative()
-            .track_focus(&self.focus)
             .debug_selector(|| COMMENT_LIST.to_owned())
             .size_full()
             .bg(self.grid.read(cx).look().hsla(DEFAULT_BACKGROUND))
