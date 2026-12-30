@@ -4,12 +4,14 @@ use std::{
     time::Duration,
 };
 
+use async_channel::Receiver;
 use gpui::{AppContext, Context, RenderImage, Task};
 
 use crate::{
     picture_address::PictureAddress,
     picture_download::{NotOpened, download},
-    picture_file::{self, Animation},
+    picture_file,
+    picture_player::{PlayedFrame, play},
     picture_size::PixelSize,
 };
 
@@ -25,6 +27,8 @@ const LARGEST_WHEN_ASKED_FOR: Limits = Limits {
     time: Duration::from_secs(600),
 };
 const MOST_AT_ONCE: usize = 4;
+const MOST_PLAYING: usize = 4;
+const MOST_FRAMES_NOBODY_DREW: usize = 3;
 
 #[derive(Clone, Copy, Debug)]
 pub struct Limits {
@@ -52,7 +56,8 @@ struct Kept {
     original: PixelSize,
     image: Arc<RenderImage>,
     drawn_into: PixelSize,
-    drawn_as: Animation,
+    has_moved: bool,
+    is_a_still: bool,
 }
 
 impl Kept {
@@ -78,6 +83,13 @@ struct Entry {
     last_in_sight: u64,
     is_drawn_again: bool,
     task: Option<Task<()>>,
+    playing: Option<Playing>,
+}
+
+struct Playing {
+    frames: Receiver<PlayedFrame>,
+    showing: Option<Task<()>>,
+    frames_nobody_drew: usize,
 }
 
 pub struct PictureStore {
@@ -87,6 +99,43 @@ pub struct PictureStore {
     animates: bool,
     looks: u64,
     no_longer_drawn: Vec<Arc<RenderImage>>,
+}
+
+impl Entry {
+    fn start_playing(&self) -> Option<Playing> {
+        let State::Kept(kept) = &self.state else {
+            return None;
+        };
+        if kept.is_a_still {
+            return None;
+        }
+        let size = kept.original.shrunk_into(kept.drawn_into);
+        Some(Playing {
+            frames: play(kept.file.clone(), kept.original, size)?,
+            showing: None,
+            frames_nobody_drew: 0,
+        })
+    }
+}
+
+fn show_each_frame(
+    address: PictureAddress,
+    frames: Receiver<PlayedFrame>,
+    cx: &mut Context<PictureStore>,
+) -> Task<()> {
+    cx.spawn(async move |this, cx| {
+        let mut next = cx.background_executor().now();
+        while let Ok(PlayedFrame { image, delay }) = frames.recv().await {
+            let shown = this.update(cx, |this, cx| this.show(&address, image, cx));
+            if shown.is_err() {
+                return;
+            }
+            let now = cx.background_executor().now();
+            next = (next + delay).max(now);
+            cx.background_executor().timer(next - now).await;
+        }
+        let _ = this.update(cx, |this, _| this.stand_still(&address));
+    })
 }
 
 impl Default for PictureStore {
@@ -170,6 +219,7 @@ impl PictureStore {
                         last_in_sight: self.looks,
                         is_drawn_again: false,
                         task: None,
+                        playing: None,
                     },
                 );
                 self.load(address, cx);
@@ -207,6 +257,7 @@ impl PictureStore {
 
     pub fn are_in_sight(&mut self, addresses: &[PictureAddress], cx: &mut Context<Self>) {
         self.looks += 1;
+        self.play_only(addresses, cx);
         for address in addresses {
             let Some(entry) = self.entries.get_mut(address) else {
                 continue;
@@ -216,6 +267,65 @@ impl PictureStore {
             if was_let_go && !self.waiting.contains(address) {
                 self.load(address, cx);
             }
+        }
+    }
+
+    fn play_only(&mut self, in_sight: &[PictureAddress], cx: &mut Context<Self>) {
+        let animates = self.animates;
+        for (address, entry) in &mut self.entries {
+            if !animates || !in_sight.contains(address) {
+                entry.playing = None;
+            }
+        }
+        if !animates {
+            return;
+        }
+        let mut playing = self
+            .entries
+            .values()
+            .filter(|entry| entry.playing.is_some())
+            .count();
+        for address in in_sight {
+            let Some(entry) = self.entries.get_mut(address) else {
+                continue;
+            };
+            if entry.playing.is_none() && playing < MOST_PLAYING {
+                entry.playing = entry.start_playing();
+                playing += usize::from(entry.playing.is_some());
+            }
+            if let Some(player) = &mut entry.playing {
+                player.frames_nobody_drew = 0;
+                if player.showing.is_none() {
+                    player.showing =
+                        Some(show_each_frame(address.clone(), player.frames.clone(), cx));
+                }
+            }
+        }
+    }
+
+    fn show(&mut self, address: &PictureAddress, image: Arc<RenderImage>, cx: &mut Context<Self>) {
+        if let Some(entry) = self.entries.get_mut(address)
+            && let State::Kept(kept) = &mut entry.state
+        {
+            kept.has_moved = true;
+            let before = std::mem::replace(&mut kept.image, image);
+            self.no_longer_drawn.push(before);
+            if let Some(player) = &mut entry.playing {
+                player.frames_nobody_drew += 1;
+                if player.frames_nobody_drew > MOST_FRAMES_NOBODY_DREW {
+                    player.showing = None;
+                }
+            }
+            cx.notify();
+        }
+    }
+
+    fn stand_still(&mut self, address: &PictureAddress) {
+        if let Some(entry) = self.entries.get_mut(address)
+            && let State::Kept(kept) = &mut entry.state
+        {
+            kept.is_a_still = true;
+            entry.playing = None;
         }
     }
 
@@ -246,7 +356,6 @@ impl PictureStore {
         while loading < MOST_AT_ONCE
             && let Some(address) = self.waiting.pop_front()
         {
-            let animation = self.animation();
             let Some(entry) = self.entries.get_mut(&address) else {
                 continue;
             };
@@ -261,7 +370,7 @@ impl PictureStore {
                 let opened = cx
                     .background_spawn(async move {
                         let file = download(client, asked_for, limits.bytes, limits.time).await?;
-                        open(file.into(), room, limits, animation)
+                        open(file.into(), room, limits)
                     })
                     .await;
                 let _ = this.update(cx, |this, cx| this.take(&address, opened, cx));
@@ -294,14 +403,8 @@ impl PictureStore {
         cx.notify();
     }
 
-    pub fn animation(&self) -> Animation {
-        if self.animates {
-            Animation::Plays {
-                most_bytes: MOST_BYTES_KEPT,
-            }
-        } else {
-            Animation::StaysOnTheFirstFrame
-        }
+    pub fn animates(&self) -> bool {
+        self.animates
     }
 
     fn draw_again(&mut self, address: &PictureAddress, cx: &mut Context<Self>) {
@@ -320,16 +423,14 @@ impl PictureStore {
         };
         let has_the_right_size =
             kept.original.shrunk_into(kept.drawn_into) == kept.original.shrunk_into(entry.room);
-        let plays_as_chosen =
-            kept.drawn_as == self.animation() || !picture_file::is_a_gif(&kept.file);
-        !entry.is_drawn_again && !(has_the_right_size && plays_as_chosen)
+        let has_to_go_back = kept.has_moved && !self.animates;
+        !entry.is_drawn_again && (!has_the_right_size || has_to_go_back)
     }
 
     fn start_drawing_again(&mut self, address: &PictureAddress, cx: &mut Context<Self>) -> bool {
         if !self.has_to_be_drawn_again(address) {
             return false;
         }
-        let animation = self.animation();
         let Some(entry) = self.entries.get_mut(address) else {
             return false;
         };
@@ -341,7 +442,7 @@ impl PictureStore {
         entry.is_drawn_again = true;
         entry.task = Some(cx.spawn(async move |this, cx| {
             let opened = cx
-                .background_spawn(async move { open(file, room, limits, animation) })
+                .background_spawn(async move { open(file, room, limits) })
                 .await;
             let _ = this.update(cx, |this, cx| this.replace(&address, opened, cx));
         }));
@@ -358,6 +459,7 @@ impl PictureStore {
             return;
         };
         entry.is_drawn_again = false;
+        entry.playing = None;
         if let Ok(kept) = opened {
             if let State::Kept(before) = std::mem::replace(&mut entry.state, State::Kept(kept)) {
                 self.no_longer_drawn.push(before.image);
@@ -384,6 +486,7 @@ impl PictureStore {
             };
             entry.task = None;
             entry.is_drawn_again = false;
+            entry.playing = None;
             if let State::Kept(gone) = std::mem::replace(&mut entry.state, State::Waiting) {
                 kept -= gone.bytes();
                 self.no_longer_drawn.push(gone.image);
@@ -392,19 +495,15 @@ impl PictureStore {
     }
 }
 
-fn open(
-    file: Arc<[u8]>,
-    room: PixelSize,
-    limits: Limits,
-    animation: Animation,
-) -> Result<Kept, NotOpened> {
+fn open(file: Arc<[u8]>, room: PixelSize, limits: Limits) -> Result<Kept, NotOpened> {
     let original = picture_file::size_of(&file, limits.pixels)?;
-    let image = picture_file::draw(&file, original.shrunk_into(room), animation)?;
+    let image = picture_file::draw(&file, original.shrunk_into(room))?;
     Ok(Kept {
         file,
         original,
         image,
         drawn_into: room,
-        drawn_as: animation,
+        has_moved: false,
+        is_a_still: false,
     })
 }

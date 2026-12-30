@@ -785,13 +785,22 @@ fn moving_the_caret_in_a_comment_still_comes_back(cx: &mut TestAppContext) {
 fn a_comment_while_a_page_is_on_its_way_comes_back(cx: &mut TestAppContext) {
     let site = Site::with(Pager::with_a_header(300));
     let mut client = site.reader_of("a title", cx);
-    client.cx.simulate_keystrokes("down");
+    site.pager.lock().unwrap().answers = false;
+    let reading = client.text();
+    client.key("down");
     client.cx.simulate_input("X");
-    client.wait_for_page_with("Your comment");
+    let (page_on_its_way, prompt) = {
+        let mut pager = site.pager.lock().unwrap();
+        pager.answers = true;
+        (pager.answer(PAGE_DOWN), pager.answer(b"X"))
+    };
+    client.page_gets(&page_on_its_way);
+    client.page_gets(&prompt);
+    assert_eq!(client.lines()[23], "Your comment:");
     client.key("enter");
     client.wait_until("the way back", |_| site.got(b"\x1b[C") == 1);
     client.settle();
-    assert_eq!(client.text()[1], "line 3");
+    assert_eq!(client.text(), reading);
 }
 
 #[gpui::test]
