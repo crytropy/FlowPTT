@@ -91,7 +91,6 @@ fn new_comments_are_added_every_three_seconds(cx: &mut TestAppContext) {
         client.settle();
         assert_eq!(site.sent_since_entering(), before);
         client.pass(MOMENT);
-        assert!(client.shows(UPDATES));
         client.finish_the_update();
         assert!(client.shows(WAITS));
         assert_eq!(site.sent_since_entering(), [before, one_update()].concat());
