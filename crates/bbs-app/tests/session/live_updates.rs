@@ -18,33 +18,33 @@ const RIGHT: &[u8] = b"\x1b[C";
 const END: &[u8] = b"\x1b[4~";
 const PAGE_UP: &[u8] = b"\x1b[5~";
 const PAGE_DOWN: &[u8] = b"\x1b[6~";
-const INTERVAL: Duration = Duration::from_secs(3);
+pub(crate) const INTERVAL: Duration = Duration::from_secs(3);
 const MOMENT: Duration = Duration::from_millis(100);
 const WAITS: &str = "每 3 秒更新";
-const UPDATES: &str = "更新中";
-const PAUSED: &str = "已暫停";
+pub(crate) const UPDATES: &str = "更新中";
+pub(crate) const PAUSED: &str = "已暫停";
 
-fn one_update() -> Vec<u8> {
+pub(crate) fn one_update() -> Vec<u8> {
     [LEFT, RIGHT, END].concat()
 }
 
 impl Site {
-    fn sent_since_entering(&self) -> Vec<u8> {
+    pub(crate) fn sent_since_entering(&self) -> Vec<u8> {
         self.server.upstream()[END.len()..].to_vec()
     }
 
-    fn gets_comments(&self, numbers: std::ops::RangeInclusive<usize>) {
+    pub(crate) fn gets_comments(&self, numbers: std::ops::RangeInclusive<usize>) {
         let mut pager = self.pager.lock().unwrap();
         pager
             .lines
             .extend(numbers.map(|number| vec![comment(number)]));
     }
 
-    fn stops_answering(&self) {
+    pub(crate) fn stops_answering(&self) {
         self.pager.lock().unwrap().answers = false;
     }
 
-    fn would_answer(&self, key: &[u8]) -> Vec<u8> {
+    pub(crate) fn would_answer(&self, key: &[u8]) -> Vec<u8> {
         let mut pager = self.pager.lock().unwrap();
         let answers = std::mem::replace(&mut pager.answers, true);
         let answer = pager.answer(key);
@@ -52,13 +52,13 @@ impl Site {
         answer
     }
 
-    fn answers_again(&self) {
+    pub(crate) fn answers_again(&self) {
         self.pager.lock().unwrap().answers = true;
     }
 }
 
 impl Client<'_> {
-    fn finish_the_update(&mut self) {
+    pub(crate) fn finish_the_update(&mut self) {
         let deadline = Instant::now() + TIMEOUT;
         while self.shows(UPDATES) {
             assert!(Instant::now() < deadline, "the update never ends");
@@ -71,7 +71,7 @@ impl Client<'_> {
         Duration::from_secs(seconds.into())
     }
 
-    fn wait_for_an_update(&mut self) {
+    pub(crate) fn wait_for_an_update(&mut self) {
         let interval = self.interval();
         self.pass(interval);
         self.finish_the_update();
@@ -666,8 +666,8 @@ fn a_key_up_in_a_list_that_fits_keeps_following(cx: &mut TestAppContext) {
     assert_eq!(client.listed().last(), numbered(40..=40).last());
 }
 
-const HALF_AN_HOUR: Duration = Duration::from_secs(30 * 60);
-const PAUSED_FOR_WANT_OF_COMMENTS: &str = "已暫停，按一下繼續";
+pub(crate) const HALF_AN_HOUR: Duration = Duration::from_secs(30 * 60);
+pub(crate) const PAUSED_FOR_WANT_OF_COMMENTS: &str = "已暫停，按一下繼續";
 
 impl Client<'_> {
     fn wait_for_the_first_update(&mut self) {
@@ -675,7 +675,7 @@ impl Client<'_> {
         self.finish_the_update();
     }
 
-    fn update_until(&mut self, end: Duration) {
+    pub(crate) fn update_until(&mut self, end: Duration) {
         let mut passed = Duration::ZERO;
         while passed < end {
             self.wait_for_an_update();
@@ -684,10 +684,13 @@ impl Client<'_> {
     }
 }
 
-const MINUTE: Duration = Duration::from_secs(60);
-const WAITS_A_MINUTE: &str = "每 60 秒更新";
+pub(crate) const MINUTE: Duration = Duration::from_secs(60);
+pub(crate) const WAITS_A_MINUTE: &str = "每 60 秒更新";
 
-fn live_with_a_minute_between_updates<'a>(site: &Site, cx: &'a mut TestAppContext) -> Client<'a> {
+pub(crate) fn live_with_a_minute_between_updates<'a>(
+    site: &Site,
+    cx: &'a mut TestAppContext,
+) -> Client<'a> {
     let mut client = live(site, cx);
     client.choose(|settings| settings.seconds_between_updates = 60);
     client.wait_for_the_first_update();

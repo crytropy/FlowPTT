@@ -1003,3 +1003,30 @@ fn new_comments_below_are_told_over_the_ones_being_read() {
         assert!(changed(5..8) > 500, "no notice in {name}");
     }
 }
+
+#[test]
+fn the_box_for_a_comment_is_drawn_under_the_comments() {
+    let recording = live_page();
+    for window in LIVE_WINDOWS {
+        let list = take_screenshot(&window, &["--live", "--replay", &recording]);
+        let both = take_screenshot(
+            &window,
+            &["--live", "--comment-box", "--replay", &recording],
+        );
+        let name = &both.request_name;
+        let (width, height) = both.image.dimensions();
+        let rows_of_text = 0..10 * window.line_height;
+        assert!(
+            rows_of_text
+                .flat_map(|y| (0..width).map(move |x| (x, y)))
+                .all(|(x, y)| both.image.get_pixel(x, y) == list.image.get_pixel(x, y)),
+            "the comments moved in {name}"
+        );
+        let top_of_the_box = height - 2 * window.line_height;
+        let changed = (top_of_the_box..height)
+            .flat_map(|y| (0..width).map(move |x| (x, y)))
+            .filter(|(x, y)| both.image.get_pixel(*x, *y) != list.image.get_pixel(*x, *y))
+            .count();
+        assert!(changed > 500, "no box in {name}");
+    }
+}
