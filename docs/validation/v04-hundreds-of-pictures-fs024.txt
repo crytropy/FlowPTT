@@ -1,0 +1,11 @@
+a6df1853f0e535651da02aa26f788e76bbe53663
+build: release
+processor: Intel64 Family 6 Model 186 Stepping 3, GenuineIntel, 8 threads
+graphics: Intel(R) UHD Graphics, driver Intel Corporation 32.0.101.7088
+window: 1440x1080 pixels at scale 1.5, display refresh 60.0 Hz, off the screen
+
+scrolling past hundreds of pictures: 60.0 FPS, 0 dropped; 12045 pages played, 12045 frames shown; processor: 4% this program, 4% other programs
+  first time, 4015 frames: one takes median 1.6 ms, 99% 15.6 ms, slowest 16.2 ms; 0 over 16.7 ms
+  after that, 8030 frames: one takes median 1.7 ms, 99% 15.5 ms, slowest 18.9 ms; 1 over 16.7 ms
+  memory along the way, in MB: 110 302 313 314 315 313 314 312 309 312 300 300 300 300 295 295 312 309 296 296 296 295 295 295
+  memory: 295 MB in use, 334 MB at most since the start, 63 MB of it pictures kept
