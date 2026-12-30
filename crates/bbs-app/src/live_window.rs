@@ -187,6 +187,7 @@ impl LiveWindow {
         self.session.read(cx).status() == ConnectionStatus::Connected
             && !self.grid.read(cx).is_composing()
             && !self.grid.read(cx).is_zoomed()
+            && !self.grid.read(cx).holds_keys()
     }
 
     fn follow_the_connection(&mut self, window: &mut Window, cx: &mut Context<Self>) {

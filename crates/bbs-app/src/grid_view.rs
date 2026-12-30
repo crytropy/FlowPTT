@@ -11,7 +11,7 @@ use gpui::{
 use crate::{
     article_page::ROWS_OF_TEXT,
     article_pictures::ArticlePictures,
-    article_reader::{ArticleReader, Pressed, ScrollKey},
+    article_reader::{ArticleReader, HeldKey, Pressed, ScrollKey},
     blinking::Blinking,
     composition::Composition,
     glide::Glide,
@@ -201,13 +201,34 @@ impl GridView {
     pub(crate) fn follow_the_site(&mut self, cx: &mut Context<Self>) {
         let before = self.reader.long_page().map(|(_, top)| top);
         let page = self.model.clone();
+        let was_coming_back = self.reader.is_coming_back();
         let key = self.reader.follow(page.read(cx));
+        if self.reader.is_coming_back() && !was_coming_back {
+            self.start_waiting(cx);
+        }
         if self.reader.long_page().map(|(_, top)| top) != before {
             self.glide.stop();
         }
         self.open_links(cx);
         self.send_for_the_reader(key, cx);
         self.follow_page(cx);
+        self.press_the_held_keys(cx);
+    }
+
+    fn press_the_held_keys(&mut self, cx: &mut Context<Self>) {
+        while let Some(HeldKey { scrolls, bytes }) = self.reader.next_held_key() {
+            let scrolled = scrolls.is_some_and(|key| self.press_scroll_key(key, &bytes, cx));
+            if !scrolled {
+                self.send_bytes(bytes, cx);
+            }
+        }
+    }
+
+    fn send_bytes(&mut self, bytes: Vec<u8>, cx: &mut Context<Self>) {
+        self.site_gets(&bytes, cx);
+        if let Some(listener) = &self.on_typed {
+            listener(bytes, cx);
+        }
     }
 
     pub fn set_picture_settings(&mut self, settings: PictureSettings, cx: &mut Context<Self>) {
@@ -314,6 +335,10 @@ impl GridView {
         cx.notify();
     }
 
+    pub fn holds_keys(&self) -> bool {
+        self.reader.holds_keys()
+    }
+
     pub fn is_zoomed(&self) -> bool {
         self.zoomed.is_some()
     }
@@ -333,8 +358,10 @@ impl GridView {
             cx.background_executor().timer(PATIENCE).await;
             let _ = this.update(cx, |this, cx| {
                 let page = this.model.clone();
-                this.reader.stop_waiting_for_a_page(page.read(cx));
+                let key = this.reader.stop_waiting_for_a_page(page.read(cx));
+                this.send_for_the_reader(key, cx);
                 this.follow_page(cx);
+                this.press_the_held_keys(cx);
             });
         }));
     }
@@ -342,10 +369,13 @@ impl GridView {
     pub fn site_gets(&mut self, bytes: &[u8], cx: &mut Context<Self>) {
         self.reader.site_gets(bytes);
         self.glide.stop();
-        if self.reader.long_page().is_some() {
+        if self.reader.long_page().is_some() || self.reader.holds_keys() {
             self.patience_with_a_key = Some(cx.spawn(async move |this, cx| {
                 cx.background_executor().timer(PATIENCE_WITH_A_KEY).await;
-                let _ = this.update(cx, |this, _| this.reader.stop_waiting_for_an_answer());
+                let _ = this.update(cx, |this, cx| {
+                    this.reader.stop_waiting_for_an_answer();
+                    this.press_the_held_keys(cx);
+                });
             }));
             self.follow_page(cx);
         }
@@ -361,6 +391,10 @@ impl GridView {
     }
 
     fn press_scroll_key(&mut self, key: ScrollKey, bytes: &[u8], cx: &mut Context<Self>) -> bool {
+        if self.reader.holds_keys() {
+            self.reader.hold(Some(key), bytes);
+            return true;
+        }
         let Pressed::Scrolled { to_send } = self.reader.press(key, bytes) else {
             return false;
         };
@@ -478,8 +512,14 @@ impl GridView {
         self
     }
 
+    fn page<'a>(&'a self, cx: &'a App) -> &'a ScreenModel {
+        self.reader
+            .page_kept_in_sight()
+            .unwrap_or_else(|| self.model.read(cx))
+    }
+
     pub fn shown_page<'a>(&'a self, cx: &'a App) -> Cow<'a, ScreenModel> {
-        let page = self.model.read(cx);
+        let page = self.page(cx);
         match &self.composition {
             Some(composition) => Cow::Owned(composition.shown_on(page)),
             None => Cow::Borrowed(page),
@@ -530,9 +570,10 @@ impl GridView {
             without_code,
         } = text;
         if !bytes.is_empty() {
-            self.site_gets(&bytes, cx);
-            if let Some(listener) = &self.on_typed {
-                listener(bytes, cx);
+            if self.reader.holds_keys() {
+                self.reader.hold(None, &bytes);
+            } else {
+                self.send_bytes(bytes, cx);
             }
         }
         if self.characters_not_sent != without_code {
@@ -553,7 +594,7 @@ impl GridView {
     }
 
     pub fn composition_starts_at(&self, cx: &App) -> Option<Position> {
-        let cursor = self.model.read(cx).cursor();
+        let cursor = self.page(cx).cursor();
         self.composition
             .as_ref()
             .map(|composition| composition.position_of(0, cursor))
@@ -712,7 +753,7 @@ impl EntityInputHandler for GridView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Option<Bounds<Pixels>> {
-        let cursor = self.model.read(cx).cursor();
+        let cursor = self.page(cx).cursor();
         let position = match &self.composition {
             Some(composition) => composition.position_of(range.start, cursor),
             None => cursor,

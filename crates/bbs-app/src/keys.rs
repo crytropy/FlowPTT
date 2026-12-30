@@ -4,6 +4,9 @@ use gpui::{KeyDownEvent, Keystroke, Modifiers};
 use crate::{article_reader::ScrollKey, site::Encoding};
 
 pub const SPACE: &str = " ";
+pub const ENTER: &[u8] = b"\r";
+pub const RIGHT: &[u8] = b"\x1b[C";
+pub const LEFT: &[u8] = b"\x1b[D";
 pub const HOME: &[u8] = b"\x1b[1~";
 pub const END: &[u8] = b"\x1b[4~";
 pub const PAGE_UP: &[u8] = b"\x1b[5~";
@@ -113,15 +116,15 @@ fn ctrl_letter(key: &str) -> Option<u8> {
 
 fn named_key(key: &str, shift: bool) -> Option<&'static [u8]> {
     match (key, shift) {
-        ("enter", _) => Some(b"\r"),
+        ("enter", _) => Some(ENTER),
         ("escape", _) => Some(b"\x1b"),
         ("backspace", _) => Some(b"\x08"),
         ("tab", false) => Some(b"\t"),
         ("tab", true) => Some(b"\x1b[Z"),
         ("up", false) => Some(b"\x1b[A"),
         ("down", false) => Some(b"\x1b[B"),
-        ("right", false) => Some(b"\x1b[C"),
-        ("left", false) => Some(b"\x1b[D"),
+        ("right", false) => Some(RIGHT),
+        ("left", false) => Some(LEFT),
         ("home", false) => Some(HOME),
         ("end", false) => Some(END),
         ("pageup", false) => Some(PAGE_UP),

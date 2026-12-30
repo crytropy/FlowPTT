@@ -150,6 +150,7 @@ auto_login = true
 | 滾輪 | 平滑捲動，不會送任何鍵離開文章 |
 
 - 在文章最底再按空白鍵、`PgDn`、`→`、`↓`，會照送**站台**；在最頂端按 `↑`、`PgUp` 沒有反應。
+- 推文後會留在剛才讀的地方：PTT 推完會回到文章列表，程式會自己再進同一篇，不畫列表。
 - 其他鍵都照送。`End` 直接到文章最後，中間的頁往上捲時才抓。
 - 圖片網址下面會直接開圖，左上角是縮放比例。按右上角的「放大」看大圖，按 `Esc` 或點一下關掉；放大時按的鍵都不送給**站台**。
 - 會開的網址：`i.imgur.com` 的圖、`imgur.com` 的單張頁、`i.meee.com.tw` 的圖、有圖片副檔名的 `meee.com.tw`、`pbs.twimg.com/media/`、`i.urusai.cc` 和 `l.urusai.cc` 的圖。相簿、影片、推文頁和折成兩列的網址不開。
@@ -230,7 +231,7 @@ cargo test-screenshots
 - [0008 - UTF-8 裡寬度模糊的字一律佔 2 格](docs/adr/0008-ambiguous-width-characters-take-two-cells.md)
 - [0009 - 改設定前先重讀設定檔，不加鎖](docs/adr/0009-a-change-starts-from-the-settings-file-as-it-is-now.md)
 - [0010 - 開不起來或出錯時跳訊息框，只給桌面前的人看](docs/adr/0010-a-failure-is-told-in-a-message-box-to-a-person-only.md)
-- [0011 - 文章接成一長頁，程式只在捲動時自己送翻頁鍵](docs/adr/0011-an-article-is-read-as-one-long-page.md)
+- [0011 - 文章接成一長頁，程式只在捲動和推文後自己送鍵](docs/adr/0011-an-article-is-read-as-one-long-page.md)
 - [0012 - 只從名單上的圖床開圖，圖只放在記憶體](docs/adr/0012-pictures-come-only-from-listed-hosts-and-stay-in-memory.md)
 
 ## 紀錄檔、字型與授權
