@@ -666,8 +666,8 @@ fn a_key_up_in_a_list_that_fits_keeps_following(cx: &mut TestAppContext) {
     assert_eq!(client.listed().last(), numbered(40..=40).last());
 }
 
-const HALF_AN_HOUR: Duration = Duration::from_secs(30 * 60);
-const PAUSED_FOR_WANT_OF_COMMENTS: &str = "已暫停，按一下繼續";
+pub(crate) const HALF_AN_HOUR: Duration = Duration::from_secs(30 * 60);
+pub(crate) const PAUSED_FOR_WANT_OF_COMMENTS: &str = "已暫停，按一下繼續";
 
 impl Client<'_> {
     fn wait_for_the_first_update(&mut self) {
@@ -675,7 +675,7 @@ impl Client<'_> {
         self.finish_the_update();
     }
 
-    fn update_until(&mut self, end: Duration) {
+    pub(crate) fn update_until(&mut self, end: Duration) {
         let mut passed = Duration::ZERO;
         while passed < end {
             self.wait_for_an_update();
@@ -684,10 +684,13 @@ impl Client<'_> {
     }
 }
 
-const MINUTE: Duration = Duration::from_secs(60);
-const WAITS_A_MINUTE: &str = "每 60 秒更新";
+pub(crate) const MINUTE: Duration = Duration::from_secs(60);
+pub(crate) const WAITS_A_MINUTE: &str = "每 60 秒更新";
 
-fn live_with_a_minute_between_updates<'a>(site: &Site, cx: &'a mut TestAppContext) -> Client<'a> {
+pub(crate) fn live_with_a_minute_between_updates<'a>(
+    site: &Site,
+    cx: &'a mut TestAppContext,
+) -> Client<'a> {
     let mut client = live(site, cx);
     client.choose(|settings| settings.seconds_between_updates = 60);
     client.wait_for_the_first_update();

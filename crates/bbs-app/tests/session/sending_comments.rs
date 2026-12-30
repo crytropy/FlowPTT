@@ -6,12 +6,15 @@ use bbs_app::grid_view::PATIENCE;
 use bbs_app::live_mode::PAUSE_BUTTON;
 use bbs_app::live_window::{LIVE_MODE_BUTTON, LIVE_MODE_ENDED_NOTICE};
 use bbs_app::session::ConnectionStatus;
-use gpui::{ClipboardItem, TestAppContext};
+use gpui::{ClipboardItem, TestAppContext, WindowVisibility};
 
 use crate::big5::big5;
 use crate::comment_prompts::{COLUMNS_OF_THE_FIELD, CommentPrompts, Offers};
 use crate::live_mode::{live, long_thread, numbered};
-use crate::live_updates::{INTERVAL, PAUSED, UPDATES, one_update};
+use crate::live_updates::{
+    HALF_AN_HOUR, INTERVAL, MINUTE, PAUSED, PAUSED_FOR_WANT_OF_COMMENTS, UPDATES, WAITS_A_MINUTE,
+    live_with_a_minute_between_updates, one_update,
+};
 use crate::long_page::Site;
 use crate::{Client, LONG_ENOUGH_TO_NOTICE_UNWANTED_ACTIVITY, TIMEOUT};
 
@@ -355,6 +358,34 @@ fn a_comment_is_sent_while_paused_and_the_pause_goes_on(cx: &mut TestAppContext)
         client.settle();
         assert_eq!(site.sent_since_entering(), expected);
     }
+}
+
+#[gpui::test]
+fn a_comment_ends_a_pause_for_want_of_comments(cx: &mut TestAppContext) {
+    let site = site();
+    let mut client = live_with_a_minute_between_updates(&site, cx);
+    client.update_until(HALF_AN_HOUR + MINUTE);
+    assert!(client.shows(PAUSED_FOR_WANT_OF_COMMENTS));
+    client.send_a_comment("a word");
+    assert_eq!(client.last_listed(), "推 somebody: a word");
+    assert!(client.shows(WAITS_A_MINUTE));
+    assert!(!client.shows(PAUSED_FOR_WANT_OF_COMMENTS));
+}
+
+#[gpui::test]
+fn a_minimized_window_does_not_stop_a_comment_half_way(cx: &mut TestAppContext) {
+    let site = site();
+    let mut client = live(&site, cx);
+    site.stops_answering();
+    client.write("a word");
+    client
+        .cx
+        .simulate_visibility_change(WindowVisibility::Hidden);
+    client.gets_the_answer_to_and_the_rest(LEFT, &site);
+    client.wait_until("the comment", |client| client.page().contains(": a word"));
+    client.pass(INTERVAL * 5);
+    client.settle();
+    assert_eq!(site.sent_since_entering(), one_comment(b"1", "a word"));
 }
 
 #[gpui::test]
