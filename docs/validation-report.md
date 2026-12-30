@@ -32,7 +32,7 @@
 | --- | --- | --- |
 | [V-01](validation-report/01-rendering-and-testing.md#v-01-能不能不搶焦點地測試和截圖) 不搶焦點地測試和截圖 | **可以但要繞路** | CI 的 Windows runner；真人沒在自己的桌面上試過 |
 | [V-02](validation-report/01-rendering-and-testing.md#v-02-中文字型和格子對得齊嗎) 中文字型和格子對齊 | **可以** | CI 的 Windows runner 截圖；真人在實體 Windows 看過行高和 ANSI 圖 |
-| [V-03](validation-report/02-input-and-interaction.md#v-03-中文輸入法能用嗎) 中文輸入法 | **可以** | 真人在 Windows 11 用微軟注音；**格子畫面**的選字視窗往上開、往下開都不蓋字（微軟注音、善解輸入法，#109）。0c輸入法、善解輸入法各只試過一件事，其他輸入法沒試 |
+| [V-03](validation-report/02-input-and-interaction.md#v-03-中文輸入法能用嗎) 中文輸入法 | **可以** | 真人在 Windows 11 用微軟注音；**格子畫面**的選字視窗往上開、往下開都不蓋字（微軟注音、善解輸入法，#109）。**實況模式**的輸入框在 FS024 用真的微軟注音自動測過，也不蓋字（#146），真人還沒試。0c輸入法、善解輸入法各只試過一件事，其他輸入法沒試 |
 | [V-04](validation-report/04-runtime-and-performance.md#v-04-自訂-element-的效能和彈性夠嗎) 自訂 Element 的效能 | **可以** | 實體電腦（很快的那台）；處理器慢、用 Intel UHD Graphics 的 FS024 在螢幕外量過，捲有很多圖的**長頁**也有 60 FPS |
 | [V-05](validation-report/04-runtime-and-performance.md#v-05-tokio-和-gpui-能共存嗎) tokio 和 GPUI 共存 | **可以** | CI 的 Windows runner 對假伺服器，加上真人連正式**站台**；重連、睡眠、拔網路線沒試 |
 | [V-06](validation-report/03-windows-shell-and-ui.md#v-06-自繪標題列正常嗎) 自繪標題列 | **可以** | Parallels 虛擬機的自動測試，加上真人在實體 Windows |
