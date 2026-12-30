@@ -201,7 +201,11 @@ impl GridView {
     pub(crate) fn follow_the_site(&mut self, cx: &mut Context<Self>) {
         let before = self.reader.long_page().map(|(_, top)| top);
         let page = self.model.clone();
+        let was_coming_back = self.reader.is_coming_back();
         let key = self.reader.follow(page.read(cx));
+        if self.reader.is_coming_back() && !was_coming_back {
+            self.start_waiting(cx);
+        }
         if self.reader.long_page().map(|(_, top)| top) != before {
             self.glide.stop();
         }
@@ -478,8 +482,14 @@ impl GridView {
         self
     }
 
+    fn page<'a>(&'a self, cx: &'a App) -> &'a ScreenModel {
+        self.reader
+            .page_kept_in_sight()
+            .unwrap_or_else(|| self.model.read(cx))
+    }
+
     pub fn shown_page<'a>(&'a self, cx: &'a App) -> Cow<'a, ScreenModel> {
-        let page = self.model.read(cx);
+        let page = self.page(cx);
         match &self.composition {
             Some(composition) => Cow::Owned(composition.shown_on(page)),
             None => Cow::Borrowed(page),
@@ -529,7 +539,7 @@ impl GridView {
             bytes,
             without_code,
         } = text;
-        if !bytes.is_empty() {
+        if !bytes.is_empty() && !self.reader.holds(&bytes) {
             self.site_gets(&bytes, cx);
             if let Some(listener) = &self.on_typed {
                 listener(bytes, cx);
@@ -553,7 +563,7 @@ impl GridView {
     }
 
     pub fn composition_starts_at(&self, cx: &App) -> Option<Position> {
-        let cursor = self.model.read(cx).cursor();
+        let cursor = self.page(cx).cursor();
         self.composition
             .as_ref()
             .map(|composition| composition.position_of(0, cursor))
@@ -712,7 +722,7 @@ impl EntityInputHandler for GridView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Option<Bounds<Pixels>> {
-        let cursor = self.model.read(cx).cursor();
+        let cursor = self.page(cx).cursor();
         let position = match &self.composition {
             Some(composition) => composition.position_of(range.start, cursor),
             None => cursor,

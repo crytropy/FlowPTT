@@ -1,3 +1,4 @@
+use bbs_app::article_header::{ArticleHeader, ListedArticle};
 use bbs_app::article_page::{ArticlePage, PageRead, read_page, text_of};
 use bbs_app::article_reader::{ArticleReader, Pressed, ScrollKey};
 use bbs_app::long_page::{Expected, Joining, LongPage};
@@ -103,4 +104,16 @@ fn only_articles_are_read_as_articles() {
             Pressed::BelongsToTheSite
         );
     }
+}
+
+#[test]
+fn the_recorded_list_names_the_article_that_was_just_read() {
+    let of_three_pages = ArticleHeader::on(&page_at(THREE_PAGE_ARTICLE[0])).unwrap();
+    let of_birthdays = ArticleHeader::on(&page_at(BIRTHDAY_ARTICLE[0])).unwrap();
+    let listed = ListedArticle::under_the_cursor(&model_at(31213)).unwrap();
+    assert!(of_three_pages.is_listed_as(&listed));
+    assert!(!of_birthdays.is_listed_as(&listed));
+    let on_an_article = ListedArticle::under_the_cursor(&model_at(THREE_PAGE_ARTICLE[0]));
+    assert_eq!(on_an_article, None);
+    assert_eq!(ArticleHeader::on(&page_at(THREE_PAGE_ARTICLE[1])), None);
 }

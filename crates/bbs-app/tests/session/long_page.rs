@@ -31,6 +31,8 @@ pub(crate) struct Pager {
     top: usize,
     place: Place,
     answers: bool,
+    returns_to_the_list: bool,
+    listed_author: &'static str,
 }
 
 impl Pager {
@@ -64,7 +66,17 @@ impl Pager {
             top: 0,
             place: Place::Article,
             answers: true,
+            returns_to_the_list: false,
+            listed_author: "somebody",
         }
+    }
+
+    fn with_a_header(count: usize) -> Self {
+        let mut pager = Self::with_lines(count);
+        pager.lines[0] = vec![" 作者  somebody (Some Body)            看板  Test".to_owned()];
+        pager.lines[1] = vec![" 標題  Re: [閒聊] a title that is quite long".to_owned()];
+        pager.returns_to_the_list = true;
+        pager
     }
 
     fn shown(&self) -> (Vec<&String>, usize) {
@@ -99,7 +111,11 @@ impl Pager {
     fn page(&self) -> Vec<u8> {
         let mut page = "\x1b[m\x1b[H\x1b[2J".to_owned();
         if self.place == Place::List {
-            return big5(&format!("{page}{LIST}\x1b[5;1H"));
+            let number = "\x1b[5;1H●12345 + 112/15 ";
+            let author = self.listed_author;
+            return big5(&format!(
+                "{page}{LIST}{number}{author:<12} R: [閒聊] a title that is…\x1b[5;2H"
+            ));
         }
         let (rows, last) = self.shown();
         for (index, row) in rows.iter().enumerate() {
@@ -120,7 +136,11 @@ impl Pager {
         if self.place == Place::CommentPrompt {
             if key == b"\r" {
                 self.lines.push(vec!["a new comment".to_owned()]);
-                self.place = Place::Article;
+                self.place = if self.returns_to_the_list {
+                    Place::List
+                } else {
+                    Place::Article
+                };
                 return self.page();
             }
             return key.to_vec();
@@ -147,7 +167,7 @@ impl Pager {
                 return b"\x1b[24;1H\x1b[KYour comment: ".to_vec();
             }
             b"\x1b[D" => self.place = Place::List,
-            b"\r" if self.place == Place::List => {
+            b"\r" | b"\x1b[C" if self.place == Place::List => {
                 self.place = Place::Article;
                 self.top = 0;
             }
@@ -181,8 +201,12 @@ impl Site {
     }
 
     pub(crate) fn reader<'a>(&self, cx: &'a mut TestAppContext) -> Client<'a> {
+        self.reader_of("line 1", cx)
+    }
+
+    fn reader_of<'a>(&self, text: &str, cx: &'a mut TestAppContext) -> Client<'a> {
         let mut client = Client::open(ConnectOptions::new(self.server.endpoint()), cx);
-        client.wait_for_page_with("line 1");
+        client.wait_for_page_with(text);
         client
     }
 
@@ -613,6 +637,119 @@ fn a_comment_shows_the_prompt_and_comes_back_to_the_same_place(cx: &mut TestAppC
     assert_eq!(client.text(), reading);
     client.press_until("space", "a new comment");
     assert_eq!(client.joined_rows(), site.all_rows());
+}
+
+fn comment(client: &mut Client) {
+    client.cx.simulate_input("X");
+    client.wait_for_page_with("Your comment");
+    client.cx.simulate_input("good");
+    client.wait_for_page_with("good");
+}
+
+#[gpui::test]
+fn a_comment_stays_in_the_article_and_never_shows_the_list(cx: &mut TestAppContext) {
+    let site = Site::with(Pager::with_a_header(200));
+    let mut client = site.reader_of("a title", cx);
+    client.key("end");
+    client.wait_for_page_with("line 200");
+    client.settle();
+    client.key("pageup");
+    client.settle();
+    let reading = client.text();
+    comment(&mut client);
+    client.cx.simulate_keystrokes("enter");
+    for _ in 0..40 {
+        client.keep_running_for(Duration::from_millis(5));
+        let lines = client.lines();
+        if !lines[23].contains("Your comment") {
+            assert_eq!(lines[..ROWS_OF_TEXT], reading);
+            assert!(lines[23].contains("瀏覽"), "{}", lines[23]);
+        }
+    }
+    let sent = site.server.upstream();
+    assert!(sent.ends_with(b"\r\x1b[C\x1b[4~"), "{sent:?}");
+    client.press_until("space", "a new comment");
+}
+
+#[gpui::test]
+fn a_comment_in_the_middle_of_an_article_stays_there(cx: &mut TestAppContext) {
+    let site = Site::with(Pager::with_a_header(300));
+    let mut client = site.reader_of("a title", cx);
+    client.press_until("space", "line 60");
+    client.settle();
+    let reading = client.text();
+    comment(&mut client);
+    client.key("enter");
+    client.wait_until("the way back", |_| site.got(b"\x1b[C") == 1);
+    client.settle();
+    assert_eq!(client.text(), reading);
+    assert_eq!(site.got(END), 0);
+    client.press_until("space", "line 200");
+}
+
+#[gpui::test]
+fn another_article_under_the_cursor_is_not_entered(cx: &mut TestAppContext) {
+    let mut pager = Pager::with_a_header(100);
+    pager.listed_author = "someone";
+    let site = Site::with(pager);
+    let mut client = site.reader_of("a title", cx);
+    comment(&mut client);
+    client.key("enter");
+    client.wait_for_page_with("list of");
+    client.settle();
+    assert!(client.lines()[0].contains("list of"));
+    assert_eq!(site.got(b"\x1b[C"), 0);
+}
+
+#[gpui::test]
+fn leaving_an_article_does_not_enter_it_again(cx: &mut TestAppContext) {
+    let site = Site::with(Pager::with_a_header(100));
+    let mut client = site.reader_of("a title", cx);
+    client.key("left");
+    client.wait_for_page_with("list of");
+    client.settle();
+    assert!(client.lines()[0].contains("list of"));
+    assert_eq!(site.server.upstream(), b"\x1b[D");
+}
+
+#[gpui::test]
+fn the_list_is_shown_when_the_article_does_not_come_back(cx: &mut TestAppContext) {
+    let site = Site::with(Pager::with_a_header(100));
+    let mut client = site.reader_of("a title", cx);
+    comment(&mut client);
+    let list = {
+        let mut pager = site.pager.lock().unwrap();
+        pager.answers = false;
+        pager.place = Place::List;
+        pager.page()
+    };
+    client.page_gets(&list);
+    assert!(client.lines()[23].contains("瀏覽"));
+    client.cx.simulate_input("q");
+    client.settle();
+    assert_eq!(site.got(b"q"), 0);
+    client.pass(PATIENCE);
+    assert!(client.lines()[0].contains("list of"));
+}
+
+#[gpui::test]
+fn keys_pressed_on_the_way_back_reach_the_article(cx: &mut TestAppContext) {
+    let site = Site::with(Pager::with_a_header(100));
+    let mut client = site.reader_of("a title", cx);
+    comment(&mut client);
+    let page = |place| {
+        let mut pager = site.pager.lock().unwrap();
+        pager.answers = false;
+        pager.place = place;
+        pager.page()
+    };
+    client.page_gets(&page(Place::List));
+    client.cx.simulate_input("?");
+    client.settle();
+    assert_eq!(site.got(b"?"), 0);
+    client.page_gets(&page(Place::Article));
+    client.settle();
+    assert!(site.server.upstream().ends_with(b"\x1b[C?"));
 }
 
 #[gpui::test]
