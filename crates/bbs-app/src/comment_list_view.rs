@@ -1,0 +1,305 @@
+use bbs_screen::DEFAULT_BACKGROUND;
+use gpui::{
+    App, Bounds, Context, CursorStyle, Entity, FocusHandle, Focusable, Hitbox, HitboxBehavior,
+    InteractiveElement, IntoElement, KeystrokeEvent, MouseButton, MouseDownEvent, MouseUpEvent,
+    ParentElement, Pixels, Render, ScrollDelta, ScrollEvent, Styled, Subscription, Window, canvas,
+    div,
+};
+
+use crate::{
+    article_reader::LastPage,
+    comment_list::{CommentList, FoldedRow},
+    glide::Glide,
+    grid_element::{Part, underline_links},
+    grid_placement::{GridPlacement, Room},
+    grid_view::GridView,
+    keys::{DOWN, END, HOME, PAGE_DOWN, PAGE_UP, UP, bytes_for_key},
+    paint_plan::{PaintPlan, Visible},
+};
+
+pub const COMMENT_LIST: &str = "comment-list";
+pub const FONT_SIZE: u16 = 16;
+
+pub struct CommentListView {
+    grid: Entity<GridView>,
+    focus: FocusHandle,
+    list: CommentList,
+    rows: Vec<FoldedRow>,
+    room: Room,
+    top: f64,
+    stays_at_the_bottom: bool,
+    glide: Glide,
+    pressed_link: Option<String>,
+    _follows_the_article: Subscription,
+    _sees_keys_before_shortcuts: Subscription,
+}
+
+struct Prepared {
+    part: Part,
+    links: Vec<(Hitbox, String)>,
+    hitbox: Hitbox,
+}
+
+impl CommentListView {
+    pub fn new(grid: Entity<GridView>, cx: &mut Context<Self>) -> Self {
+        let this = cx.weak_entity();
+        let mut view = Self {
+            _follows_the_article: cx.observe(&grid, |this, _, cx| this.follow_the_article(cx)),
+            _sees_keys_before_shortcuts: cx.intercept_keystrokes(move |event, window, cx| {
+                let _ = this.update(cx, |this, cx| this.take_key(event, window, cx));
+            }),
+            grid,
+            focus: cx.focus_handle(),
+            list: CommentList::default(),
+            rows: Vec::new(),
+            room: Room {
+                columns: 0,
+                rows: 0.0,
+            },
+            top: 0.0,
+            stays_at_the_bottom: true,
+            glide: Glide::default(),
+            pressed_link: None,
+        };
+        view.follow_the_article(cx);
+        view
+    }
+
+    pub fn list(&self) -> &CommentList {
+        &self.list
+    }
+
+    pub fn rows_in_sight(&self, cx: &App) -> impl Iterator<Item = (usize, &FoldedRow)> {
+        let first = self.shown_top(cx).floor() as usize;
+        let most = self.room.rows.ceil() as usize + 1;
+        self.rows.iter().skip(first).take(most).enumerate()
+    }
+
+    fn follow_the_article(&mut self, cx: &mut Context<Self>) {
+        let LastPage::Read(article) = self.grid.read(cx).last_page() else {
+            return;
+        };
+        let list = CommentList::on_the_last_page_of(article);
+        if self.list != list {
+            self.list = list;
+            self.fold();
+            cx.notify();
+        }
+    }
+
+    fn has_room_for(&mut self, room: Room) {
+        let folds_differently = self.room.columns != room.columns;
+        self.room = room;
+        if folds_differently {
+            self.fold();
+        } else {
+            self.settle(self.top);
+        }
+    }
+
+    fn fold(&mut self) {
+        let place = |row: &FoldedRow| (row.line, row.columns.start);
+        let kept = self.rows.get(self.top as usize).map(place);
+        self.rows = self.list.folded(self.room.columns);
+        let row = kept.map_or(0, |kept| {
+            self.rows
+                .partition_point(|row| place(row) <= kept)
+                .saturating_sub(1)
+        });
+        self.settle(row as f64 + self.top.fract());
+    }
+
+    fn settle(&mut self, top: f64) {
+        let lowest = self.lowest_top();
+        self.top = if self.stays_at_the_bottom {
+            lowest
+        } else {
+            top.clamp(0.0, lowest)
+        };
+    }
+
+    fn lowest_top(&self) -> f64 {
+        (self.rows.len() as f64 - self.room.rows).max(0.0)
+    }
+
+    fn shown_top(&self, cx: &App) -> f64 {
+        let behind = self.glide.rows_behind(cx.background_executor().now());
+        (self.top + behind).clamp(0.0, self.lowest_top())
+    }
+
+    fn scroll_to(&mut self, top: f64, cx: &mut Context<Self>) {
+        self.glide.stop();
+        self.stays_at_the_bottom = top >= self.lowest_top();
+        self.settle(top);
+        cx.notify();
+    }
+
+    fn scroll_smoothly(&mut self, rows: f64, cx: &mut Context<Self>) {
+        let before = self.shown_top(cx);
+        self.scroll_to(self.top + rows, cx);
+        self.glide
+            .add(before - self.top, cx.background_executor().now());
+    }
+
+    fn take_key(&mut self, event: &KeystrokeEvent, window: &Window, cx: &mut Context<Self>) {
+        if !self.focus.is_focused(window) {
+            return;
+        }
+        let Some(bytes) = bytes_for_key(&event.keystroke) else {
+            return;
+        };
+        cx.stop_propagation();
+        let page = (self.room.rows.floor() - 1.0).max(1.0);
+        let row = self.top.round();
+        let top = match bytes.as_slice() {
+            UP => row - 1.0,
+            DOWN => row + 1.0,
+            PAGE_UP => row - page,
+            PAGE_DOWN => row + page,
+            HOME => 0.0,
+            END => self.lowest_top(),
+            _ => return,
+        };
+        self.scroll_to(top, cx);
+    }
+
+    fn prepare(
+        view: &Entity<Self>,
+        bounds: Bounds<Pixels>,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> Prepared {
+        let (placement, room) = GridPlacement::filling(FONT_SIZE, bounds, window.scale_factor());
+        view.update(cx, |view, _| view.has_room_for(room));
+        let view = view.read(cx);
+        let metrics = placement.metrics;
+        let top = view.shown_top(cx);
+        let hidden = (top.fract() * f64::from(metrics.line_height)).round();
+        let placement = placement.moved_up(hidden as i32);
+        let first = top.floor() as usize;
+        let rows = || {
+            view.rows_in_sight(cx)
+                .map(|(on_screen, row)| (on_screen, view.list.cells(row)))
+        };
+        let mut plan = PaintPlan::of_rows(rows(), metrics, Visible::EVERYTHING);
+        let links = view.list.links_on(&view.rows);
+        let numbered = rows().map(|(on_screen, cells)| (on_screen, first + on_screen, cells));
+        let links = underline_links(&mut plan, numbered, &links, placement)
+            .into_iter()
+            .map(|(area, link)| (area.intersect(&bounds), link.address.clone()))
+            .collect::<Vec<_>>();
+        let hitbox = window.insert_hitbox(bounds, HitboxBehavior::Normal);
+        Prepared {
+            part: Part {
+                placement,
+                visible_in: Some(bounds),
+                plan,
+                highlight: vec![],
+            },
+            links: links
+                .into_iter()
+                .map(|(area, address)| {
+                    (window.insert_hitbox(area, HitboxBehavior::Normal), address)
+                })
+                .collect(),
+            hitbox,
+        }
+    }
+
+    fn paint(view: &Entity<Self>, prepared: Prepared, window: &mut Window, cx: &mut App) {
+        let Prepared {
+            part,
+            links,
+            hitbox,
+        } = prepared;
+        for (area, _) in &links {
+            window.set_cursor_style(CursorStyle::PointingHand, area);
+        }
+        let look = view.read(cx).grid.read(cx).look().clone();
+        part.paint(&look, window);
+        open_clicked_links(view, links, window);
+        follow_the_wheel(view, part.placement, hitbox, window);
+    }
+}
+
+fn open_clicked_links(
+    view: &Entity<CommentListView>,
+    links: Vec<(Hitbox, String)>,
+    window: &mut Window,
+) {
+    let link_under_the_mouse = std::rc::Rc::new(move |window: &Window| {
+        links
+            .iter()
+            .find(|(area, _)| area.is_hovered(window))
+            .map(|(_, address)| address.clone())
+    });
+    window.on_mouse_event({
+        let (view, link) = (view.clone(), link_under_the_mouse.clone());
+        move |event: &MouseDownEvent, phase, window, cx| {
+            if phase.bubble() && event.button == MouseButton::Left {
+                view.update(cx, |view, _| view.pressed_link = link(window));
+            }
+        }
+    });
+    window.on_mouse_event({
+        let view = view.clone();
+        move |event: &MouseUpEvent, phase, window, cx| {
+            if phase.capture() && event.button == MouseButton::Left {
+                let pressed = view.update(cx, |view, _| view.pressed_link.take());
+                if let Some(address) = pressed
+                    && link_under_the_mouse(window).as_ref() == Some(&address)
+                {
+                    cx.open_url(&address);
+                }
+            }
+        }
+    });
+}
+
+fn follow_the_wheel(
+    view: &Entity<CommentListView>,
+    placement: GridPlacement,
+    hitbox: Hitbox,
+    window: &mut Window,
+) {
+    let view = view.clone();
+    window.on_mouse_event(move |event: &ScrollEvent, phase, window, cx| {
+        if !phase.bubble() || !hitbox.should_handle_scroll(window) {
+            return;
+        }
+        view.update(cx, |view, cx| match event.delta {
+            ScrollDelta::Lines(lines) => view.scroll_smoothly(-f64::from(lines.y), cx),
+            ScrollDelta::Pixels(pixels) => {
+                let rows = pixels.y / placement.length(placement.metrics.line_height);
+                view.scroll_to(view.top - f64::from(rows), cx);
+            }
+        });
+    });
+}
+
+impl Focusable for CommentListView {
+    fn focus_handle(&self, _cx: &App) -> FocusHandle {
+        self.focus.clone()
+    }
+}
+
+impl Render for CommentListView {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if !self.glide.is_over(cx.background_executor().now()) {
+            window.request_animation_frame();
+        }
+        let (prepared, painted) = (cx.entity(), cx.entity());
+        div()
+            .track_focus(&self.focus)
+            .debug_selector(|| COMMENT_LIST.to_owned())
+            .size_full()
+            .bg(self.grid.read(cx).look().hsla(DEFAULT_BACKGROUND))
+            .child(
+                canvas(
+                    move |bounds, window, cx| Self::prepare(&prepared, bounds, window, cx),
+                    move |_, prepared, window, cx| Self::paint(&painted, prepared, window, cx),
+                )
+                .size_full(),
+            )
+    }
+}

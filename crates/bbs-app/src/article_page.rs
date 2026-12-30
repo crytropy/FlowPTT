@@ -54,7 +54,7 @@ pub fn read_page(page: &ScreenModel) -> PageRead {
     };
     let text = &rows[..STATUS_ROW];
     let is_the_end = status.percent == 100;
-    [has_a_wrap_mark, is_full]
+    [|row: &Row| has_a_wrap_mark(row), is_full]
         .into_iter()
         .find_map(|wraps| places(text, status, wraps))
         .filter(|places| is_the_end || places.len() == text.len())
@@ -75,14 +75,25 @@ pub fn read_page(page: &ScreenModel) -> PageRead {
 }
 
 pub fn text_of(row: &Row) -> String {
-    let text: String = row
+    text_in(row).trim_end().to_owned()
+}
+
+pub fn text_in(cells: &[Cell]) -> String {
+    cells
         .iter()
         .filter_map(|cell| match cell.glyph {
             Glyph::Narrow(character) | Glyph::WideLeft(character) => Some(character),
             Glyph::WideRight(_) => None,
         })
-        .collect();
-    text.trim_end().to_owned()
+        .collect()
+}
+
+pub fn without_blanks_at_the_end(cells: &[Cell]) -> &[Cell] {
+    let end = cells
+        .iter()
+        .rposition(|cell| cell.glyph != Glyph::Narrow(' '))
+        .map_or(0, |last| last + 1);
+    &cells[..end]
 }
 
 pub fn has_an_article_status(page: &ScreenModel) -> bool {
@@ -147,7 +158,7 @@ fn is_the_line_under_the_header(row: &Row, place: Place) -> bool {
         })
 }
 
-pub fn has_a_wrap_mark(row: &Row) -> bool {
+pub fn has_a_wrap_mark(row: &[Cell]) -> bool {
     last_character(row).is_some_and(|(column, cell)| {
         column >= FIRST_COLUMN_OF_A_WRAP_MARK
             && cell.glyph == Glyph::Narrow('\\')
@@ -159,7 +170,7 @@ fn is_full(row: &Row) -> bool {
     last_character(row).is_some_and(|(column, _)| column >= LAST_COLUMN_OF_A_FULL_ROW)
 }
 
-fn last_character(row: &Row) -> Option<(usize, Cell)> {
+fn last_character(row: &[Cell]) -> Option<(usize, Cell)> {
     row.iter()
         .copied()
         .enumerate()

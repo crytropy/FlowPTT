@@ -5,6 +5,8 @@ use crate::{article_reader::ScrollKey, site::Encoding};
 
 pub const SPACE: &str = " ";
 pub const ENTER: &[u8] = b"\r";
+pub const UP: &[u8] = b"\x1b[A";
+pub const DOWN: &[u8] = b"\x1b[B";
 pub const RIGHT: &[u8] = b"\x1b[C";
 pub const LEFT: &[u8] = b"\x1b[D";
 pub const HOME: &[u8] = b"\x1b[1~";
@@ -121,8 +123,8 @@ fn named_key(key: &str, shift: bool) -> Option<&'static [u8]> {
         ("backspace", _) => Some(b"\x08"),
         ("tab", false) => Some(b"\t"),
         ("tab", true) => Some(b"\x1b[Z"),
-        ("up", false) => Some(b"\x1b[A"),
-        ("down", false) => Some(b"\x1b[B"),
+        ("up", false) => Some(UP),
+        ("down", false) => Some(DOWN),
         ("right", false) => Some(RIGHT),
         ("left", false) => Some(LEFT),
         ("home", false) => Some(HOME),

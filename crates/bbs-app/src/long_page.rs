@@ -3,6 +3,7 @@ use std::collections::{BTreeMap, VecDeque};
 use bbs_screen::{Cell, Cells, Position, Row};
 
 use crate::article_page::{ArticlePage, Place, PlacedRow, ROWS_OF_TEXT, text_of};
+use crate::comment::read_comment;
 use crate::picture_address::{PictureAddress, addresses_in};
 use crate::web_address::{RowOfALine, WebLink, links_in_a_line};
 
@@ -23,6 +24,7 @@ pub enum Expected {
 
 const SIGNATURE_STARTS_BELOW: &str = "--";
 const COMMENTS_START_BELOW: &str = "※ 發信站";
+const ADDRESS_OF_THE_ARTICLE: &str = "※ 文章網址:";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Section {
@@ -230,6 +232,35 @@ impl LongPage {
             }
         }
         links
+    }
+
+    pub fn rows_of_comments_on_the_last_page(&self) -> impl Iterator<Item = &PlacedRow> {
+        let last_page = self.rows.len().saturating_sub(ROWS_OF_TEXT);
+        self.rows
+            .range(self.first_row_of_the_comments().max(last_page)..)
+    }
+
+    fn first_row_of_the_comments(&self) -> usize {
+        let starts_with =
+            |index: usize, start: &str| text_of(&self.rows[index].cells).starts_with(start);
+        let below = |index: usize| {
+            let line = self.rows[index].place.line;
+            self.rows.partition_point(|row| row.place.line <= line)
+        };
+        let rows = self.rows.len();
+        let end_of_the_article = (0..rows).rfind(|index| starts_with(*index, COMMENTS_START_BELOW));
+        match end_of_the_article.map(below) {
+            Some(first) if first < rows && starts_with(first, ADDRESS_OF_THE_ARTICLE) => {
+                below(first)
+            }
+            Some(first) => first,
+            None if self.starts_at_the_top() => self
+                .rows
+                .iter()
+                .position(|row| read_comment(&row.cells).is_some())
+                .unwrap_or(rows),
+            None => 0,
+        }
     }
 
     pub fn web_links_around(&self, first: usize, last: usize) -> Vec<WebLink> {

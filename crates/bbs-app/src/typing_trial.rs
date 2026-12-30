@@ -42,7 +42,7 @@ impl TypingTrial {
         cx.observe(&grid, |_, _, cx| cx.notify()).detach();
         let field = cx.new(|cx| InputState::new(window, cx).placeholder("gpui-kit 的輸入框"));
         window.focus(&grid.focus_handle(cx), cx);
-        lost_keyboard::goes_to_the_grid(&grid, window, cx);
+        lost_keyboard::goes_to(|this: &Self, cx| this.grid.focus_handle(cx), window, cx);
         Self {
             page,
             grid,

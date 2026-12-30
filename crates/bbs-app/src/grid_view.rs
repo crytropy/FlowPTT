@@ -11,7 +11,7 @@ use gpui::{
 use crate::{
     article_page::{ROWS_OF_TEXT, has_a_wrap_mark},
     article_pictures::ArticlePictures,
-    article_reader::{ArticleReader, HeldKey, Pressed, ScrollKey},
+    article_reader::{ArticleReader, HeldKey, LastPage, Pressed, ScrollKey},
     blinking::Blinking,
     composition::Composition,
     glide::Glide,
@@ -433,7 +433,8 @@ impl GridView {
             self.patience_with_a_key = Some(cx.spawn(async move |this, cx| {
                 cx.background_executor().timer(PATIENCE_WITH_A_KEY).await;
                 let _ = this.update(cx, |this, cx| {
-                    this.reader.stop_waiting_for_an_answer();
+                    let key = this.reader.stop_waiting_for_an_answer();
+                    this.send_for_the_reader(key, cx);
                     this.press_the_held_keys(cx);
                 });
             }));
@@ -491,6 +492,25 @@ impl GridView {
         self.reader
             .long_page()
             .map(|(long, top)| (long, top + behind))
+    }
+
+    pub fn last_page(&self) -> LastPage<'_> {
+        self.reader.last_page()
+    }
+
+    pub fn can_go_to_the_end(&self) -> bool {
+        self.reader.can_go_to_the_end()
+    }
+
+    pub fn go_to_the_end(&mut self, cx: &mut Context<Self>) {
+        self.glide.stop();
+        let key = self.reader.go_to_the_end();
+        self.send_for_the_reader(key, cx);
+        self.follow_page(cx);
+    }
+
+    pub fn stay_unless_the_key_to_the_end_was_sent(&mut self) {
+        self.reader.stay_unless_the_key_to_the_end_was_sent();
     }
 
     fn surface<'a>(&'a self, cx: &'a App) -> Surface<'a> {

@@ -1,6 +1,6 @@
 use std::ops::Range;
 
-use bbs_screen::{Glyph, Row};
+use bbs_screen::{Cell, Glyph};
 use gpui::http_client::Url;
 
 use crate::article_page::has_a_wrap_mark;
@@ -13,7 +13,7 @@ const BEFORE_AN_ADDRESS_INSIDE_ANOTHER: [u8; 3] = *b"/=:";
 #[derive(Clone, Copy)]
 pub struct RowOfALine<'a> {
     pub number: usize,
-    pub cells: &'a Row,
+    pub cells: &'a [Cell],
     pub goes_on_below: bool,
 }
 

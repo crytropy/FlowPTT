@@ -25,6 +25,10 @@ impl CellMetrics {
             .unwrap_or(Self::with_cell_width(SMALLEST_CELL_WIDTH))
     }
 
+    pub fn with_font_size(font_size: f32) -> Self {
+        Self::with_cell_width(cell_width_for(font_size).max(SMALLEST_CELL_WIDTH))
+    }
+
     fn with_cell_width(cell_width: i32) -> Self {
         let font_size = font_size_for(cell_width) as f32;
         let baseline = (ABOVE_BASELINE_PER_EM * font_size).ceil() as i32;

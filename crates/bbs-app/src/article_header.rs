@@ -1,6 +1,6 @@
-use bbs_screen::{COLUMNS, Glyph, Row, ScreenModel};
+use bbs_screen::{Glyph, ScreenModel};
 
-use crate::article_page::{ArticlePage, text_of};
+use crate::article_page::{ArticlePage, text_in, text_of};
 
 const AUTHOR: &str = "作者";
 const TITLE: &str = "標題";
@@ -57,22 +57,14 @@ impl ListedArticle {
         let is_on_a_list = cursor.column == COLUMN_OF_THE_CURSOR_ON_A_LIST
             && matches!(row[0].glyph, Glyph::WideLeft('●') | Glyph::Narrow('>'));
         is_on_a_list.then(|| Self {
-            author: text_in(row, FIRST_COLUMN_OF_THE_AUTHOR, FIRST_COLUMN_OF_THE_MARK),
-            start_of_the_title: text_in(row, FIRST_COLUMN_OF_THE_TITLE, COLUMNS)
+            author: text_in(&row[FIRST_COLUMN_OF_THE_AUTHOR..FIRST_COLUMN_OF_THE_MARK])
+                .trim()
+                .to_owned(),
+            start_of_the_title: text_in(&row[FIRST_COLUMN_OF_THE_TITLE..])
+                .trim()
                 .trim_end_matches('…')
                 .trim_end()
                 .to_owned(),
         })
     }
-}
-
-fn text_in(row: &Row, first: usize, end: usize) -> String {
-    let text: String = row[first..end]
-        .iter()
-        .filter_map(|cell| match cell.glyph {
-            Glyph::Narrow(character) | Glyph::WideLeft(character) => Some(character),
-            Glyph::WideRight(_) => None,
-        })
-        .collect();
-    text.trim().to_owned()
 }

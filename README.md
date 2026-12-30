@@ -21,6 +21,7 @@ Windows 11 上的 PTT BBS 客戶端，使用 Rust 與 [GPUI](https://www.gpui.rs
 - **完整 80×24 格子畫面**：支援 16 色前景／背景、粗體轉亮色、反白、閃爍、雙色字左右半格獨立著色，以及無縫接合的框線字元。
 - **文章接成一長頁**：讀文章時一路往下捲就能看完，快到底時程式自動跟 PTT 要下一頁接上，也能捲回去；認不出怎麼接時照原本的**頁面**顯示（見 [ADR-0011](docs/adr/0011-an-article-is-read-as-one-long-page.md)）。
 - **文章裡直接看圖**：Imgur、MEEE、X、urusai 的圖片網址下面會直接顯示圖，GIF 會動；只連這四個圖床，圖不寫進硬碟（見 [ADR-0012](docs/adr/0012-pictures-come-only-from-listed-hosts-and-stay-in-memory.md)）。
+- **實況模式**：在文章裡按狀態列的「實況」或 `Ctrl+Shift+L`，視窗只顯示文章最後一頁的**推文**，字級固定 16、照視窗寬度折行；還不會自己更新（見下方〈實況模式〉）。
 - **字型與色盤**：內附更紗等寬黑體 TC，可切換系統中全形剛好為半形兩倍寬的字型；字級支援隨視窗自動縮放或固定大小，內建 PCMan、VGA、Campbell 三套色盤。
 - **加密連線與節制設計**：透過 WebSocket（`wss://`）與 Big5-UAO 連線，或透過 SSH 與 UTF-8 連線；不自動重連、不防閒置；自動登入預設關閉，打開後每次開程式最多登入一次。
 - **只開一個視窗**：已經開著時再開一次，原本的視窗會跳到最前面，不會多開一個；連線中按關閉會先問一次（見 [ADR-0007](docs/adr/0007-one-window-per-launch-mode-through-a-win32-mutex-and-pipe.md)）。
@@ -158,6 +159,15 @@ auto_login = true
 - 選取範圍跨過圖時，只會複製到文字。
 - 狀態列照 PTT 送來的畫，上面的頁數是 PTT 停在哪一頁，不是正在讀的地方；往回捲已經接好的頁時，兩邊可能差很多。
 
+### 實況模式
+
+在文章裡按狀態列的「實況」或 `Ctrl+Shift+L` 進入，再按一次離開，回到這篇文章的最底。不在文章裡、正在寫**推文**、組字或貼上時不能進入。
+
+- **推文清單**是文章最後一頁的**推文**，不顯示時間。作者插的字、`※ 編輯:` 這類列照順序顯示，用淡色。還沒讀到最後一頁時，程式會送一次 `End`。
+- 用滾輪、`↑`、`↓`、`PgUp`、`PgDn`、`Home`、`End` 捲，網址可以點。**實況模式**裡按的鍵都不送給**站台**，`Esc` 也不會離開。
+- 斷線、等 5 秒還讀不到最後一頁，或 PTT 換到別的**頁面**時，會自己離開。
+- 還不能自動更新、置頂和直接送出**推文**，也不能選取文字。
+
 ### 中文輸入法
 
 - 使用 Windows 系統輸入法輸入中文。組字中的文字會以藍底白字顯示於游標處，確認後才轉成該**站台**的編碼送出。
@@ -185,6 +195,7 @@ auto_login = true
 | `Ctrl+Shift+V`、`Shift+Insert` | 貼上 |
 | `Ctrl+Shift+C`、`Ctrl+Insert` | 複製選取的文字 |
 | 其他 `Alt` 組合（包括 `Ctrl+Alt`，但打得出字的 `AltGr` 會送）、其他 `F1`～`F12`（單獨按，或加 `Shift`、`Ctrl`）、`Insert`、`Delete`、`Shift+Delete` | 還沒有人用 |
+| `Ctrl+Shift+L` | 進出**實況模式** |
 | `Ctrl+Shift` 加其他鍵 | 還沒有人用（除錯版的 `Ctrl+Shift+I` 是 `gpui-kit` 的檢查器） |
 | `Ctrl+數字`、`Ctrl+符號` | 還沒有人用（縮放跟著視窗大小走，不需要快捷鍵） |
 | `Ctrl+空白鍵`、`Ctrl+Enter`、`Ctrl+Backspace`、`Ctrl+Tab`、`Ctrl+Delete`、`Ctrl+方向鍵`、`Ctrl+Home`、`Ctrl+End`、`Ctrl+PgUp`、`Ctrl+PgDn` | 還沒有人用（`Ctrl+空白鍵` 不要拿來用，有些輸入法用它開關） |
@@ -232,8 +243,9 @@ cargo test-screenshots
 - [0008 - UTF-8 裡寬度模糊的字一律佔 2 格](docs/adr/0008-ambiguous-width-characters-take-two-cells.md)
 - [0009 - 改設定前先重讀設定檔，不加鎖](docs/adr/0009-a-change-starts-from-the-settings-file-as-it-is-now.md)
 - [0010 - 開不起來或出錯時跳訊息框，只給桌面前的人看](docs/adr/0010-a-failure-is-told-in-a-message-box-to-a-person-only.md)
-- [0011 - 文章接成一長頁，程式只在捲動和推文後自己送鍵](docs/adr/0011-an-article-is-read-as-one-long-page.md)
+- [0011 - 文章接成一長頁，程式只在捲動、推文後和實況模式自己送鍵](docs/adr/0011-an-article-is-read-as-one-long-page.md)
 - [0012 - 只從名單上的圖床開圖，圖只放在記憶體](docs/adr/0012-pictures-come-only-from-listed-hosts-and-stay-in-memory.md)
+- [0013 - 實況模式開著時，程式照時間自己送鍵](docs/adr/0013-live-mode-sends-keys-on-a-timer.md)
 
 ## 紀錄檔、字型與授權
 

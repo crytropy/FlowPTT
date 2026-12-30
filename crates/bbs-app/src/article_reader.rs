@@ -41,6 +41,20 @@ enum Direction {
     Down,
 }
 
+#[derive(Debug)]
+pub enum LastPage<'a> {
+    Read(&'a LongPage),
+    OnItsWay,
+    OutOfReach,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum KeyToTheEnd {
+    NotNeeded,
+    WaitsForItsTurn,
+    Sent,
+}
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Edge {
     Top,
@@ -139,6 +153,7 @@ struct Reading {
     asked: Option<Asked>,
     site_has_a_key_to_answer: bool,
     edge_to_reach: Option<Edge>,
+    key_to_the_end: KeyToTheEnd,
     key_for_the_last_page: Option<Vec<u8>>,
     is_shown: bool,
     was_interrupted: bool,
@@ -170,6 +185,60 @@ impl ArticleReader {
             .map(|reading| (self.articles_started, &reading.long))
     }
 
+    pub fn last_page(&self) -> LastPage<'_> {
+        match &self.reading {
+            Some(reading) if reading.can_go_to_the_end() => {
+                if reading.long.reaches_the_end() {
+                    LastPage::Read(&reading.long)
+                } else if reading.key_to_the_end == KeyToTheEnd::NotNeeded {
+                    LastPage::OutOfReach
+                } else {
+                    LastPage::OnItsWay
+                }
+            }
+            _ => LastPage::OutOfReach,
+        }
+    }
+
+    pub fn can_go_to_the_end(&self) -> bool {
+        self.reading
+            .as_ref()
+            .is_some_and(Reading::can_go_to_the_end)
+    }
+
+    pub fn go_to_the_end(&mut self) -> Option<Vec<u8>> {
+        let reading = self
+            .reading
+            .as_mut()
+            .filter(|reading| reading.can_go_to_the_end())?;
+        reading.forget_the_last_scroll();
+        reading.edge_to_reach = Some(Edge::End);
+        if reading.key_to_the_end == KeyToTheEnd::NotNeeded {
+            reading.key_to_the_end = KeyToTheEnd::WaitsForItsTurn;
+        }
+        reading.settle();
+        self.key_to_the_end()
+    }
+
+    pub fn stay_unless_the_key_to_the_end_was_sent(&mut self) {
+        if let Some(reading) = &mut self.reading
+            && reading.key_to_the_end == KeyToTheEnd::WaitsForItsTurn
+        {
+            reading.key_to_the_end = KeyToTheEnd::NotNeeded;
+            reading.edge_to_reach = None;
+        }
+    }
+
+    fn key_to_the_end(&mut self) -> Option<Vec<u8>> {
+        let reading = self.reading.as_mut()?;
+        if reading.key_to_the_end != KeyToTheEnd::WaitsForItsTurn || !reading.may_ask() {
+            return None;
+        }
+        reading.site_gets(END);
+        reading.key_to_the_end = KeyToTheEnd::Sent;
+        Some(END.to_vec())
+    }
+
     pub fn follow(&mut self, page: &ScreenModel) -> Option<Vec<u8>> {
         match read_page(page) {
             PageRead::Article(article) => {
@@ -188,12 +257,12 @@ impl ArticleReader {
                     }
                 });
                 if !went_on {
-                    let edge = self
-                        .reading
-                        .as_ref()
-                        .and_then(|reading| reading.edge_to_reach);
+                    let before = self.reading.take();
                     let reading = self.reading.insert(Reading::starting_with(article, page));
-                    reading.edge_to_reach = edge;
+                    if let Some(before) = before {
+                        reading.edge_to_reach = before.edge_to_reach;
+                        reading.key_to_the_end = before.key_to_the_end;
+                    }
                     reading.settle();
                     self.articles_started += 1;
                 }
@@ -343,11 +412,12 @@ impl ArticleReader {
         }
     }
 
-    pub fn stop_waiting_for_an_answer(&mut self) {
+    pub fn stop_waiting_for_an_answer(&mut self) -> Option<Vec<u8>> {
         if let Some(reading) = &mut self.reading {
             reading.comment_waits_for_an_answer = false;
             reading.site_has_a_key_to_answer = false;
         }
+        self.key_to_the_end()
     }
 
     pub fn stop_waiting_for_a_page(&mut self, page: &ScreenModel) -> Option<Vec<u8>> {
@@ -357,6 +427,11 @@ impl ArticleReader {
         }
         if let Some(reading) = &mut self.reading {
             reading.forget_the_last_scroll();
+            if reading.key_to_the_end == KeyToTheEnd::Sent {
+                tracing::warn!("the site did not send the last page");
+                reading.key_to_the_end = KeyToTheEnd::NotNeeded;
+                reading.site_has_a_key_to_answer = false;
+            }
             if let Some(asked) = &mut reading.asked
                 && !asked.gave_up
             {
@@ -367,17 +442,16 @@ impl ArticleReader {
         if read_page(page) == PageRead::SomethingElse {
             self.follow(page)
         } else {
-            None
+            self.key_to_the_end()
         }
     }
 
     fn next_key(&mut self) -> Option<Vec<u8>> {
+        if let Some(key) = self.key_to_the_end() {
+            return Some(key);
+        }
         let reading = self.reading.as_mut()?;
-        if !reading.is_shown
-            || reading.site_has_a_key_to_answer
-            || reading.is_waiting()
-            || reading.is_coming_back()
-        {
+        if !reading.may_ask() {
             return None;
         }
         if reading.site.is_the_end
@@ -413,10 +487,22 @@ impl Reading {
             asked: None,
             site_has_a_key_to_answer: false,
             edge_to_reach: None,
+            key_to_the_end: KeyToTheEnd::NotNeeded,
             key_for_the_last_page: None,
             is_shown: true,
             was_interrupted: false,
         }
+    }
+
+    fn can_go_to_the_end(&self) -> bool {
+        self.is_shown && self.comment == Comment::None
+    }
+
+    fn may_ask(&self) -> bool {
+        self.is_shown
+            && !self.site_has_a_key_to_answer
+            && !self.is_waiting()
+            && !self.is_coming_back()
     }
 
     fn is_coming_back(&self) -> bool {
@@ -475,7 +561,8 @@ impl Reading {
     }
 
     fn waits_only_for_its_own_page(&self) -> bool {
-        self.is_waiting() && !self.site_has_a_key_to_answer
+        self.key_to_the_end == KeyToTheEnd::Sent
+            || (self.is_waiting() && !self.site_has_a_key_to_answer)
     }
 
     fn was_left_for(&self, page: &ScreenModel) -> bool {
@@ -600,6 +687,9 @@ impl Reading {
     }
 
     fn settle(&mut self) {
+        if self.long.reaches_the_end() {
+            self.key_to_the_end = KeyToTheEnd::NotNeeded;
+        }
         let highest = self.long.highest_top() as f64;
         let lowest = self.long.lowest_top() as f64;
         let wanted = self.top + self.still_to_scroll;

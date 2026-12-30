@@ -1,8 +1,9 @@
 use std::rc::Rc;
 
 use gpui::{
-    App, AppContext, Context, Div, Entity, Focusable, InteractiveElement, IntoElement, KeyBinding,
-    ParentElement, Render, SharedString, Styled, Window, div, prelude::FluentBuilder, px,
+    App, AppContext, Context, Div, Entity, FocusHandle, Focusable, InteractiveElement, IntoElement,
+    KeyBinding, ParentElement, Render, SharedString, Styled, Window, div, prelude::FluentBuilder,
+    px,
 };
 use gpui_kit::component::{
     Disableable, Sizable, WindowExt,
@@ -11,7 +12,9 @@ use gpui_kit::component::{
 };
 
 use crate::{
+    article_reader::LastPage,
     close_prompt::ask_to_close,
+    comment_list_view::CommentListView,
     grid_view::GridView,
     keys::TextToSend,
     login::{
@@ -37,10 +40,11 @@ pub const LOGIN_NOTICE: &str = "login-refused";
 pub const LOGIN_STAYS_ON_NOTICE: &str = "login-refused-but-not-saved";
 pub const SITE_NOT_SAVED_NOTICE: &str = "site-not-saved";
 pub const STOP_PASTING_BUTTON: &str = "stop-pasting";
+pub const LIVE_MODE_BUTTON: &str = "live-mode";
 
 const LONGEST_HOST: f32 = 240.0;
 
-gpui_kit::actions!(live_window, [Paste]);
+gpui_kit::actions!(live_window, [Paste, ToggleLiveMode]);
 
 #[derive(Clone, Copy)]
 enum RefusedLogin {
@@ -51,6 +55,7 @@ enum RefusedLogin {
 pub struct LiveWindow {
     session: Entity<Session>,
     grid: Entity<GridView>,
+    comments_in_live_mode: Option<Entity<CommentListView>>,
     settings: Option<SettingsAccess>,
     last_status: ConnectionStatus,
     saved_password: SavedPassword,
@@ -65,6 +70,7 @@ pub struct LiveWindow {
 impl LiveWindow {
     pub fn new(session: Entity<Session>, window: &mut Window, cx: &mut Context<Self>) -> Self {
         cx.bind_keys(["ctrl-shift-v", "shift-insert"].map(|key| KeyBinding::new(key, Paste, None)));
+        cx.bind_keys([KeyBinding::new("ctrl-shift-l", ToggleLiveMode, None)]);
         cx.observe_in(&session, window, |this, _, window, cx| {
             this.follow_the_connection(window, cx);
         })
@@ -84,17 +90,19 @@ impl LiveWindow {
                 .on_typed(move |bytes, cx| typed_to.update(cx, |session, _| session.send(bytes)))
                 .encoding_from(move |cx| asked.read(cx).site().encoding())
         });
-        cx.observe(&grid, |this, _, cx| {
+        cx.observe_in(&grid, window, |this, _, window, cx| {
             this.follow_the_login(cx);
+            this.leave_live_mode_without_an_article(window, cx);
             cx.notify();
         })
         .detach();
         window.focus(&grid.focus_handle(cx), cx);
-        lost_keyboard::goes_to_the_grid(&grid, window, cx);
+        lost_keyboard::goes_to(Self::receiver_of_keys, window, cx);
         Self {
             last_status: session.read(cx).status(),
             session,
             grid,
+            comments_in_live_mode: None,
             settings: None,
             saved_password: SavedPassword::Missing,
             password_notice: None,
@@ -141,6 +149,54 @@ impl LiveWindow {
         &self.grid
     }
 
+    pub fn comments_in_live_mode(&self) -> Option<&Entity<CommentListView>> {
+        self.comments_in_live_mode.as_ref()
+    }
+
+    fn receiver_of_keys(&self, cx: &App) -> FocusHandle {
+        match &self.comments_in_live_mode {
+            Some(comments) => comments.focus_handle(cx),
+            None => self.grid.focus_handle(cx),
+        }
+    }
+
+    fn can_enter_live_mode(&self, cx: &App) -> bool {
+        self.can_send(cx)
+            && !self.session.read(cx).is_pasting()
+            && self.grid.read(cx).can_go_to_the_end()
+    }
+
+    fn toggle_live_mode(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.comments_in_live_mode.is_some() {
+            self.leave_live_mode(window, cx);
+        } else if self.can_enter_live_mode(cx) {
+            self.grid.update(cx, |grid, cx| grid.go_to_the_end(cx));
+            let comments = cx.new(|cx| CommentListView::new(self.grid.clone(), cx));
+            window.focus(&comments.focus_handle(cx), cx);
+            self.comments_in_live_mode = Some(comments);
+            cx.notify();
+        }
+    }
+
+    fn leave_live_mode(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.comments_in_live_mode.take().is_none() {
+            return;
+        }
+        self.grid.update(cx, |grid, _| {
+            grid.stay_unless_the_key_to_the_end_was_sent();
+        });
+        if !window.has_active_dialog(cx) {
+            window.focus(&self.grid.focus_handle(cx), cx);
+        }
+        cx.notify();
+    }
+
+    fn leave_live_mode_without_an_article(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if matches!(self.grid.read(cx).last_page(), LastPage::OutOfReach) {
+            self.leave_live_mode(window, cx);
+        }
+    }
+
     pub fn connect_to(&mut self, site: &Site, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(SettingsAccess { store, .. }) = &self.settings {
             let (before, problem) = store.update(cx, |store, cx| {
@@ -185,6 +241,7 @@ impl LiveWindow {
 
     fn can_send(&self, cx: &App) -> bool {
         self.session.read(cx).status() == ConnectionStatus::Connected
+            && self.comments_in_live_mode.is_none()
             && !self.grid.read(cx).is_composing()
             && !self.grid.read(cx).is_zoomed()
             && !self.grid.read(cx).holds_keys()
@@ -195,6 +252,9 @@ impl LiveWindow {
         let status = self.session.read(cx).status();
         if self.last_status != status {
             self.last_status = status;
+            if status != ConnectionStatus::Connected {
+                self.leave_live_mode(window, cx);
+            }
             self.look_for_the_password(cx);
         }
         self.follow_the_login(cx);
@@ -338,7 +398,9 @@ impl LiveWindow {
     }
 
     fn offers_the_password(&self, cx: &App) -> bool {
-        self.saved_password != SavedPassword::Missing && !self.session.read(cx).password_was_sent()
+        self.saved_password != SavedPassword::Missing
+            && self.comments_in_live_mode.is_none()
+            && !self.session.read(cx).password_was_sent()
     }
 
     fn send_password(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -422,6 +484,7 @@ impl LiveWindow {
         let grid = self.grid.read(cx);
         let (notice, is_composing) = (grid.not_sent_notice(), grid.is_composing());
         let host = session.site().host().to_owned();
+        let is_live = self.comments_in_live_mode.is_some();
         status_bar(named(status_text(status)))
             .left(named(host).max_w(px(LONGEST_HOST)).truncate())
             .when(self.offers_the_password(cx), |bar| {
@@ -488,6 +551,14 @@ impl LiveWindow {
                         })),
                 )
             })
+            .right(
+                Button::new(LIVE_MODE_BUTTON)
+                    .small()
+                    .label(if is_live { "離開實況" } else { "實況" })
+                    .disabled(!is_live && !self.can_enter_live_mode(cx))
+                    .debug_selector(|| LIVE_MODE_BUTTON.to_owned())
+                    .on_click(cx.listener(|this, _, window, cx| this.toggle_live_mode(window, cx))),
+            )
             .when(status.can_reconnect(), |bar| {
                 bar.right(
                     Button::new(RECONNECT_BUTTON)
@@ -509,15 +580,17 @@ impl Render for LiveWindow {
         div()
             .size_full()
             .on_action(cx.listener(Self::paste))
+            .on_action(cx.listener(|this, _: &ToggleLiveMode, window, cx| {
+                this.toggle_live_mode(window, cx);
+            }))
             .flex()
             .flex_col()
-            .child(
-                div()
-                    .flex_1()
-                    .min_h_0()
-                    .overflow_hidden()
-                    .child(self.grid.clone()),
-            )
+            .child(div().flex_1().min_h_0().overflow_hidden().map(|area| {
+                match &self.comments_in_live_mode {
+                    Some(comments) => area.child(comments.clone()),
+                    None => area.child(self.grid.clone()),
+                }
+            }))
             .child(self.status_bar(cx))
     }
 }

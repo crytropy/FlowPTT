@@ -30,7 +30,7 @@ pub(crate) struct Pager {
     pub(crate) lines: Vec<Vec<String>>,
     top: usize,
     place: Place,
-    answers: bool,
+    pub(crate) answers: bool,
     returns_to_the_list: bool,
     listed_author: &'static str,
     asks_to_confirm: bool,
@@ -75,7 +75,7 @@ impl Pager {
         }
     }
 
-    fn with_a_header(count: usize) -> Self {
+    pub(crate) fn with_a_header(count: usize) -> Self {
         let mut pager = Self::with_lines(count);
         pager.lines[0] = vec![" 作者  somebody (Some Body)            看板  Test".to_owned()];
         pager.lines[1] = vec![" 標題  Re: [閒聊] a title that is quite long".to_owned()];
@@ -102,7 +102,7 @@ impl Pager {
         rows <= ROWS_OF_TEXT
     }
 
-    fn last_top(&self) -> usize {
+    pub(crate) fn last_top(&self) -> usize {
         let mut top = self.lines.len();
         let mut rows = 0;
         while top > 0 && rows + self.lines[top - 1].len() <= ROWS_OF_TEXT {
@@ -243,7 +243,7 @@ impl Site {
         self.reader_of("line 1", cx)
     }
 
-    fn reader_of<'a>(&self, text: &str, cx: &'a mut TestAppContext) -> Client<'a> {
+    pub(crate) fn reader_of<'a>(&self, text: &str, cx: &'a mut TestAppContext) -> Client<'a> {
         let mut client = Client::open(ConnectOptions::new(self.server.endpoint()), cx);
         client.wait_for_page_with(text);
         client

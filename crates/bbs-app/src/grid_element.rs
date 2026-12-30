@@ -1,6 +1,6 @@
 use std::collections::HashMap;
 
-use bbs_screen::{DEFAULT_BACKGROUND, Position, ROWS, Row};
+use bbs_screen::{Cell, DEFAULT_BACKGROUND, Position, ROWS};
 use gpui::{
     AnyElement, App, AvailableSpace, Bounds, ContentMask, CursorStyle, Element, ElementId,
     ElementInputHandler, Entity, Focusable, FontId, GlobalElementId, Hitbox, HitboxBehavior, Hsla,
@@ -70,23 +70,25 @@ impl GridElement {
     }
 }
 
-fn underline_links<'a>(
+pub(crate) fn underline_links<'a, 'l>(
     plan: &mut PaintPlan,
-    rows: impl Iterator<Item = (usize, usize, &'a Row)>,
-    links: &[WebLink],
+    rows: impl Iterator<Item = (usize, usize, &'a [Cell])>,
+    links: &'l [WebLink],
     placement: GridPlacement,
-) -> Vec<Bounds<Pixels>> {
+) -> Vec<(Bounds<Pixels>, &'l WebLink)> {
     let mut areas = Vec::new();
     for (on_screen, number, cells) in rows {
-        let places = links.iter().flat_map(|link| &link.places);
-        for (_, columns) in places.filter(|(row, _)| *row == number) {
+        let places = links
+            .iter()
+            .flat_map(|link| link.places.iter().map(move |place| (link, place)));
+        for (link, (_, columns)) in places.filter(|(_, (row, _))| *row == number) {
             plan.underline(cells, on_screen, columns.clone(), placement.metrics);
             let first = Position {
                 row: on_screen,
                 column: columns.start,
             };
             let area = placement.metrics.cells_rect(first, columns.len() as i32);
-            areas.push(placement.bounds(area));
+            areas.push((placement.bounds(area), link));
         }
     }
     areas
@@ -108,11 +110,11 @@ pub struct PreparedGrid {
     links: Vec<Hitbox>,
 }
 
-struct Part {
-    placement: GridPlacement,
-    visible_in: Option<Bounds<Pixels>>,
-    plan: PaintPlan,
-    highlight: Vec<PixelRect>,
+pub(crate) struct Part {
+    pub(crate) placement: GridPlacement,
+    pub(crate) visible_in: Option<Bounds<Pixels>>,
+    pub(crate) plan: PaintPlan,
+    pub(crate) highlight: Vec<PixelRect>,
 }
 
 impl Element for GridElement {
@@ -177,7 +179,7 @@ impl Element for GridElement {
                     plan: {
                         let mut plan = PaintPlan::new(look.palette, &page, metrics, self.visible);
                         let rows = page.rows().iter().enumerate();
-                        let rows = rows.map(|(row, cells)| (row, row, cells));
+                        let rows = rows.map(|(row, cells)| (row, row, &cells[..]));
                         link_areas = underline_links(&mut plan, rows, &links, placement);
                         plan
                     },
@@ -196,9 +198,9 @@ impl Element for GridElement {
                     let status_row = [(ROWS_OF_TEXT, &page.rows()[ROWS_OF_TEXT])];
                     let moved = placement.moved_up(hidden as i32);
                     let mut plan = PaintPlan::of_rows(rows, metrics, self.visible);
-                    let rows = in_sight
-                        .iter()
-                        .filter_map(|row| Some((row.on_screen, row.number, long.row(row.number)?)));
+                    let rows = in_sight.iter().filter_map(|row| {
+                        Some((row.on_screen, row.number, &long.row(row.number)?[..]))
+                    });
                     link_areas = underline_links(&mut plan, rows, &links, moved);
                     vec![
                         Part {
@@ -221,7 +223,7 @@ impl Element for GridElement {
         let hitbox = window.insert_hitbox(bounds, HitboxBehavior::Normal);
         let links = link_areas
             .into_iter()
-            .map(|area| window.insert_hitbox(area.intersect(&bounds), HitboxBehavior::Normal))
+            .map(|(area, _)| window.insert_hitbox(area.intersect(&bounds), HitboxBehavior::Normal))
             .collect();
         PreparedGrid {
             placement,
@@ -271,8 +273,7 @@ impl Element for GridElement {
         let look = self.typed_into.read(cx).look().clone();
         window.paint_quad(fill(bounds, look.hsla(DEFAULT_BACKGROUND)));
         for part in parts {
-            let mask = part.visible_in.map(|bounds| ContentMask { bounds });
-            window.with_content_mask(mask, |window| part.paint(&look, window));
+            part.paint(&look, window);
         }
         let mask = ContentMask { bounds: *text_area };
         window.with_content_mask(Some(mask), |window| {
@@ -284,7 +285,12 @@ impl Element for GridElement {
 }
 
 impl Part {
-    fn paint(&self, look: &Look, window: &mut Window) {
+    pub(crate) fn paint(&self, look: &Look, window: &mut Window) {
+        let mask = self.visible_in.map(|bounds| ContentMask { bounds });
+        window.with_content_mask(mask, |window| self.paint_unmasked(look, window));
+    }
+
+    fn paint_unmasked(&self, look: &Look, window: &mut Window) {
         let hsla = |color| look.hsla(color);
         let placement = self.placement;
         let painter = GridPainter {

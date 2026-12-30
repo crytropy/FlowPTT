@@ -852,3 +852,137 @@ fn the_settings_page_covers_the_middle_of_the_grid() {
         .count();
     assert!(changed > 20_000, "only {changed} pixels changed");
 }
+
+const LIVE_ROWS: [&str; 7] = [
+    "\x1b[1;37m推 \x1b[33msomebody\x1b[m\x1b[33m: 石頭 總之先自拍\x1b[m\x1b[68G12/30 16:36",
+    "\x1b[1;31m噓 \x1b[33manotherone\x1b[m\x1b[33m: 這段很長的推文會照視窗的寬度折成好幾列★α\x1b[m\x1b[68G12/30 16:37",
+    "\x1b[1;31m→ \x1b[33msomebody\x1b[m\x1b[33m: 看 https://a.example/watch?v=1234567890 這個\x1b[m\x1b[68G12/30 16:38",
+    "\x1b[32m※ 編輯: author (192.0.2.33 臺灣), 12/30/2026 16:39:00\x1b[m",
+    "作者插在推文中間的字",
+    "\x1b[1;37m推 \x1b[33mab\x1b[m\x1b[33m: 中\x1b[m\x1b[68G12/30 16:40",
+    "\x1b[1;37m推 \x1b[33msomebody\x1b[m\x1b[33m: 最後一則\x1b[m\x1b[68G12/30 16:41",
+];
+
+fn live_page() -> String {
+    let mut page = String::new();
+    for (index, row) in LIVE_ROWS.iter().enumerate() {
+        page += &format!("\x1b[{};1H{row}", index + 1);
+    }
+    page += "\x1b[24;1H  瀏覽 第 9/9 頁 (100%)  目前顯示: 第 201~207 行\x1b[24;80H";
+    let parts: Vec<Vec<u8>> = page
+        .split('\x1b')
+        .map(|part| bbs_codec::encode(part).unwrap())
+        .collect();
+    let recording = Recording {
+        chunks: vec![Chunk {
+            at: Duration::ZERO,
+            bytes: parts.join(&0x1b),
+        }],
+    };
+    file_for_the_test("live-thread.rec", &recording.to_text())
+}
+
+type ColorsFrom<'a> = &'a [(u32, [u8; 4])];
+
+struct LiveWindow {
+    scale: &'static str,
+    size: &'static str,
+    cell_width: u32,
+    line_height: u32,
+}
+
+const LIVE_WINDOWS: [LiveWindow; 4] = [
+    LiveWindow {
+        scale: "1",
+        size: "240x360",
+        cell_width: 8,
+        line_height: 18,
+    },
+    LiveWindow {
+        scale: "1.25",
+        size: "300x460",
+        cell_width: 10,
+        line_height: 23,
+    },
+    LiveWindow {
+        scale: "1.5",
+        size: "360x540",
+        cell_width: 12,
+        line_height: 27,
+    },
+    LiveWindow {
+        scale: "2",
+        size: "480x720",
+        cell_width: 16,
+        line_height: 36,
+    },
+];
+
+#[test]
+fn comments_are_folded_at_the_width_of_the_window_in_their_own_colors() {
+    let recording = live_page();
+    let [white, red, name, text, dim] =
+        ['W', 'R', 'Y', 'y', 'K'].map(|letter| pcman_color(letter, false));
+    let rows: [(ColorsFrom, &str); 11] = [
+        (
+            &[(0, white), (3, name), (13, text)],
+            "推 somebody: 石頭 總之先自拍",
+        ),
+        (
+            &[(0, red), (3, name), (15, text)],
+            "噓 anotherone: 這段很長的推文",
+        ),
+        (&[(0, text)], "會照視窗的寬度折成好幾列★α"),
+        (
+            &[(0, red), (3, name), (13, text)],
+            "→ somebody: 看 https://a.examp",
+        ),
+        (&[(0, text)], "le/watch?v=1234567890 這個"),
+        (&[(0, dim)], "※ 編輯: author (192.0.2.33 臺"),
+        (&[(0, dim)], "灣), 12/30/2026 16:39:00"),
+        (&[(0, dim)], "作者插在推文中間的字"),
+        (&[(0, white), (3, name), (7, text)], "推 ab: 中"),
+        (
+            &[(0, white), (3, name), (13, text)],
+            "推 somebody: 最後一則",
+        ),
+        (&[], ""),
+    ];
+    for window in LIVE_WINDOWS {
+        let request = [
+            "--live",
+            "--replay",
+            &recording,
+            "--scale",
+            window.scale,
+            "--size",
+            window.size,
+        ];
+        let image = drawn_once(&request);
+        assert_eq!(image.width(), 30 * window.cell_width);
+        for (row, (colors, expected)) in (0..).zip(rows) {
+            for column in 0..30 {
+                let color = colors
+                    .iter()
+                    .rev()
+                    .find(|(first, _)| *first <= column)
+                    .map_or(BLACK, |(_, color)| *color);
+                let cell = SnapshotCell {
+                    character: '字',
+                    foreground: color,
+                    background: BLACK,
+                };
+                let lines = row * window.line_height..(row + 1) * window.line_height;
+                let columns = column * window.cell_width..(column + 1) * window.cell_width;
+                for (x, y) in lines.flat_map(|y| columns.clone().map(move |x| (x, y))) {
+                    let pixel = image.get_pixel(x, y).0;
+                    assert!(
+                        cell.allows(pixel),
+                        "{expected:?}, column {column} at scale {} has {pixel:?}, not {color:?}",
+                        window.scale
+                    );
+                }
+            }
+        }
+    }
+}

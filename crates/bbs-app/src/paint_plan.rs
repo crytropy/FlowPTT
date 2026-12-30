@@ -3,9 +3,7 @@ mod metrics;
 
 use std::ops::Range;
 
-use bbs_screen::{
-    COLUMNS, Cell, Color, DEFAULT_BACKGROUND, Glyph, Position, Row, ScreenModel, Style,
-};
+use bbs_screen::{Cell, Color, DEFAULT_BACKGROUND, Glyph, Position, Row, ScreenModel, Style};
 
 use connected_glyphs::shapes_for;
 pub use metrics::CellMetrics;
@@ -159,15 +157,15 @@ impl PaintPlan {
             .with_cursor(palette, model, metrics, visible)
     }
 
-    pub fn of_rows<'a>(
-        rows: impl IntoIterator<Item = (usize, &'a Row)>,
+    pub fn of_rows<R: AsRef<[Cell]>>(
+        rows: impl IntoIterator<Item = (usize, R)>,
         metrics: CellMetrics,
         visible: Visible,
     ) -> Self {
         let mut plan = Self::default();
         for (row, cells) in rows {
-            plan.add_backgrounds(cells, metrics, row);
-            plan.add_glyphs(cells, metrics, visible, row);
+            plan.add_backgrounds(cells.as_ref(), metrics, row);
+            plan.add_glyphs(cells.as_ref(), metrics, visible, row);
         }
         plan
     }
@@ -187,7 +185,7 @@ impl PaintPlan {
 
     pub fn underline(
         &mut self,
-        cells: &Row,
+        cells: &[Cell],
         row: usize,
         columns: Range<usize>,
         metrics: CellMetrics,
@@ -251,7 +249,7 @@ impl PaintPlan {
             .map(|painted| painted.color)
     }
 
-    fn add_backgrounds(&mut self, cells: &Row, metrics: CellMetrics, row: usize) {
+    fn add_backgrounds(&mut self, cells: &[Cell], metrics: CellMetrics, row: usize) {
         let mut open: Option<(PixelRect, Color)> = None;
         for (column, cell) in cells.iter().enumerate() {
             let position = Position { row, column };
@@ -276,15 +274,14 @@ impl PaintPlan {
 
     fn add_glyphs(
         &mut self,
-        cells_of_row: &Row,
+        cells_of_row: &[Cell],
         metrics: CellMetrics,
         visible: Visible,
         row: usize,
     ) {
         let first_run_of_row = self.text_runs.len();
-        for column in 0..COLUMNS {
+        for (column, Cell { glyph, style }) in cells_of_row.iter().copied().enumerate() {
             let position = Position { row, column };
-            let Cell { glyph, style } = cells_of_row[column];
             let (character, cells) = match glyph {
                 glyph if is_blank(glyph) => continue,
                 Glyph::WideRight(_) => continue,
