@@ -369,6 +369,23 @@ fn a_gif_with_too_many_frames_shows_its_first_one(cx: &mut TestAppContext) {
     assert_eq!(client.frames(), 1);
 }
 
+#[gpui::test]
+fn a_gif_stops_before_a_frame_larger_than_its_canvas(cx: &mut TestAppContext) {
+    let Answer::File(mut file) = gif_of_dots(10, 10, 3) else {
+        unreachable!()
+    };
+    file.pop();
+    let mut oversized = SMALL_FRAME;
+    oversized[5..9].copy_from_slice(&[0, 0x40, 0, 0x40]);
+    file.extend(oversized);
+    file.push(b';');
+    Host::serving(&[(ONE, Answer::File(file))], cx);
+    let site = article(&[(PICTURE_ROW, ONE)], 100);
+    let mut client = site.reader(cx);
+    client.settle();
+    assert_eq!(client.frames(), 3);
+}
+
 #[test]
 fn a_gif_with_a_huge_canvas_may_play_only_a_few_frames() {
     let size = |width, height| PixelSize { width, height };

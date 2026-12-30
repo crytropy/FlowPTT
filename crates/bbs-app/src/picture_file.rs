@@ -11,7 +11,7 @@ use crate::{picture_download::NotOpened, picture_size::PixelSize};
 const BYTES_PER_PIXEL: u64 = 4;
 const MOST_PIXELS_PLAYED: u64 = 500_000_000;
 const MOST_FRAMES_PLAYED: u64 = 2_000;
-const MOST_BYTES_FOR_A_FRAME: u64 = 512 * 1024 * 1024;
+const CANVASES_NEEDED_FOR_A_FRAME: u64 = 3;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Animation {
@@ -87,11 +87,11 @@ fn every_frame(
     most_bytes: u64,
 ) -> Result<Option<Vec<Frame>>, NotOpened> {
     let mut decoder = GifDecoder::new(Cursor::new(file)).map_err(broken)?;
-    let mut limits = Limits::default();
-    limits.max_alloc = Some(MOST_BYTES_FOR_A_FRAME);
-    decoder.set_limits(limits).map_err(broken)?;
     let (width, height) = decoder.dimensions();
     let canvas = PixelSize { width, height };
+    let mut limits = Limits::default();
+    limits.max_alloc = Some(canvas.count() * BYTES_PER_PIXEL * CANVASES_NEEDED_FOR_A_FRAME);
+    decoder.set_limits(limits).map_err(broken)?;
     let most_frames = most_frames(canvas, size, most_bytes);
     let mut frames = Vec::new();
     for frame in decoder.into_frames() {
