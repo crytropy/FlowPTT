@@ -1,0 +1,91 @@
+b74b9446a771e385cb6f979814f8e5ca5a491432
+== 1
+build: release
+processor: Intel64 Family 6 Model 186 Stepping 3, GenuineIntel, 8 threads
+graphics: Intel(R) UHD Graphics, driver Intel Corporation 32.0.101.7088
+window: 1440x1080 pixels at scale 1.5, display refresh 60.0 Hz, off the screen
+
+paging: 60.0 FPS, 0 dropped; 616 pages played, 616 frames shown; processor: 4% this program, 4% other programs
+  first time, 28 frames: one takes median 7.8 ms, 99% 20.8 ms, slowest 20.8 ms; 4 over 16.7 ms
+  after that, 588 frames: one takes median 3.3 ms, 99% 15.9 ms, slowest 16.1 ms; 0 over 16.7 ms
+  memory: 132 MB in use, 170 MB at most since the start, 0 MB of it pictures kept
+
+recorded ANSI art: 60.0 FPS, 0 dropped; 600 pages played, 600 frames shown; processor: 4% this program, 2% other programs
+  first time, 2 frames: one takes median 2.3 ms, 99% 9.6 ms, slowest 9.6 ms; 0 over 16.7 ms
+  after that, 598 frames: one takes median 3.4 ms, 99% 15.8 ms, slowest 16.3 ms; 0 over 16.7 ms
+  memory: 122 MB in use, 170 MB at most since the start, 0 MB of it pictures kept
+
+dense ANSI art, every character in two colors: 60.0 FPS, 0 dropped; 600 pages played, 600 frames shown; processor: 4% this program, 2% other programs
+  first time, 8 frames: one takes median 4.4 ms, 99% 6.6 ms, slowest 6.6 ms; 0 over 16.7 ms
+  after that, 592 frames: one takes median 4.2 ms, 99% 15.9 ms, slowest 16.1 ms; 0 over 16.7 ms
+  memory: 126 MB in use, 170 MB at most since the start, 0 MB of it pictures kept
+
+blinking: 60.0 FPS, 0 dropped; 611 pages played, 611 frames shown; processor: 2% this program, 3% other programs
+  first time, 13 frames: one takes median 2.4 ms, 99% 6.5 ms, slowest 6.5 ms; 0 over 16.7 ms
+  after that, 598 frames: one takes median 1.8 ms, 99% 15.3 ms, slowest 15.9 ms; 0 over 16.7 ms
+  memory: 120 MB in use, 170 MB at most since the start, 0 MB of it pictures kept
+
+zooming: 59.8 FPS, 4 dropped; 640 pages played, 640 frames shown; processor: 3% this program, 9% other programs
+  first time, 160 frames: one takes median 2.5 ms, 99% 29.1 ms, slowest 30.4 ms; 12 over 16.7 ms
+  after that, 480 frames: one takes median 2.5 ms, 99% 8.7 ms, slowest 10.1 ms; 0 over 16.7 ms
+  memory: 356 MB in use, 440 MB at most since the start, 0 MB of it pictures kept
+  off the screen, Windows sends a resized window no paint message: compare these figures only with other runs off the screen, and judge this scenario with --show
+
+new characters only: 10.4 FPS, 59 dropped; 13 pages played, 13 frames shown; processor: 13% this program, 2% other programs
+  first time, 13 frames: one takes median 96.8 ms, 99% 126.3 ms, slowest 126.3 ms; 13 over 16.7 ms
+  memory: 379 MB in use, 440 MB at most since the start, 0 MB of it pictures kept
+
+scrolling a long page of text: 60.0 FPS, 0 dropped; 1812 pages played, 1812 frames shown; processor: 3% this program, 2% other programs
+  first time, 906 frames: one takes median 1.8 ms, 99% 15.5 ms, slowest 15.9 ms; 0 over 16.7 ms
+  after that, 906 frames: one takes median 1.8 ms, 99% 15.6 ms, slowest 16.2 ms; 0 over 16.7 ms
+  memory: 131 MB in use, 440 MB at most since the start, 0 MB of it pictures kept
+
+scrolling a long page of pictures: 60.0 FPS, 0 dropped; 1812 pages played, 1812 frames shown; processor: 2% this program, 2% other programs
+  first time, 906 frames: one takes median 1.4 ms, 99% 15.4 ms, slowest 16.0 ms; 0 over 16.7 ms
+  after that, 906 frames: one takes median 1.4 ms, 99% 15.2 ms, slowest 15.9 ms; 0 over 16.7 ms
+  memory: 285 MB in use, 440 MB at most since the start, 57 MB of it pictures kept
+== 2
+build: release
+processor: Intel64 Family 6 Model 186 Stepping 3, GenuineIntel, 8 threads
+graphics: Intel(R) UHD Graphics, driver Intel Corporation 32.0.101.7088
+window: 1440x1080 pixels at scale 1.5, display refresh 60.0 Hz, off the screen
+
+paging: 59.9 FPS, 0 dropped; 616 pages played, 616 frames shown; processor: 5% this program, 3% other programs
+  first time, 28 frames: one takes median 6.6 ms, 99% 24.3 ms, slowest 24.3 ms; 3 over 16.7 ms
+  after that, 588 frames: one takes median 3.6 ms, 99% 16.0 ms, slowest 16.1 ms; 0 over 16.7 ms
+  memory: 118 MB in use, 125 MB at most since the start, 0 MB of it pictures kept
+
+recorded ANSI art: 60.0 FPS, 0 dropped; 600 pages played, 600 frames shown; processor: 3% this program, 3% other programs
+  first time, 2 frames: one takes median 2.6 ms, 99% 9.1 ms, slowest 9.1 ms; 0 over 16.7 ms
+  after that, 598 frames: one takes median 3.6 ms, 99% 15.7 ms, slowest 16.0 ms; 0 over 16.7 ms
+  memory: 109 MB in use, 149 MB at most since the start, 0 MB of it pictures kept
+
+dense ANSI art, every character in two colors: 60.0 FPS, 0 dropped; 600 pages played, 600 frames shown; processor: 4% this program, 4% other programs
+  first time, 8 frames: one takes median 4.4 ms, 99% 9.9 ms, slowest 9.9 ms; 0 over 16.7 ms
+  after that, 592 frames: one takes median 4.4 ms, 99% 15.8 ms, slowest 16.2 ms; 0 over 16.7 ms
+  memory: 115 MB in use, 149 MB at most since the start, 0 MB of it pictures kept
+
+blinking: 60.0 FPS, 0 dropped; 611 pages played, 611 frames shown; processor: 2% this program, 2% other programs
+  first time, 13 frames: one takes median 2.0 ms, 99% 5.9 ms, slowest 5.9 ms; 0 over 16.7 ms
+  after that, 598 frames: one takes median 2.0 ms, 99% 15.6 ms, slowest 15.9 ms; 0 over 16.7 ms
+  memory: 108 MB in use, 149 MB at most since the start, 0 MB of it pictures kept
+
+zooming: 59.7 FPS, 4 dropped; 640 pages played, 640 frames shown; processor: 3% this program, 10% other programs
+  first time, 160 frames: one takes median 2.5 ms, 99% 29.9 ms, slowest 34.4 ms; 12 over 16.7 ms
+  after that, 480 frames: one takes median 2.6 ms, 99% 9.1 ms, slowest 10.3 ms; 0 over 16.7 ms
+  memory: 339 MB in use, 485 MB at most since the start, 0 MB of it pictures kept
+  off the screen, Windows sends a resized window no paint message: compare these figures only with other runs off the screen, and judge this scenario with --show
+
+new characters only: 9.7 FPS, 62 dropped; 13 pages played, 13 frames shown; processor: 12% this program, 4% other programs
+  first time, 13 frames: one takes median 106.4 ms, 99% 122.0 ms, slowest 122.0 ms; 13 over 16.7 ms
+  memory: 383 MB in use, 485 MB at most since the start, 0 MB of it pictures kept
+
+scrolling a long page of text: 60.0 FPS, 0 dropped; 1812 pages played, 1812 frames shown; processor: 3% this program, 2% other programs
+  first time, 906 frames: one takes median 1.9 ms, 99% 15.5 ms, slowest 16.6 ms; 0 over 16.7 ms
+  after that, 906 frames: one takes median 1.8 ms, 99% 15.7 ms, slowest 16.0 ms; 0 over 16.7 ms
+  memory: 120 MB in use, 485 MB at most since the start, 0 MB of it pictures kept
+
+scrolling a long page of pictures: 60.0 FPS, 0 dropped; 1812 pages played, 1812 frames shown; processor: 3% this program, 2% other programs
+  first time, 906 frames: one takes median 1.4 ms, 99% 15.6 ms, slowest 16.1 ms; 0 over 16.7 ms
+  after that, 906 frames: one takes median 1.4 ms, 99% 15.5 ms, slowest 20.8 ms; 1 over 16.7 ms
+  memory: 274 MB in use, 485 MB at most since the start, 57 MB of it pictures kept
