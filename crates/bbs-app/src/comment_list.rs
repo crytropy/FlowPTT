@@ -21,6 +21,7 @@ const FEWEST_COLUMNS: usize = 2;
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct CommentList {
     lines: Vec<Vec<Cell>>,
+    last_line_read: usize,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -31,18 +32,25 @@ pub struct FoldedRow {
 
 impl CommentList {
     pub fn on_the_last_page_of(article: &LongPage) -> Self {
-        let rows: Vec<&PlacedRow> = article.rows_of_comments_on_the_last_page().collect();
-        let lines = rows
-            .chunk_by(|one, other| one.place.line == other.place.line)
-            .map(|parts| match parts {
-                [row] => match read_comment(&row.cells) {
-                    Some(comment) => comment.cells_before_the_time,
-                    None => dimmed(parts),
-                },
-                _ => dimmed(parts),
-            })
+        let mut list = Self::default();
+        list.go_on_with(article);
+        list
+    }
+
+    pub fn has_read_nothing(&self) -> bool {
+        self.last_line_read == 0
+    }
+
+    pub fn go_on_with(&mut self, article: &LongPage) {
+        let rows: Vec<&PlacedRow> = article
+            .rows_of_comments_on_the_last_page()
+            .filter(|row| row.place.line > self.last_line_read)
             .collect();
-        Self { lines }
+        self.lines.extend(
+            rows.chunk_by(|one, other| one.place.line == other.place.line)
+                .map(shown_line),
+        );
+        self.last_line_read = article.last_place().line;
     }
 
     pub fn folded(&self, columns: usize) -> Vec<FoldedRow> {
@@ -100,6 +108,16 @@ fn places_on(
                 (number, start - first..end - first)
             })
         })
+}
+
+fn shown_line(parts: &[&PlacedRow]) -> Vec<Cell> {
+    match parts {
+        [row] => match read_comment(&row.cells) {
+            Some(comment) => comment.cells_before_the_time,
+            None => dimmed(parts),
+        },
+        _ => dimmed(parts),
+    }
 }
 
 fn dimmed(parts: &[&PlacedRow]) -> Vec<Cell> {

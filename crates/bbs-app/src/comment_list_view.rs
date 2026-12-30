@@ -13,6 +13,7 @@ use crate::{
     grid_placement::{GridPlacement, Room},
     grid_view::GridView,
     keys::{DOWN, END, HOME, PAGE_DOWN, PAGE_UP, UP, bytes_for_key},
+    long_page::LongPage,
     paint_plan::{PaintPlan, Visible},
     wheel::{RowsTurned, follow_the_wheel},
 };
@@ -30,7 +31,7 @@ pub struct CommentListView {
     stays_at_the_bottom: bool,
     glide: Glide,
     pressed_link: Option<String>,
-    _follows_the_article: Subscription,
+    _follows_the_grid: Subscription,
     _sees_keys_before_shortcuts: Subscription,
 }
 
@@ -44,7 +45,7 @@ impl CommentListView {
     pub fn new(grid: Entity<GridView>, cx: &mut Context<Self>) -> Self {
         let this = cx.weak_entity();
         let mut view = Self {
-            _follows_the_article: cx.observe(&grid, |this, _, cx| this.follow_the_article(cx)),
+            _follows_the_grid: cx.observe(&grid, |this, _, cx| this.follow_the_grid(cx)),
             _sees_keys_before_shortcuts: cx.intercept_keystrokes(move |event, window, cx| {
                 let _ = this.update(cx, |this, cx| this.take_key(event, window, cx));
             }),
@@ -61,7 +62,7 @@ impl CommentListView {
             glide: Glide::default(),
             pressed_link: None,
         };
-        view.follow_the_article(cx);
+        view.follow_the_grid(cx);
         view
     }
 
@@ -75,16 +76,20 @@ impl CommentListView {
         self.rows.iter().skip(first).take(most).enumerate()
     }
 
-    fn follow_the_article(&mut self, cx: &mut Context<Self>) {
-        let LastPage::Read(article) = self.grid.read(cx).last_page() else {
-            return;
-        };
-        let list = CommentList::on_the_last_page_of(article);
-        if self.list != list {
-            self.list = list;
+    fn follow_the_grid(&mut self, cx: &mut Context<Self>) {
+        if self.list.has_read_nothing()
+            && let LastPage::Read(article) = self.grid.read(cx).last_page()
+        {
+            self.list = CommentList::on_the_last_page_of(article);
             self.fold();
-            cx.notify();
         }
+        cx.notify();
+    }
+
+    pub fn go_on_with(&mut self, article: &LongPage, cx: &mut Context<Self>) {
+        self.list.go_on_with(article);
+        self.fold();
+        cx.notify();
     }
 
     fn has_room_for(&mut self, room: Room) {
@@ -129,7 +134,7 @@ impl CommentListView {
 
     fn scroll_to(&mut self, top: f64, cx: &mut Context<Self>) {
         self.glide.stop();
-        self.stays_at_the_bottom = top >= self.lowest_top();
+        self.stays_at_the_bottom = top.max(0.0) >= self.lowest_top();
         self.settle(top);
         cx.notify();
     }

@@ -15,8 +15,10 @@ use crate::{
     article_reader::LastPage,
     close_prompt::ask_to_close,
     comment_list_view::CommentListView,
+    comment_update::Stopped,
     grid_view::GridView,
     keys::TextToSend,
+    live_mode::LiveMode,
     login::{
         AutomaticLogin, asks_for_the_account, asks_for_the_password, says_the_password_is_wrong,
     },
@@ -41,6 +43,7 @@ pub const LOGIN_STAYS_ON_NOTICE: &str = "login-refused-but-not-saved";
 pub const SITE_NOT_SAVED_NOTICE: &str = "site-not-saved";
 pub const STOP_PASTING_BUTTON: &str = "stop-pasting";
 pub const LIVE_MODE_BUTTON: &str = "live-mode";
+pub const LIVE_MODE_ENDED_NOTICE: &str = "live-mode-ended";
 
 const LONGEST_HOST: f32 = 240.0;
 
@@ -52,10 +55,16 @@ enum RefusedLogin {
     StillOnInTheFile,
 }
 
+struct EndOfLiveMode {
+    why: Stopped,
+    article_number: usize,
+}
+
 pub struct LiveWindow {
     session: Entity<Session>,
     grid: Entity<GridView>,
-    comments_in_live_mode: Option<Entity<CommentListView>>,
+    live_mode: Option<Entity<LiveMode>>,
+    live_mode_ended: Option<EndOfLiveMode>,
     settings: Option<SettingsAccess>,
     last_status: ConnectionStatus,
     saved_password: SavedPassword,
@@ -102,7 +111,8 @@ impl LiveWindow {
             last_status: session.read(cx).status(),
             session,
             grid,
-            comments_in_live_mode: None,
+            live_mode: None,
+            live_mode_ended: None,
             settings: None,
             saved_password: SavedPassword::Missing,
             password_notice: None,
@@ -149,13 +159,13 @@ impl LiveWindow {
         &self.grid
     }
 
-    pub fn comments_in_live_mode(&self) -> Option<&Entity<CommentListView>> {
-        self.comments_in_live_mode.as_ref()
+    pub fn comments_in_live_mode<'a>(&self, cx: &'a App) -> Option<&'a Entity<CommentListView>> {
+        self.live_mode.as_ref().map(|live| live.read(cx).comments())
     }
 
     fn receiver_of_keys(&self, cx: &App) -> FocusHandle {
-        match &self.comments_in_live_mode {
-            Some(comments) => comments.focus_handle(cx),
+        match &self.live_mode {
+            Some(live) => live.focus_handle(cx),
             None => self.grid.focus_handle(cx),
         }
     }
@@ -167,23 +177,31 @@ impl LiveWindow {
     }
 
     fn toggle_live_mode(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.comments_in_live_mode.is_some() {
+        if self.live_mode.is_some() {
             self.leave_live_mode(window, cx);
         } else if self.can_enter_live_mode(cx) {
             self.grid.update(cx, |grid, cx| grid.go_to_the_end(cx));
-            let comments = cx.new(|cx| CommentListView::new(self.grid.clone(), cx));
-            window.focus(&comments.focus_handle(cx), cx);
-            self.comments_in_live_mode = Some(comments);
+            let live = cx.new(|cx| LiveMode::new(self.session.clone(), self.grid.clone(), cx));
+            cx.subscribe_in(&live, window, |this, _, why, window, cx| {
+                this.end_live_mode(*why, window, cx);
+            })
+            .detach();
+            window.focus(&live.focus_handle(cx), cx);
+            live.update(cx, |live, cx| live.take_over_at_the_last_page(cx));
+            self.live_mode = Some(live);
+            self.live_mode_ended = None;
             cx.notify();
         }
     }
 
     fn leave_live_mode(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.comments_in_live_mode.take().is_none() {
+        let Some(live) = self.live_mode.take() else {
             return;
-        }
-        self.grid.update(cx, |grid, _| {
+        };
+        let unanswered_key = live.update(cx, |live, _| live.end());
+        self.grid.update(cx, |grid, cx| {
             grid.stay_unless_the_key_to_the_end_was_sent();
+            grid.take_the_site_back(unanswered_key, cx);
         });
         if !window.has_active_dialog(cx) {
             window.focus(&self.grid.focus_handle(cx), cx);
@@ -191,10 +209,30 @@ impl LiveWindow {
         cx.notify();
     }
 
+    fn end_live_mode(&mut self, why: Stopped, window: &mut Window, cx: &mut Context<Self>) {
+        if self.live_mode.is_some() {
+            self.leave_live_mode(window, cx);
+            self.live_mode_ended = Some(EndOfLiveMode {
+                why,
+                article_number: self.grid.read(cx).article_number(),
+            });
+        }
+    }
+
     fn leave_live_mode_without_an_article(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if matches!(self.grid.read(cx).last_page(), LastPage::OutOfReach) {
-            self.leave_live_mode(window, cx);
+            self.end_live_mode(Stopped::NoLastPage, window, cx);
         }
+    }
+
+    fn why_live_mode_ended(&self, cx: &App) -> Option<&'static str> {
+        let ended = self.live_mode_ended.as_ref()?;
+        (ended.article_number == self.grid.read(cx).article_number()).then_some(match ended.why {
+            Stopped::NoLastPage => "讀不到文章的最後一頁，已離開實況模式",
+            Stopped::NoHeader => "讀不到文章的作者和標題，沒辦法自動更新，已離開實況模式",
+            Stopped::UnknownPage => "PTT 換到認不出的頁面，已離開實況模式",
+            Stopped::AnotherArticle => "列表的游標不在這篇文章上，已離開實況模式",
+        })
     }
 
     pub fn connect_to(&mut self, site: &Site, window: &mut Window, cx: &mut Context<Self>) {
@@ -211,6 +249,8 @@ impl LiveWindow {
             }
         }
         window.close_all_dialogs(cx);
+        self.leave_live_mode(window, cx);
+        self.live_mode_ended = None;
         self.password_notice = None;
         self.refused_login = None;
         self.grid.update(cx, |grid, cx| grid.start_over(window, cx));
@@ -241,7 +281,7 @@ impl LiveWindow {
 
     fn can_send(&self, cx: &App) -> bool {
         self.session.read(cx).status() == ConnectionStatus::Connected
-            && self.comments_in_live_mode.is_none()
+            && self.live_mode.is_none()
             && !self.grid.read(cx).is_composing()
             && !self.grid.read(cx).is_zoomed()
             && !self.grid.read(cx).holds_keys()
@@ -399,7 +439,7 @@ impl LiveWindow {
 
     fn offers_the_password(&self, cx: &App) -> bool {
         self.saved_password != SavedPassword::Missing
-            && self.comments_in_live_mode.is_none()
+            && self.live_mode.is_none()
             && !self.session.read(cx).password_was_sent()
     }
 
@@ -431,6 +471,8 @@ impl LiveWindow {
     }
 
     pub fn reconnect(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.leave_live_mode(window, cx);
+        self.live_mode_ended = None;
         self.password_notice = None;
         self.refused_login = None;
         self.grid.update(cx, |grid, cx| grid.start_over(window, cx));
@@ -484,7 +526,7 @@ impl LiveWindow {
         let grid = self.grid.read(cx);
         let (notice, is_composing) = (grid.not_sent_notice(), grid.is_composing());
         let host = session.site().host().to_owned();
-        let is_live = self.comments_in_live_mode.is_some();
+        let is_live = self.live_mode.is_some();
         status_bar(named(status_text(status)))
             .left(named(host).max_w(px(LONGEST_HOST)).truncate())
             .when(self.offers_the_password(cx), |bar| {
@@ -531,6 +573,13 @@ impl LiveWindow {
                 bar.left(
                     div()
                         .debug_selector(|| NOT_SENT_NOTICE.to_owned())
+                        .child(notice),
+                )
+            })
+            .when_some(self.why_live_mode_ended(cx), |bar, notice| {
+                bar.left(
+                    div()
+                        .debug_selector(|| LIVE_MODE_ENDED_NOTICE.to_owned())
                         .child(notice),
                 )
             })
@@ -585,12 +634,16 @@ impl Render for LiveWindow {
             }))
             .flex()
             .flex_col()
-            .child(div().flex_1().min_h_0().overflow_hidden().map(|area| {
-                match &self.comments_in_live_mode {
-                    Some(comments) => area.child(comments.clone()),
-                    None => area.child(self.grid.clone()),
-                }
-            }))
+            .child(
+                div()
+                    .flex_1()
+                    .min_h_0()
+                    .overflow_hidden()
+                    .map(|area| match &self.live_mode {
+                        Some(live) => area.child(live.clone()),
+                        None => area.child(self.grid.clone()),
+                    }),
+            )
             .child(self.status_bar(cx))
     }
 }

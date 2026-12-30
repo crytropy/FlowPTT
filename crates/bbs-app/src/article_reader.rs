@@ -179,6 +179,10 @@ impl ArticleReader {
         self.long_page().map(|_| self.articles_started)
     }
 
+    pub fn article_number(&self) -> usize {
+        self.articles_started
+    }
+
     pub fn article(&self) -> Option<(usize, &LongPage)> {
         self.reading
             .as_ref()
@@ -198,6 +202,16 @@ impl ArticleReader {
             }
             _ => LastPage::OutOfReach,
         }
+    }
+
+    pub fn header(&self) -> Option<&ArticleHeader> {
+        self.header.as_ref()
+    }
+
+    pub fn waits_for_a_page(&self) -> bool {
+        self.reading
+            .as_ref()
+            .is_some_and(|reading| reading.asked.is_some() || reading.site_has_a_key_to_answer)
     }
 
     pub fn can_go_to_the_end(&self) -> bool {

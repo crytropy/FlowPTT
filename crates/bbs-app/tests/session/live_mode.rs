@@ -12,18 +12,18 @@ use crate::{Client, LONG_ENOUGH_TO_NOTICE_UNWANTED_ACTIVITY};
 
 const END: &[u8] = b"\x1b[4~";
 const PAGE_DOWN: &[u8] = b"\x1b[6~";
-const TOGGLE: &str = "ctrl-shift-l";
+pub(crate) const TOGGLE: &str = "ctrl-shift-l";
 const LINES_OF_THE_ARTICLE: usize = 40;
 
-fn comment(number: usize) -> String {
+pub(crate) fn comment(number: usize) -> String {
     comment_saying(&format!("comment {number}"))
 }
 
-fn comment_saying(content: &str) -> String {
+pub(crate) fn comment_saying(content: &str) -> String {
     format!("\x1b[1;37m推 \x1b[33msomebody\x1b[m\x1b[33m: {content}\x1b[m\x1b[68G12/30 16:36")
 }
 
-fn thread(comments: impl IntoIterator<Item = String>) -> Pager {
+pub(crate) fn thread(comments: impl IntoIterator<Item = String>) -> Pager {
     let mut pager = Pager::with_a_header(LINES_OF_THE_ARTICLE);
     for row in [
         "--",
@@ -38,22 +38,22 @@ fn thread(comments: impl IntoIterator<Item = String>) -> Pager {
     pager
 }
 
-fn long_thread() -> Pager {
+pub(crate) fn long_thread() -> Pager {
     thread((1..=60).map(comment))
 }
 
-fn numbered(numbers: std::ops::RangeInclusive<usize>) -> Vec<String> {
+pub(crate) fn numbered(numbers: std::ops::RangeInclusive<usize>) -> Vec<String> {
     numbers
         .map(|number| format!("推 somebody: comment {number}"))
         .collect()
 }
 
 impl Client<'_> {
-    fn listed(&mut self) -> Vec<String> {
+    pub(crate) fn listed(&mut self) -> Vec<String> {
         self.cx.run_until_parked();
         let comments = self
             .live
-            .read_with(self.cx, |live, _| live.comments_in_live_mode().cloned())
+            .read_with(self.cx, |live, cx| live.comments_in_live_mode(cx).cloned())
             .expect("live mode is on");
         comments.read_with(self.cx, |view, cx| {
             view.rows_in_sight(cx)
@@ -62,7 +62,7 @@ impl Client<'_> {
         })
     }
 
-    fn is_live(&mut self) -> bool {
+    pub(crate) fn is_live(&mut self) -> bool {
         let shows_the_list = self.shows(COMMENT_LIST);
         assert_ne!(shows_the_list, self.shows(GRID));
         shows_the_list
@@ -100,7 +100,7 @@ fn reading<'a>(site: &Site, cx: &'a mut TestAppContext) -> Client<'a> {
     site.reader_of("a title", cx)
 }
 
-fn live<'a>(site: &Site, cx: &'a mut TestAppContext) -> Client<'a> {
+pub(crate) fn live<'a>(site: &Site, cx: &'a mut TestAppContext) -> Client<'a> {
     let mut client = reading(site, cx);
     client.enter_live_mode();
     client.wait_until("the last page", |client| client.page().contains("(100%)"));
@@ -113,7 +113,6 @@ fn entering_asks_for_the_last_page_once_and_lists_its_comments(cx: &mut TestAppC
     let site = Site::with(long_thread());
     let mut client = live(&site, cx);
     assert_eq!(client.listed(), numbered(38..=60));
-    client.pass(PATIENCE * 3);
     client.keep_running_for(LONG_ENOUGH_TO_NOTICE_UNWANTED_ACTIVITY);
     assert_eq!(site.server.upstream(), END);
 }
@@ -232,7 +231,6 @@ fn no_key_of_the_person_reaches_the_site(cx: &mut TestAppContext) {
         assert!(client.is_live(), "{key}");
     }
     client.turn_the_wheel_over_the_list(3.0);
-    client.pass(PATIENCE);
     client.keep_running_for(LONG_ENOUGH_TO_NOTICE_UNWANTED_ACTIVITY);
     assert_eq!(site.server.upstream(), END);
 }

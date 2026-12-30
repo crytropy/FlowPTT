@@ -9,6 +9,7 @@ pub mod close_prompt;
 pub mod comment;
 pub mod comment_list;
 pub mod comment_list_view;
+pub mod comment_update;
 #[cfg(windows)]
 mod composed_cell;
 pub mod composition;
@@ -26,6 +27,7 @@ pub mod grid_placement;
 pub mod grid_view;
 pub mod keys;
 pub mod launch;
+pub mod live_mode;
 pub mod live_window;
 pub mod log_file;
 mod login;

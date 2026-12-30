@@ -9,6 +9,7 @@ use gpui::{
 };
 
 use crate::{
+    article_header::ArticleHeader,
     article_page::{ROWS_OF_TEXT, has_a_wrap_mark},
     article_pictures::ArticlePictures,
     article_reader::{ArticleReader, HeldKey, LastPage, Pressed, ScrollKey},
@@ -81,6 +82,7 @@ pub struct GridView {
     pub(crate) mouse_selection: MouseSelection,
     look: Look,
     reader: ArticleReader,
+    has_handed_the_site_over: bool,
     glide: Glide,
     patience: Option<Task<()>>,
     patience_with_a_key: Option<Task<()>>,
@@ -107,6 +109,7 @@ impl GridView {
             model,
             look: Look::default(),
             reader: ArticleReader::default(),
+            has_handed_the_site_over: false,
             glide: Glide::default(),
             patience: None,
             patience_with_a_key: None,
@@ -230,6 +233,9 @@ impl GridView {
     }
 
     pub(crate) fn follow_the_site(&mut self, cx: &mut Context<Self>) {
+        if self.has_handed_the_site_over {
+            return;
+        }
         let before = self.reader.long_page().map(|(_, top)| top);
         let page = self.model.clone();
         let was_coming_back = self.reader.is_coming_back();
@@ -513,6 +519,35 @@ impl GridView {
         self.reader.stay_unless_the_key_to_the_end_was_sent();
     }
 
+    pub fn article_number(&self) -> usize {
+        self.reader.article_number()
+    }
+
+    pub fn waits_for_a_page(&self) -> bool {
+        self.reader.waits_for_a_page()
+    }
+
+    pub fn hand_the_site_over(&mut self) -> Option<ArticleHeader> {
+        self.has_handed_the_site_over = true;
+        self.patience = None;
+        self.patience_with_a_key = None;
+        self.reader.header().cloned()
+    }
+
+    pub fn take_the_site_back(
+        &mut self,
+        unanswered_key: Option<&'static [u8]>,
+        cx: &mut Context<Self>,
+    ) {
+        if !std::mem::take(&mut self.has_handed_the_site_over) {
+            return;
+        }
+        self.follow_the_site(cx);
+        if let Some(key) = unanswered_key {
+            self.site_gets(key, cx);
+        }
+    }
+
     fn surface<'a>(&'a self, cx: &'a App) -> Surface<'a> {
         Surface {
             page: self.shown_page(cx),
@@ -552,6 +587,7 @@ impl GridView {
         self.characters_not_sent.clear();
         self.mouse_selection = MouseSelection::default();
         self.reader = ArticleReader::default();
+        self.has_handed_the_site_over = false;
         self.stop_zooming(cx);
         self.open_links(cx);
         self.glide.stop();
