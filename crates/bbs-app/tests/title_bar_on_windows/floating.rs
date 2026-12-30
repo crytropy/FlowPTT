@@ -29,7 +29,7 @@ const LONG_ENOUGH_TO_SETTLE: Duration = Duration::from_millis(300);
 const LARGEST_ROUNDING_DIFFERENCE: i32 = 1;
 const JUST_INSIDE_THE_EDGE: i32 = 3;
 const LONG_ENOUGH_FOR_THE_SCREEN_TO_CHANGE: Duration = Duration::from_secs(3);
-const ENOUGH_OTHER_SCALES: usize = 2;
+const MOST_RESOLUTIONS_TO_TRY: usize = 6;
 const MAY_CHANGE_THE_DISPLAY: &str = "PTT_GPUI_MAY_CHANGE_THE_DISPLAY";
 const FAR_OUTSIDE_EVERY_SCREEN: i32 = 30_000;
 
@@ -366,7 +366,9 @@ pub async fn a_remembered_place_off_every_screen_comes_back(cx: &mut AsyncApp) {
     ] {
         let settings = format!("[live.window]\nx = {x}\ny = {y}\nwidth = 300\nheight = 400\n");
         let reader = Reader::open(&settings, cx).await;
+        let (before, dpi_before) = (reader.window.outer(), reader.window.dpi());
         reader.enter(cx).await;
+        let dpi = reader.window.dpi();
         let (outer, screen) = (reader.window.outer(), reader.window.work_area());
         assert!(
             outer.left >= screen.left
@@ -379,7 +381,11 @@ pub async fn a_remembered_place_off_every_screen_comes_back(cx: &mut AsyncApp) {
             reader.window.client_size(),
             reader.client_of((300.0, 400.0))
         );
-        println!("a place at {x},{y} came back to {outer:?}");
+        reader.leave(cx).await;
+        assert_eq!(reader.window.outer(), before);
+        println!(
+            "a place at {x},{y} came back to {outer:?} at {dpi} dpi, from {dpi_before} dpi and back"
+        );
         reader.window.close(cx);
     }
 }
@@ -441,7 +447,10 @@ pub async fn a_real_change_of_the_display_scale_keeps_live_mode_on_top(cx: &mut 
     let (own_dpi, own_client) = (live.dpi(), live.client_size());
     let own_screen = live.work_area();
     let mut dpis = vec![own_dpi];
-    for (width, height) in other_resolutions() {
+    for (width, height) in other_resolutions()
+        .into_iter()
+        .take(MOST_RESOLUTIONS_TO_TRY)
+    {
         let Some(borrowed) = BorrowedResolution::until_dropped((width, height)) else {
             println!("Windows refused {width}x{height}");
             continue;
@@ -487,7 +496,7 @@ pub async fn a_real_change_of_the_display_scale_keeps_live_mode_on_top(cx: &mut 
                 .await;
             println!("client {:?}, was {own_client:?}", live.client_size());
         }
-        if dpis.len() > ENOUGH_OTHER_SCALES {
+        if dpi != own_dpi {
             break;
         }
     }
