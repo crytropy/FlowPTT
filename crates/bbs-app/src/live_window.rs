@@ -16,6 +16,7 @@ use crate::{
     close_prompt::ask_to_close,
     comment_list_view::CommentListView,
     comment_update::Stopped,
+    floating_window::FloatingWindow,
     grid_view::GridView,
     keys::TextToSend,
     live_mode::LiveMode,
@@ -31,6 +32,7 @@ use crate::{
     settings_store::{Problem, SettingsStore},
     site::Site,
     status_bar::status_bar,
+    titled_window::{self, TITLE},
 };
 
 pub const RECONNECT_BUTTON: &str = "reconnect";
@@ -64,6 +66,7 @@ pub struct LiveWindow {
     session: Entity<Session>,
     grid: Entity<GridView>,
     live_mode: Option<Entity<LiveMode>>,
+    floating: Option<FloatingWindow>,
     live_mode_ended: Option<EndOfLiveMode>,
     settings: Option<SettingsAccess>,
     last_status: ConnectionStatus,
@@ -112,6 +115,7 @@ impl LiveWindow {
             session,
             grid,
             live_mode: None,
+            floating: None,
             live_mode_ended: None,
             settings: None,
             saved_password: SavedPassword::Missing,
@@ -191,6 +195,7 @@ impl LiveWindow {
             live.update(cx, |live, cx| live.take_over_at_the_last_page(cx));
             self.live_mode = Some(live);
             self.live_mode_ended = None;
+            self.float(window, cx);
             cx.notify();
         }
     }
@@ -207,10 +212,43 @@ impl LiveWindow {
             grid.stay_unless_the_key_to_the_end_was_sent();
             grid.take_the_site_back(unanswered_key, cx);
         });
+        self.sink(window, cx);
         if !window.has_active_dialog(cx) {
             window.focus(&self.grid.focus_handle(cx), cx);
         }
         cx.notify();
+    }
+
+    fn float(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let store = self.settings.as_ref().map(|settings| &settings.store);
+        let remembered = store.and_then(|store| store.read(cx).settings().live.window);
+        self.floating = Some(FloatingWindow::float(remembered, window, cx));
+        let title = self
+            .grid
+            .read(cx)
+            .article_title()
+            .unwrap_or(TITLE)
+            .to_owned();
+        titled_window::show_title(&title, window, cx);
+    }
+
+    fn sink(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.save_the_place(window, cx);
+        if let Some(floating) = self.floating.take() {
+            floating.sink(window, cx);
+            titled_window::show_title(TITLE, window, cx);
+        }
+    }
+
+    fn save_the_place(&self, window: &Window, cx: &mut Context<Self>) {
+        if let Some(settings) = &self.settings
+            && let Some(floating) = &self.floating
+            && let Some(place) = floating.place(window)
+        {
+            settings.store.update(cx, |store, cx| {
+                store.change(|settings| settings.live.window = Some(place), cx);
+            });
+        }
     }
 
     fn end_live_mode(&mut self, why: Stopped, window: &mut Window, cx: &mut Context<Self>) {
@@ -279,9 +317,13 @@ impl LiveWindow {
         }
         if self.close_prompt.is_none() {
             let this = cx.weak_entity();
+            let closing = this.clone();
             self.close_prompt = Some(ask_to_close(
                 move |cx| {
                     let _ = this.update(cx, |this, _| this.close_prompt = None);
+                },
+                move |window, cx| {
+                    let _ = closing.update(cx, |this, cx| this.save_the_place(window, cx));
                 },
                 window,
                 cx,

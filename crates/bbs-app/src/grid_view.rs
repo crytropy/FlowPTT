@@ -536,6 +536,10 @@ impl GridView {
         self.reader.article_number()
     }
 
+    pub fn article_title(&self) -> Option<&str> {
+        self.reader.header().map(ArticleHeader::full_title)
+    }
+
     pub fn waits_for_a_page(&self) -> bool {
         self.reader.waits_for_a_page()
     }

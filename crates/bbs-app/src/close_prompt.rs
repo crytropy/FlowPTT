@@ -15,14 +15,17 @@ pub const KEEP_OPEN_BUTTON: &str = "keep-window-open";
 
 pub fn ask_to_close(
     on_answered: impl Fn(&mut App) + 'static,
+    before_closing: impl Fn(&mut Window, &mut App) + 'static,
     window: &mut Window,
     cx: &mut App,
 ) -> DialogId {
     let_enter_press_the_focused_one(cx);
     let on_answered = Rc::new(on_answered);
+    let before_closing = Rc::new(before_closing);
     window.open_alert_dialog(cx, move |dialog, _, _| {
         let on_kept_open = on_answered.clone();
         let on_answered = on_answered.clone();
+        let before_closing = before_closing.clone();
         dialog
             .title("關閉視窗？")
             .child(
@@ -47,7 +50,10 @@ pub fn ask_to_close(
                                 .danger()
                                 .label("關閉")
                                 .debug_selector(|| CLOSE_BUTTON.to_owned())
-                                .on_click(|_, window, _| window.remove_window()),
+                                .on_click(move |_, window, cx| {
+                                    before_closing(window, cx);
+                                    window.remove_window();
+                                }),
                         ),
                 ),
             )

@@ -4,6 +4,7 @@ use serde::{Deserialize, Deserializer, Serialize};
 
 use crate::{
     bundled_font, long_page::Section, palette::Palette, picture_size::PictureSize, site::Site,
+    window_place::WindowPlace,
 };
 
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
@@ -75,6 +76,8 @@ pub struct LiveSettings {
     #[serde(deserialize_with = "live_font_size")]
     pub font_size: u16,
     pub shows_times: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub window: Option<WindowPlace>,
 }
 
 impl Default for LiveSettings {
@@ -83,6 +86,7 @@ impl Default for LiveSettings {
             seconds_between_updates: 3,
             font_size: 16,
             shows_times: false,
+            window: None,
         }
     }
 }
