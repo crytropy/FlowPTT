@@ -1,4 +1,9 @@
 #[cfg(windows)]
+#[path = "../big5/mod.rs"]
+mod big5;
+#[cfg(windows)]
+mod comment_box;
+#[cfg(windows)]
 mod fast_typing;
 #[cfg(windows)]
 mod input_method;
@@ -9,6 +14,8 @@ mod latency;
 #[cfg(windows)]
 mod posted_keys;
 #[cfg(windows)]
+mod screen_picture;
+#[cfg(windows)]
 mod test_window;
 
 #[cfg(windows)]
@@ -16,7 +23,9 @@ fn main() {
     use std::process::exit;
     use std::time::Duration;
 
-    const WHOLE_TEST_TIMEOUT: Duration = Duration::from_secs(120);
+    use comment_box::At;
+
+    const WHOLE_TEST_TIMEOUT: Duration = Duration::from_secs(180);
 
     std::thread::spawn(|| {
         std::thread::sleep(WHOLE_TEST_TIMEOUT);
@@ -49,6 +58,11 @@ fn main() {
                 input_method::bopomofo_writes_chinese_in_a_component_library_field(cx).await;
                 input_method::leaving_the_grid_takes_no_composition_along(cx).await;
                 input_method::opening_the_site_form_takes_no_composition_along(cx).await;
+                for place in [At::TheTopOfTheScreen, At::TheBottomOfTheScreen] {
+                    comment_box::candidates_keep_off_the_comment_being_composed(place, cx).await;
+                }
+                comment_box::keys_while_composing_a_comment_belong_to_bopomofo(cx).await;
+                comment_box::leaving_live_mode_takes_no_composition_along(cx).await;
             }
             exit(if is_fast_enough { 0 } else { 1 });
         })
