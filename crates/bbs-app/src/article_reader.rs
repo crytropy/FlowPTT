@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, VecDeque};
 
 use bbs_screen::ScreenModel;
 
@@ -7,7 +7,7 @@ use crate::{
     article_page::{
         ArticlePage, PageRead, Place, ROWS_OF_TEXT, has_an_article_status, read_page, text_of,
     },
-    keys::{END, HOME, LEFT, PAGE_DOWN, PAGE_UP, RIGHT},
+    keys::{END, ENTER, HOME, LEFT, PAGE_DOWN, PAGE_UP, RIGHT},
     long_page::{Expected, Joining, LongPage},
 };
 
@@ -20,6 +20,12 @@ pub enum ScrollKey {
     PageUp,
     LineDown,
     LineUp,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct HeldKey {
+    pub scrolls: Option<ScrollKey>,
+    pub bytes: Vec<u8>,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -72,9 +78,9 @@ enum Comment {
 }
 
 struct Reading {
-    last_page: Box<ScreenModel>,
+    last_page: ScreenModel,
     comment: Comment,
-    keys_held: Vec<u8>,
+    comment_waits_for_an_answer: bool,
     long: LongPage,
     piece_above_a_gap: Option<LongPage>,
     site: SitePage,
@@ -94,6 +100,7 @@ pub struct ArticleReader {
     reading: Option<Reading>,
     articles_started: usize,
     header: Option<ArticleHeader>,
+    keys_held: VecDeque<HeldKey>,
 }
 
 impl ArticleReader {
@@ -117,6 +124,10 @@ impl ArticleReader {
     pub fn follow(&mut self, page: &ScreenModel) -> Option<Vec<u8>> {
         match read_page(page) {
             PageRead::Article(article) => {
+                let was_entering = self
+                    .reading
+                    .as_ref()
+                    .is_some_and(|reading| reading.comment == Comment::EnteringTheArticleAgain);
                 let header = ArticleHeader::on(&article);
                 let is_the_same_article = header.is_none() || header == self.header;
                 self.header = header.or(self.header.take());
@@ -139,7 +150,7 @@ impl ArticleReader {
                 }
                 if let Some(reading) = &mut self.reading {
                     reading.last_page.clone_from(page);
-                    if reading.comment == Comment::GoingBackToTheEnd {
+                    if was_entering && reading.comment == Comment::GoingBackToTheEnd {
                         return Some(END.to_vec());
                     }
                 }
@@ -153,9 +164,11 @@ impl ArticleReader {
             PageRead::SomethingElse if self.is_coming_back() => self.enter_from_the_list(page),
             PageRead::SomethingElse => {
                 if let Some(reading) = &mut self.reading
-                    && !reading.waits_only_for_its_own_page()
+                    && (reading.comment == Comment::BeingWritten
+                        || !reading.waits_only_for_its_own_page())
                 {
                     reading.is_shown = false;
+                    reading.comment_waits_for_an_answer = false;
                     reading.was_interrupted = true;
                     if reading.was_left_for(page) {
                         if reading.comment == Comment::BeingWritten {
@@ -179,17 +192,32 @@ impl ArticleReader {
         self.reading
             .as_ref()
             .filter(|reading| reading.is_coming_back())
-            .map(|reading| &*reading.last_page)
+            .map(|reading| &reading.last_page)
     }
 
-    pub fn holds(&mut self, bytes: &[u8]) -> bool {
-        match &mut self.reading {
-            Some(reading) if reading.is_coming_back() => {
-                reading.keys_held.extend(bytes);
-                true
-            }
-            _ => false,
+    pub fn holds_keys(&self) -> bool {
+        self.reading
+            .as_ref()
+            .is_some_and(|reading| reading.is_coming_back() || reading.comment_waits_for_an_answer)
+    }
+
+    pub fn hold(&mut self, scrolls: Option<ScrollKey>, bytes: &[u8]) {
+        self.keys_held.push_back(HeldKey {
+            scrolls,
+            bytes: bytes.to_vec(),
+        });
+    }
+
+    pub fn next_held_key(&mut self) -> Option<HeldKey> {
+        if self.holds_keys() {
+            return None;
         }
+        self.keys_held.pop_front()
+    }
+
+    fn give_the_article_up(&mut self) {
+        self.reading = None;
+        self.keys_held.clear();
     }
 
     fn enter_from_the_list(&mut self, page: &ScreenModel) -> Option<Vec<u8>> {
@@ -206,7 +234,7 @@ impl ArticleReader {
             reading.comment = Comment::EnteringTheArticleAgain;
             return Some(RIGHT.to_vec());
         }
-        self.reading = None;
+        self.give_the_article_up();
         None
     }
 
@@ -266,14 +294,15 @@ impl ArticleReader {
 
     pub fn stop_waiting_for_an_answer(&mut self) {
         if let Some(reading) = &mut self.reading {
+            reading.comment_waits_for_an_answer = false;
             reading.site_has_a_key_to_answer = false;
         }
     }
 
-    pub fn stop_waiting_for_a_page(&mut self, page: &ScreenModel) {
+    pub fn stop_waiting_for_a_page(&mut self, page: &ScreenModel) -> Option<Vec<u8>> {
         if self.is_coming_back() {
             tracing::warn!("the article did not come back after a comment");
-            self.reading = None;
+            self.give_the_article_up();
         }
         if let Some(reading) = &mut self.reading {
             reading.forget_the_last_scroll();
@@ -285,7 +314,9 @@ impl ArticleReader {
             }
         }
         if read_page(page) == PageRead::SomethingElse {
-            self.follow(page);
+            self.follow(page)
+        } else {
+            None
         }
     }
 
@@ -297,11 +328,6 @@ impl ArticleReader {
             || reading.is_coming_back()
         {
             return None;
-        }
-        if !reading.keys_held.is_empty() {
-            let keys = std::mem::take(&mut reading.keys_held);
-            reading.site_gets(&keys);
-            return Some(keys);
         }
         if reading.site.is_the_end
             && let Some(key) = reading.key_for_the_last_page.take()
@@ -323,9 +349,9 @@ impl Reading {
         let site = SitePage::of(&page);
         let long = LongPage::starting_with(page);
         Self {
-            last_page: Box::new(drawn.clone()),
+            last_page: drawn.clone(),
             comment: Comment::None,
-            keys_held: Vec::new(),
+            comment_waits_for_an_answer: false,
             top: long.highest_top() as f64,
             long,
             piece_above_a_gap: None,
@@ -349,6 +375,12 @@ impl Reading {
     }
 
     fn come_back_to(&mut self, page: &ArticlePage) -> bool {
+        let is_the_first_page_again = self.comment == Comment::GoingBackToTheEnd
+            && page.rows[0].place == self.site.first
+            && !page.is_the_end;
+        if is_the_first_page_again {
+            return true;
+        }
         let read_to_the_end = self.long.reaches_the_end();
         let joining = self.long.join(page, Expected::SomeChangedLines);
         let is_entering = self.comment == Comment::EnteringTheArticleAgain;
@@ -415,9 +447,12 @@ impl Reading {
         if !was_asked_for {
             self.site_has_a_key_to_answer = false;
         }
+        if self.was_interrupted {
+            self.comment = Comment::None;
+        }
+        self.comment_waits_for_an_answer = false;
         self.is_shown = true;
         self.was_interrupted = false;
-        self.comment = Comment::None;
         self.settle();
         true
     }
@@ -489,11 +524,8 @@ impl Reading {
     fn scroll_by(&mut self, rows: f64) {
         self.edge_to_reach = None;
         self.key_for_the_last_page = None;
-        if rows * self.still_to_scroll < 0.0 {
-            self.still_to_scroll = 0.0;
-        }
         self.still_to_scroll += rows;
-        self.wants = Some(if rows > 0.0 {
+        self.wants = Some(if self.still_to_scroll > 0.0 {
             Direction::Down
         } else {
             Direction::Up
@@ -528,12 +560,12 @@ impl Reading {
     fn site_gets(&mut self, bytes: &[u8]) {
         self.forget_the_last_scroll();
         let reaches_the_article = self.is_shown && !self.site_has_a_key_to_answer;
-        if reaches_the_article || bytes == LEFT {
-            self.comment = match bytes {
-                b"X" | b"%" => Comment::BeingWritten,
-                _ => Comment::None,
-            };
+        if self.is_shown && matches!(bytes, b"X" | b"%") {
+            self.comment = Comment::BeingWritten;
+        } else if reaches_the_article || (self.is_shown && bytes == LEFT) {
+            self.comment = Comment::None;
         }
+        self.comment_waits_for_an_answer = self.comment == Comment::BeingWritten && bytes == ENTER;
         let (edge, is_already_there) = match bytes {
             _ if !reaches_the_article => (None, false),
             END | b"$" | b"G" => (Some(Edge::End), self.site.is_the_end),

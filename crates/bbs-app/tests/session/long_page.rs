@@ -753,6 +753,76 @@ fn keys_pressed_on_the_way_back_reach_the_article(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn scrolling_right_after_a_comment_stays_in_the_article(cx: &mut TestAppContext) {
+    let site = Site::with(Pager::with_a_header(200));
+    let mut client = site.reader_of("a title", cx);
+    client.key("end");
+    client.wait_for_page_with("line 200");
+    client.settle();
+    comment(&mut client);
+    client.cx.simulate_keystrokes("enter up up down");
+    client.wait_until("the end again", |_| site.got(END) == 2);
+    client.settle();
+    assert_eq!(client.text(), numbered(177..=199));
+    assert_eq!(site.got(b"\x1b[B"), 0);
+    assert_eq!(site.got(b"\x1b[C"), 1);
+}
+
+#[gpui::test]
+fn moving_the_caret_in_a_comment_still_comes_back(cx: &mut TestAppContext) {
+    let site = Site::with(Pager::with_a_header(100));
+    let mut client = site.reader_of("a title", cx);
+    comment(&mut client);
+    client.key("left");
+    client.settle();
+    client.key("enter");
+    client.wait_until("the way back", |_| site.got(b"\x1b[C") == 1);
+    client.settle();
+    assert_eq!(client.joined_rows()[2], "line 3");
+}
+
+#[gpui::test]
+fn a_comment_while_a_page_is_on_its_way_comes_back(cx: &mut TestAppContext) {
+    let site = Site::with(Pager::with_a_header(300));
+    let mut client = site.reader_of("a title", cx);
+    client.cx.simulate_keystrokes("down");
+    client.cx.simulate_input("X");
+    client.wait_for_page_with("Your comment");
+    client.key("enter");
+    client.wait_until("the way back", |_| site.got(b"\x1b[C") == 1);
+    client.settle();
+    assert_eq!(client.text()[1], "line 3");
+}
+
+#[gpui::test]
+fn the_first_page_drawn_twice_asks_for_the_end_once(cx: &mut TestAppContext) {
+    let site = Site::with(Pager::with_a_header(200));
+    let mut client = site.reader_of("a title", cx);
+    client.key("end");
+    client.wait_for_page_with("line 200");
+    client.settle();
+    let reading = client.text();
+    comment(&mut client);
+    let pages = {
+        let mut pager = site.pager.lock().unwrap();
+        pager.answers = false;
+        pager.place = Place::List;
+        let list = pager.page();
+        pager.place = Place::Article;
+        pager.top = 0;
+        let first = pager.page();
+        pager.top = pager.last_top();
+        [list, first.clone(), first, pager.page()]
+    };
+    for page in &pages {
+        client.page_gets(page);
+        assert_eq!(client.text(), reading);
+    }
+    client.settle();
+    assert_eq!(site.got(END), 2);
+}
+
+#[gpui::test]
 fn leaving_works_while_a_page_is_awaited_and_drops_the_long_page(cx: &mut TestAppContext) {
     let site = Site::with(Pager::with_lines(100));
     let mut client = site.reader(cx);

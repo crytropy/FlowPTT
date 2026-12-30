@@ -231,7 +231,7 @@ cargo test-screenshots
 - [0008 - UTF-8 裡寬度模糊的字一律佔 2 格](docs/adr/0008-ambiguous-width-characters-take-two-cells.md)
 - [0009 - 改設定前先重讀設定檔，不加鎖](docs/adr/0009-a-change-starts-from-the-settings-file-as-it-is-now.md)
 - [0010 - 開不起來或出錯時跳訊息框，只給桌面前的人看](docs/adr/0010-a-failure-is-told-in-a-message-box-to-a-person-only.md)
-- [0011 - 文章接成一長頁，程式只在捲動時自己送翻頁鍵](docs/adr/0011-an-article-is-read-as-one-long-page.md)
+- [0011 - 文章接成一長頁，程式只在捲動和推文後自己送鍵](docs/adr/0011-an-article-is-read-as-one-long-page.md)
 - [0012 - 只從名單上的圖床開圖，圖只放在記憶體](docs/adr/0012-pictures-come-only-from-listed-hosts-and-stay-in-memory.md)
 
 ## 紀錄檔、字型與授權
