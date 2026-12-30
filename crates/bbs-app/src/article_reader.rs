@@ -208,6 +208,41 @@ impl ArticleReader {
         self.header.as_ref()
     }
 
+    pub fn come_back_from_an_update(
+        &mut self,
+        unanswered_key: &[u8],
+        page: &ScreenModel,
+    ) -> Option<Vec<u8>> {
+        let reading = self.reading.as_mut()?;
+        let read = read_page(page);
+        reading.written = Written {
+            started_at_the_end: true,
+            ..Written::default()
+        };
+        reading.edge_to_reach = Some(Edge::End);
+        reading.key_to_the_end = match unanswered_key {
+            LEFT | RIGHT => KeyToTheEnd::WaitsForItsTurn,
+            _ => KeyToTheEnd::NotNeeded,
+        };
+        reading.comment = match unanswered_key {
+            LEFT => Comment::LeftForTheList,
+            RIGHT => Comment::EnteringTheArticleAgain,
+            _ => Comment::GoingBackToTheEnd,
+        };
+        if reading.comment == Comment::GoingBackToTheEnd
+            && let PageRead::Article(article) = &read
+        {
+            reading.site = SitePage::of(article);
+        }
+        if unanswered_key == LEFT && read != PageRead::SomethingElse {
+            return None;
+        }
+        if matches!(unanswered_key, PAGE_UP | PAGE_DOWN) {
+            return Some(END.to_vec());
+        }
+        self.follow(page)
+    }
+
     pub fn stop_waiting(&mut self) {
         if let Some(reading) = &mut self.reading {
             reading.site_has_a_key_to_answer = false;
