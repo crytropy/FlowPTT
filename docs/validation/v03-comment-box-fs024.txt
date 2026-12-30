@@ -202,3 +202,8 @@ candidates at TheTopOfTheScreen changed 0.9888158 beside the comment and cover 0
 candidates at TheBottomOfTheScreen changed 0.9632895 beside the comment and cover 0 of it
 keys belonged to Microsoft Bopomofo while it composed a comment
 leaving live mode took nothing Microsoft Bopomofo was composing along
+
+## 4. commit 4f7a82b (nothing typed reaches the site after live mode ends by itself), scripts/windows-test.sh: keyboard_on_windows green, only its last two lines are kept
+
+leaving live mode took nothing Microsoft Bopomofo was composing along
+typing on when live mode ended by itself reached nobody until Esc

@@ -173,6 +173,8 @@ gh api "repos/crytropy/ptt-gpui/contents/crates/bbs-app/src/composed_cell.rs?ref
 
 視窗置頂時（#143）選字視窗還是在它上面，往上開、往下開都截圖看過（commit `85b7652`）。
 
+**實況模式**自己離開時（例如 PTT 換到認不出的**頁面**），接著打的字也不會送給**站台**（[ADR 0013](../adr/0013-live-mode-sends-keys-on-a-timer.md)）。在 FS024 用真的微軟注音測過（commit `4f7a82b`，同一個測試檔的最後一個測試）：組「你」到一半時離開，馬上再打「好」的注音、Enter、`y`、Enter、Esc、`1`、Enter，**站台**一個位元組都沒收到；停 1.2 秒再按 Esc 也沒有送出，之後打「你」照樣能組字，按 Enter 送出 `a7 41`。輸出在 [v03-comment-box-fs024.txt](../validation/v03-comment-box-fs024.txt) 的最後一段。真人還沒有試過。
+
 ### 已知限制（知道但沒有處理的）
 
 - 登入前微軟注音要自己切到英文，程式不會幫忙切。

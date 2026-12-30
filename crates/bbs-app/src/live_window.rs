@@ -322,7 +322,7 @@ impl LiveWindow {
             Stopped::AnotherComment => "PTT 收到的推文跟打的不一樣",
         };
         let and_the_comment = if ended.may_have_sent_the_comment {
-            "，剛才那則推文可能已經送出"
+            "，推文可能已經送出"
         } else {
             ""
         };
@@ -715,7 +715,7 @@ impl LiveWindow {
                     div()
                         .debug_selector(|| TYPING_IS_IGNORED_NOTICE.to_owned())
                         .flex_shrink_0()
-                        .child("現在打的字不會送出，按 Esc 或點畫面繼續"),
+                        .child("現在打的字不會送出，按 Esc 或點畫面繼續。"),
                 )
             })
             .when_some(self.why_live_mode_ended(cx), |bar, notice| {

@@ -821,13 +821,15 @@ fn names_padded_to_the_same_width_are_no_obstacle(cx: &mut TestAppContext) {
 #[gpui::test]
 fn nothing_is_sent_until_the_person_agrees_to_leave_characters_out(cx: &mut TestAppContext) {
     let site = site();
-    let mut client = live(&site, cx);
+    let mut client = live_with_a_minute_between_updates(&site, cx);
+    let before = site.sent_since_entering();
     client.write("a한 b한😀");
     client.pass(LONG_ENOUGH_FOR_A_DIALOG_TO_MOVE);
     client.wait_for_an_update();
     assert!(client.shows(PROMPT));
     assert!(client.shows("한、😀"));
-    assert_eq!(site.sent_since_entering(), one_update());
+    let with_an_update = [before, one_update()].concat();
+    assert_eq!(site.sent_since_entering(), with_an_update);
     client.click(CANCEL_BUTTON);
     client.pass(LONG_ENOUGH_FOR_A_DIALOG_TO_MOVE);
     client.cx.simulate_input("!");
@@ -838,7 +840,7 @@ fn nothing_is_sent_until_the_person_agrees_to_leave_characters_out(cx: &mut Test
     client.pass(LONG_ENOUGH_FOR_A_DIALOG_TO_MOVE);
     client.finish_sending();
     assert_eq!(client.last_listed(), "推 somebody: a b!");
-    let sent = [one_update(), one_comment(b"1", "a b!")].concat();
+    let sent = [with_an_update, one_comment(b"1", "a b!")].concat();
     assert_eq!(site.sent_since_entering(), sent);
     assert_eq!(client.typed(), "");
     client.cx.simulate_input("next");
