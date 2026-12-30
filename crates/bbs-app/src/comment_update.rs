@@ -51,7 +51,7 @@ enum Step {
     LeavingTheArticle,
     EnteringTheArticle,
     GoingToTheEnd,
-    ReadingBack(PagesReadBack),
+    ReadingBack(Box<PagesReadBack>),
 }
 
 struct PagesReadBack {
@@ -139,13 +139,13 @@ impl CommentUpdate {
                 gap,
             };
         }
-        self.goes_on_with(Step::ReadingBack(PagesReadBack {
+        self.goes_on_with(Step::ReadingBack(Box::new(PagesReadBack {
             read: last_page.clone(),
             last_page,
             piece_above: None,
             top_of_the_site,
             pages: 1,
-        }))
+        })))
     }
 
     fn goes_on_with(&mut self, step: Step) -> Next {
