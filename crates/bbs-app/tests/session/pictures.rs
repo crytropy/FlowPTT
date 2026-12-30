@@ -1,12 +1,12 @@
 use std::collections::HashMap;
 use std::io::Cursor;
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use bbs_app::grid_view::GRID;
 use bbs_app::picture_element::{LOAD_ANYWAY, PICTURE, TRY_AGAIN, ZOOM_BUTTON, ZOOMED_PICTURE};
-use bbs_app::picture_file::most_frames;
-use bbs_app::picture_size::{PictureSize, PixelSize};
-use bbs_app::picture_store::{LARGEST_WITHOUT_ASKING, MOST_BYTES_KEPT};
+use bbs_app::picture_size::PictureSize;
+use bbs_app::picture_store::{LARGEST_WITHOUT_ASKING, MOST_BYTES_KEPT, Seen};
 use bbs_app::settings::PictureSettings;
 use bbs_screen::Position;
 use gpui::http_client::{AsyncBody, FakeHttpClient, Response};
@@ -148,17 +148,33 @@ impl Client<'_> {
         f32::from(other.y - one.y)
     }
 
-    fn frames(&mut self) -> usize {
+    fn drawn(&mut self) -> Option<Vec<u8>> {
         self.with_grid(|grid, _, cx| {
             let (long, _) = grid.long_page(cx).unwrap();
             let address = long.links().remove(0).address;
             match grid.pictures().read(cx).see(&address) {
-                bbs_app::picture_store::Seen::Picture { image, .. } => image.frame_count(),
-                _ => 0,
+                Seen::Picture { image, .. } => image.as_bytes(0).map(|bytes| bytes[..4].to_vec()),
+                _ => None,
             }
         })
     }
+
+    fn colors_seen_in(&mut self, steps: usize) -> Vec<Vec<u8>> {
+        let mut seen = Vec::new();
+        for _ in 0..steps {
+            self.cx.update(|window, cx| window.draw(cx).clear(cx));
+            self.pass(FRAME);
+            self.keep_running_for(Duration::from_millis(10));
+            let drawn = self.drawn().expect("the picture is there");
+            if seen.last() != Some(&drawn) {
+                seen.push(drawn);
+            }
+        }
+        seen
+    }
 }
+
+const FRAME: Duration = Duration::from_millis(100);
 
 const ONE: &str = "https://i.imgur.com/aaaaaaa.png";
 const TWO: &str = "https://i.meee.com.tw/bbb.png";
@@ -361,17 +377,17 @@ fn a_picture_with_too_many_pixels_is_not_opened(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn a_gif_with_too_many_frames_shows_its_first_one(cx: &mut TestAppContext) {
-    Host::serving(&[(ONE, gif_of_dots(10, 10, 2001))], cx);
+fn a_gif_with_a_huge_canvas_shows_only_its_first_frame(cx: &mut TestAppContext) {
+    Host::serving(&[(ONE, gif_of_dots(4_100, 1_000, 3))], cx);
     let site = article(&[(PICTURE_ROW, ONE)], 100);
     let mut client = site.reader(cx);
     client.settle();
-    assert_eq!(client.frames(), 1);
+    assert_eq!(client.colors_seen_in(5).len(), 1);
 }
 
 #[gpui::test]
 fn a_gif_stops_before_a_frame_larger_than_its_canvas(cx: &mut TestAppContext) {
-    let Answer::File(mut file) = gif_of_dots(10, 10, 3) else {
+    let Answer::File(mut file) = gif(2) else {
         unreachable!()
     };
     file.pop();
@@ -383,17 +399,10 @@ fn a_gif_stops_before_a_frame_larger_than_its_canvas(cx: &mut TestAppContext) {
     let site = article(&[(PICTURE_ROW, ONE)], 100);
     let mut client = site.reader(cx);
     client.settle();
-    assert_eq!(client.frames(), 3);
-}
-
-#[test]
-fn a_gif_with_a_huge_canvas_may_play_only_a_few_frames() {
-    let size = |width, height| PixelSize { width, height };
-    let shown = size(480, 6);
-    assert_eq!(most_frames(size(65_535, 762), shown, MOST_BYTES_KEPT), 10);
-    assert_eq!(most_frames(size(500, 500), shown, MOST_BYTES_KEPT), 2000);
-    let large = size(1000, 1000);
-    assert_eq!(most_frames(large, large, MOST_BYTES_KEPT), 16);
+    let mut seen = client.colors_seen_in(8);
+    seen.sort();
+    seen.dedup();
+    assert_eq!(seen.len(), 2);
 }
 
 #[gpui::test]
@@ -437,49 +446,68 @@ fn end_stays_at_the_end_while_pictures_open(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn a_gif_plays_until_it_is_turned_off(cx: &mut TestAppContext) {
+fn a_gif_plays_until_it_is_turned_off_and_then_shows_its_first_frame(cx: &mut TestAppContext) {
     let host = Host::serving(&[(ONE, gif(3))], cx);
     let site = article(&[(PICTURE_ROW, ONE)], 100);
     let mut client = site.reader(cx);
     client.settle();
-    assert_eq!(client.frames(), 3);
+    let first = client.drawn();
+    let mut seen = client.colors_seen_in(8);
+    assert!(seen.len() >= 5, "{seen:?}");
+    seen.sort();
+    seen.dedup();
+    assert_eq!(seen.len(), 3);
     client.set_pictures(PictureSettings {
         animate: false,
         ..PictureSettings::default()
     });
     client.settle();
-    assert_eq!(client.frames(), 1);
+    assert_eq!(client.drawn(), first);
+    assert_eq!(client.colors_seen_in(5).len(), 1);
     client.set_pictures(PictureSettings::default());
     client.settle();
-    assert_eq!(client.frames(), 3);
+    assert!(client.colors_seen_in(5).len() > 1);
     assert_eq!(host.asked(), [ONE]);
 }
 
 #[gpui::test]
-fn a_gif_out_of_sight_asks_for_no_more_frames(cx: &mut TestAppContext) {
+fn a_gif_too_long_to_keep_every_frame_still_plays(cx: &mut TestAppContext) {
+    const FRAMES: usize = 3_000;
+    Host::serving(&[(ONE, gif_of_dots(200, 200, FRAMES))], cx);
+    let site = article(&[(PICTURE_ROW, ONE)], 100);
+    let mut client = site.reader(cx);
+    client.settle();
+    let every_frame = (200 * 200 * 4 * FRAMES) as u64;
+    assert!(every_frame > MOST_BYTES_KEPT);
+    let shown = |client: &mut Client| {
+        client.with_grid(|grid, _, cx| {
+            let (long, _) = grid.long_page(cx).unwrap();
+            let address = long.links().remove(0).address;
+            match grid.pictures().read(cx).see(&address) {
+                Seen::Picture { image, .. } => image.id,
+                _ => panic!("the picture is there"),
+            }
+        })
+    };
+    let before = shown(&mut client);
+    client.pass(FRAME);
+    client.settle();
+    assert_ne!(shown(&mut client), before);
+    let kept = client.with_grid(|grid, _, cx| grid.pictures().read(cx).bytes_kept());
+    assert!(kept < 1024 * 1024, "{kept}");
+}
+
+#[gpui::test]
+fn a_gif_out_of_sight_stands_still(cx: &mut TestAppContext) {
     Host::serving(&[(ONE, gif(3))], cx);
     let site = article(&[(PICTURE_ROW, ONE)], 100);
     let mut client = site.reader(cx);
-    client.with_grid(|grid, window, cx| {
-        window.activate_window();
-        grid.set_cursor_blinks(false, cx);
-    });
     client.settle();
-    let frames_asked_for = |client: &mut Client| {
-        client.cx.update(|window, cx| window.draw(cx).clear(cx));
-        client
-            .cx
-            .update(|window, cx| window.simulate_next_frame(cx))
-    };
-    assert!(frames_asked_for(&mut client) > 0);
+    assert!(client.colors_seen_in(5).len() > 1);
     client.press_until("space", "line 60");
     client.settle();
-    for _ in 0..10 {
-        frames_asked_for(&mut client);
-    }
     assert!(!client.shows(PICTURE));
-    frames_asked_for(&mut client);
-    assert_eq!(frames_asked_for(&mut client), 0);
+    assert_eq!(client.colors_seen_in(5).len(), 1);
 }
 
 #[gpui::test]

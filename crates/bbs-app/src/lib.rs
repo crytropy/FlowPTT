@@ -43,6 +43,7 @@ pub mod picture_address;
 pub mod picture_download;
 pub mod picture_element;
 pub mod picture_file;
+pub mod picture_player;
 pub mod picture_size;
 pub mod picture_store;
 #[cfg(any(feature = "performance", feature = "screenshot"))]

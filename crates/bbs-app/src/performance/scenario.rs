@@ -22,6 +22,8 @@ const PAGES_TO_SCROLL: usize = 5;
 const LINES_PER_PICTURE: usize = 4;
 const FRAMES_OF_SCROLLING: usize = 900;
 const ROWS_PER_FRAME: f64 = 0.5;
+const GIFS_TO_PLAY: usize = 3;
+const FRAMES_OF_PLAYING: usize = 2400;
 const PAGES_FULL_OF_PICTURES: usize = 14;
 const FRAMES_PAST_EVERY_PICTURE: usize = 4000;
 const FAST_ROWS_PER_FRAME: f64 = 1.5;
@@ -201,6 +203,18 @@ impl Scenario {
             name: "scrolling a long page of pictures",
             steps: scrolling(PAGES_TO_SCROLL, FRAMES_OF_SCROLLING, ROWS_PER_FRAME, line),
             passes: 2,
+        }
+    }
+
+    pub fn playing_gifs() -> Self {
+        let line = |line: usize| match line {
+            1..=GIFS_TO_PLAY => format!("https://i.imgur.com/gif{line:04}.gif"),
+            _ => format!("line {line}"),
+        };
+        Self {
+            name: "playing GIFs of 136 frames",
+            steps: scrolling(1, FRAMES_OF_PLAYING, 0.0, line),
+            passes: 1,
         }
     }
 

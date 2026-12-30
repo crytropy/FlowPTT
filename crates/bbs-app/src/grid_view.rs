@@ -25,6 +25,7 @@ use crate::{
     picture_address::PictureAddress,
     picture_element::{PlacedPicture, zoomed_picture},
     picture_file,
+    picture_player::{PlayedFrame, play},
     picture_size::PixelSize,
     picture_store::PictureStore,
     settings::PictureSettings,
@@ -302,18 +303,38 @@ impl GridView {
             width: device(viewport.width),
             height: device(viewport.height - self.height_above_the_grid),
         });
-        let animation = self.pictures().read(cx).animation();
+        let animates = self.pictures().read(cx).animates();
         let drawing = cx.spawn(async move |this, cx| {
+            let still = file.clone();
             let drawn = cx
-                .background_spawn(async move { picture_file::draw(&file, size, animation) })
+                .background_spawn(async move { picture_file::draw(&still, size) })
                 .await;
-            let _ = this.update(cx, |this, cx| {
-                match (&mut this.zoomed, drawn) {
-                    (Some(zoomed), Ok(image)) => zoomed.image = Some(image),
-                    _ => this.zoomed = None,
+            let is_open = this.update(cx, |this, cx| match drawn {
+                Ok(image) => {
+                    this.show_zoomed(image, cx);
+                    true
                 }
-                cx.notify();
+                Err(_) => {
+                    this.zoomed = None;
+                    cx.notify();
+                    false
+                }
             });
+            let frames = (animates && is_open.unwrap_or(false))
+                .then(|| play(file, original, size))
+                .flatten();
+            let Some(frames) = frames else {
+                return;
+            };
+            while let Ok(PlayedFrame { image, delay }) = frames.recv().await {
+                if this
+                    .update(cx, |this, cx| this.show_zoomed(image, cx))
+                    .is_err()
+                {
+                    return;
+                }
+                cx.background_executor().timer(delay).await;
+            }
         });
         self.zoomed = Some(Zoomed {
             image: None,
@@ -322,6 +343,15 @@ impl GridView {
         self.set_composition(None, cx);
         self.reset_the_input_method(window, cx);
         window.focus(&self.focus, cx);
+        cx.notify();
+    }
+
+    fn show_zoomed(&mut self, image: Arc<RenderImage>, cx: &mut Context<Self>) {
+        if let Some(zoomed) = &mut self.zoomed
+            && let Some(before) = zoomed.image.replace(image)
+        {
+            cx.drop_image(before, None);
+        }
         cx.notify();
     }
 
