@@ -1,12 +1,13 @@
 use gpui::http_client::Url;
 
-const HOSTS: [&str; 6] = [
+const HOSTS: [&str; 7] = [
     "i.imgur.com",
     "imgur.com",
     "i.meee.com.tw",
     "meee.com.tw",
     "pbs.twimg.com",
     "i.urusai.cc",
+    "l.urusai.cc",
 ];
 const PICTURES: [&str; 5] = ["jpg", "jpeg", "png", "gif", "webp"];
 const LENGTHS_OF_IMGUR_NAMES: [usize; 2] = [5, 7];
