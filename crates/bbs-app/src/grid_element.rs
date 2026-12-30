@@ -130,8 +130,9 @@ impl Element for GridElement {
         let look = view.look();
         let placement =
             GridPlacement::with_font_up_to(look.font_size, bounds, window.scale_factor());
-        self.typed_into
-            .update(cx, |view, cx| view.set_metrics(placement.metrics, cx));
+        self.typed_into.update(cx, |view, cx| {
+            view.is_placed_at(placement, bounds.origin.y, cx)
+        });
         let view = self.typed_into.read(cx);
         let look = view.look();
         let page = view.shown_page(cx);

@@ -22,15 +22,12 @@ impl PictureAddress {
     }
 
     pub fn redirected_to(&self, location: &str) -> Option<Self> {
-        let url = self.0.join(location).ok()?;
+        let url = over_https(self.0.join(location).ok()?)?;
         (url.as_str() != SHOWN_INSTEAD_OF_A_MISSING_PICTURE && is_listed(&url)).then_some(Self(url))
     }
 
     fn written_as(text: &str) -> Option<Self> {
-        let mut url = Url::parse(text).ok()?;
-        if url.scheme() == "http" {
-            url.set_scheme("https").ok()?;
-        }
+        let mut url = over_https(Url::parse(text).ok()?)?;
         if !is_listed(&url) {
             return None;
         }
@@ -83,6 +80,13 @@ pub fn addresses_in(text: &str, goes_on_below: bool) -> Vec<PictureAddress> {
         rest = &rest[next..];
     }
     addresses
+}
+
+fn over_https(mut url: Url) -> Option<Url> {
+    if url.scheme() == "http" {
+        url.set_scheme("https").ok()?;
+    }
+    Some(url)
 }
 
 fn is_listed(url: &Url) -> bool {

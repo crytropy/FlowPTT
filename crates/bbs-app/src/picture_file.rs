@@ -2,13 +2,16 @@ use std::{io::Cursor, sync::Arc};
 
 use gpui::RenderImage;
 use image::{
-    AnimationDecoder, DynamicImage, Frame, ImageDecoder, ImageFormat, ImageReader, RgbaImage,
-    codecs::gif::GifDecoder, metadata::Orientation,
+    AnimationDecoder, DynamicImage, Frame, ImageDecoder, ImageFormat, ImageReader, Limits,
+    RgbaImage, codecs::gif::GifDecoder, metadata::Orientation,
 };
 
-use crate::{picture_download::NotOpened, picture_size::Pixels};
+use crate::{picture_download::NotOpened, picture_size::PixelSize};
 
 const BYTES_PER_PIXEL: u64 = 4;
+const MOST_PIXELS_PLAYED: u64 = 500_000_000;
+const MOST_FRAMES_PLAYED: u64 = 2_000;
+const MOST_BYTES_FOR_A_FRAME: u64 = 512 * 1024 * 1024;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Animation {
@@ -16,10 +19,10 @@ pub enum Animation {
     StaysOnTheFirstFrame,
 }
 
-pub fn size_of(file: &[u8], most_pixels: u64) -> Result<Pixels, NotOpened> {
+pub fn size_of(file: &[u8], most_pixels: u64) -> Result<PixelSize, NotOpened> {
     let mut decoder = decoder_of(file)?;
     let (width, height) = decoder.dimensions();
-    let stored = Pixels { width, height };
+    let stored = PixelSize { width, height };
     if stored.count() > most_pixels {
         return Err(NotOpened::TooLarge);
     }
@@ -31,7 +34,7 @@ pub fn size_of(file: &[u8], most_pixels: u64) -> Result<Pixels, NotOpened> {
             | Orientation::Rotate270FlipH)
     );
     Ok(if is_on_its_side {
-        Pixels {
+        PixelSize {
             width: height,
             height: width,
         }
@@ -42,11 +45,11 @@ pub fn size_of(file: &[u8], most_pixels: u64) -> Result<Pixels, NotOpened> {
 
 pub fn draw(
     file: &[u8],
-    size: Pixels,
+    size: PixelSize,
     animation: Animation,
 ) -> Result<Arc<RenderImage>, NotOpened> {
     if let Animation::Plays { most_bytes } = animation
-        && image::guess_format(file).is_ok_and(|format| format == ImageFormat::Gif)
+        && is_a_gif(file)
         && let Some(frames) = every_frame(file, size, most_bytes)?
     {
         return Ok(Arc::new(RenderImage::new(frames)));
@@ -61,6 +64,10 @@ pub fn draw(
     ))])))
 }
 
+pub fn is_a_gif(file: &[u8]) -> bool {
+    image::guess_format(file).is_ok_and(|format| format == ImageFormat::Gif)
+}
+
 pub fn bytes_in(image: &RenderImage) -> u64 {
     (0..image.frame_count())
         .filter_map(|frame| image.as_bytes(frame))
@@ -68,17 +75,26 @@ pub fn bytes_in(image: &RenderImage) -> u64 {
         .sum()
 }
 
+pub fn most_frames(canvas: PixelSize, size: PixelSize, most_bytes: u64) -> u64 {
+    (most_bytes / (size.count() * BYTES_PER_PIXEL).max(1))
+        .min(MOST_PIXELS_PLAYED / canvas.count().max(1))
+        .min(MOST_FRAMES_PLAYED)
+}
+
 fn every_frame(
     file: &[u8],
-    size: Pixels,
+    size: PixelSize,
     most_bytes: u64,
 ) -> Result<Option<Vec<Frame>>, NotOpened> {
-    let most_frames = most_bytes / (size.count() * BYTES_PER_PIXEL).max(1);
+    let mut decoder = GifDecoder::new(Cursor::new(file)).map_err(broken)?;
+    let mut limits = Limits::default();
+    limits.max_alloc = Some(MOST_BYTES_FOR_A_FRAME);
+    decoder.set_limits(limits).map_err(broken)?;
+    let (width, height) = decoder.dimensions();
+    let canvas = PixelSize { width, height };
+    let most_frames = most_frames(canvas, size, most_bytes);
     let mut frames = Vec::new();
-    for frame in GifDecoder::new(Cursor::new(file))
-        .map_err(broken)?
-        .into_frames()
-    {
+    for frame in decoder.into_frames() {
         let Ok(frame) = frame else {
             break;
         };
@@ -100,7 +116,7 @@ fn decoder_of(file: &[u8]) -> Result<impl ImageDecoder, NotOpened> {
         .map_err(broken)
 }
 
-fn resized(picture: RgbaImage, size: Pixels) -> RgbaImage {
+fn resized(picture: RgbaImage, size: PixelSize) -> RgbaImage {
     if picture.dimensions() == (size.width, size.height) {
         picture
     } else {

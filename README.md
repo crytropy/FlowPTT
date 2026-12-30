@@ -135,7 +135,7 @@ auto_login = true
 ### 鍵盤與焦點
 
 - **格子畫面**在開啟與按「重新連線」後都會自動取得焦點，無需先點擊畫面。未連線時輸入的字元會直接丟棄，不會暫存到連上後補送。
-- 除了讀文章時用來捲**長頁**的鍵（見下方〈讀文章〉），以下按鍵會直接送給**站台**：可列印英數字與符號、方向鍵、`Enter`、`Esc`、`Backspace`、`Tab`、`Shift+Tab`、`PgUp`、`PgDn`、`Home`、`End`、`Ctrl+A`～`Z`。
+- 除了讀文章時用來捲**長頁**的鍵，以及圖片放大時（都見下方〈讀文章〉），以下按鍵會直接送給**站台**：可列印英數字與符號、方向鍵、`Enter`、`Esc`、`Backspace`、`Tab`、`Shift+Tab`、`PgUp`、`PgDn`、`Home`、`End`、`Ctrl+A`～`Z`。
 - 除了一般字元外，送往**站台**的按鍵優先權高於程式與 `gpui-kit` 的快捷鍵（原因見 [ADR-0002](docs/adr/0002-site-keys-first-characters-at-key-down.md)）。`Ctrl+C`、`Ctrl+V`、`Ctrl+Q` 皆會送往**站台**，因此關閉程式請使用 `Alt+F4` 或視窗右上角的 `✕`。
 
 ### 讀文章

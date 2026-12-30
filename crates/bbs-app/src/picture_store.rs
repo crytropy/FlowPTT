@@ -1,26 +1,28 @@
 use std::{
-    collections::{HashMap, VecDeque},
+    collections::{HashMap, HashSet, VecDeque},
     sync::Arc,
+    time::Duration,
 };
 
 use gpui::{AppContext, Context, RenderImage, Task};
-use image::ImageFormat;
 
 use crate::{
     picture_address::PictureAddress,
     picture_download::{NotOpened, download},
     picture_file::{self, Animation},
-    picture_size::Pixels,
+    picture_size::PixelSize,
 };
 
 pub const MOST_BYTES_KEPT: u64 = 64 * 1024 * 1024;
 pub const LARGEST_WITHOUT_ASKING: Limits = Limits {
     bytes: 20 * 1024 * 1024,
     pixels: 50_000_000,
+    time: Duration::from_secs(60),
 };
 const LARGEST_WHEN_ASKED_FOR: Limits = Limits {
     bytes: 100 * 1024 * 1024,
     pixels: 100_000_000,
+    time: Duration::from_secs(600),
 };
 const MOST_AT_ONCE: usize = 4;
 
@@ -28,26 +30,28 @@ const MOST_AT_ONCE: usize = 4;
 pub struct Limits {
     pub bytes: u64,
     pub pixels: u64,
+    pub time: Duration,
 }
 
 pub enum Seen<'a> {
     NotYet,
     WithoutItsPicture {
-        original: Pixels,
+        original: PixelSize,
     },
     Picture {
-        original: Pixels,
+        original: PixelSize,
         image: &'a Arc<RenderImage>,
     },
     TooLarge,
+    FarTooLarge,
     Broken,
 }
 
 struct Kept {
     file: Arc<[u8]>,
-    original: Pixels,
+    original: PixelSize,
     image: Arc<RenderImage>,
-    drawn_into: Pixels,
+    drawn_into: PixelSize,
     drawn_as: Animation,
 }
 
@@ -62,21 +66,24 @@ enum State {
     Loading,
     Kept(Kept),
     TooLarge,
+    FarTooLarge,
     Broken,
 }
 
 struct Entry {
     state: State,
-    original: Option<Pixels>,
-    room: Pixels,
+    original: Option<PixelSize>,
+    room: PixelSize,
     limits: Limits,
     last_in_sight: u64,
+    is_drawn_again: bool,
     task: Option<Task<()>>,
 }
 
 pub struct PictureStore {
     entries: HashMap<PictureAddress, Entry>,
     waiting: VecDeque<PictureAddress>,
+    to_draw_again: VecDeque<PictureAddress>,
     animates: bool,
     looks: u64,
     no_longer_drawn: Vec<Arc<RenderImage>>,
@@ -87,6 +94,7 @@ impl Default for PictureStore {
         Self {
             entries: HashMap::new(),
             waiting: VecDeque::new(),
+            to_draw_again: VecDeque::new(),
             animates: true,
             looks: 0,
             no_longer_drawn: Vec::new(),
@@ -105,6 +113,7 @@ impl PictureStore {
                 image: &kept.image,
             },
             (State::TooLarge, _) => Seen::TooLarge,
+            (State::FarTooLarge, _) => Seen::FarTooLarge,
             (State::Broken, _) => Seen::Broken,
             (State::Waiting | State::Loading, Some(original)) => {
                 Seen::WithoutItsPicture { original }
@@ -113,7 +122,7 @@ impl PictureStore {
         }
     }
 
-    pub fn file(&self, address: &PictureAddress) -> Option<(Arc<[u8]>, Pixels)> {
+    pub fn file(&self, address: &PictureAddress) -> Option<(Arc<[u8]>, PixelSize)> {
         match &self.entries.get(address)?.state {
             State::Kept(kept) => Some((kept.file.clone(), kept.original)),
             _ => None,
@@ -130,7 +139,25 @@ impl PictureStore {
             .sum()
     }
 
-    pub fn want(&mut self, address: &PictureAddress, room: Pixels, cx: &mut Context<Self>) {
+    pub fn want_only(&mut self, wanted: &[(PictureAddress, PixelSize)], cx: &mut Context<Self>) {
+        let addresses: HashSet<_> = wanted.iter().map(|(address, _)| address).collect();
+        let gone = self
+            .entries
+            .extract_if(|address, _| !addresses.contains(address));
+        for (_, entry) in gone {
+            if let State::Kept(kept) = entry.state {
+                self.no_longer_drawn.push(kept.image);
+            }
+        }
+        self.waiting.retain(|address| addresses.contains(address));
+        self.to_draw_again
+            .retain(|address| addresses.contains(address));
+        for (address, room) in wanted {
+            self.want(address, *room, cx);
+        }
+    }
+
+    fn want(&mut self, address: &PictureAddress, room: PixelSize, cx: &mut Context<Self>) {
         match self.entries.get_mut(address) {
             None => {
                 self.entries.insert(
@@ -141,6 +168,7 @@ impl PictureStore {
                         room,
                         limits: LARGEST_WITHOUT_ASKING,
                         last_in_sight: self.looks,
+                        is_drawn_again: false,
                         task: None,
                     },
                 );
@@ -191,15 +219,6 @@ impl PictureStore {
         }
     }
 
-    pub fn forget_everything(&mut self) {
-        self.waiting.clear();
-        for (_, entry) in self.entries.drain() {
-            if let State::Kept(kept) = entry.state {
-                self.no_longer_drawn.push(kept.image);
-            }
-        }
-    }
-
     pub fn take_what_is_no_longer_drawn(&mut self) -> Vec<Arc<RenderImage>> {
         std::mem::take(&mut self.no_longer_drawn)
     }
@@ -217,8 +236,13 @@ impl PictureStore {
         let mut loading = self
             .entries
             .values()
-            .filter(|entry| matches!(entry.state, State::Loading))
+            .filter(|entry| matches!(entry.state, State::Loading) || entry.is_drawn_again)
             .count();
+        while loading < MOST_AT_ONCE
+            && let Some(address) = self.to_draw_again.pop_front()
+        {
+            loading += usize::from(self.start_drawing_again(&address, cx));
+        }
         while loading < MOST_AT_ONCE
             && let Some(address) = self.waiting.pop_front()
         {
@@ -236,7 +260,7 @@ impl PictureStore {
                 let asked_for = address.clone();
                 let opened = cx
                     .background_spawn(async move {
-                        let file = download(client, asked_for, limits.bytes).await?;
+                        let file = download(client, asked_for, limits.bytes, limits.time).await?;
                         open(file.into(), room, limits, animation)
                     })
                     .await;
@@ -260,7 +284,8 @@ impl PictureStore {
                 Err(NotOpened::TooLarge) if entry.limits.bytes < LARGEST_WHEN_ASKED_FOR.bytes => {
                     State::TooLarge
                 }
-                Err(_) => State::Broken,
+                Err(NotOpened::TooLarge) => State::FarTooLarge,
+                Err(NotOpened::Broken) => State::Broken,
             };
             self.draw_again(address, cx);
         }
@@ -269,7 +294,7 @@ impl PictureStore {
         cx.notify();
     }
 
-    fn animation(&self) -> Animation {
+    pub fn animation(&self) -> Animation {
         if self.animates {
             Animation::Plays {
                 most_bytes: MOST_BYTES_KEPT,
@@ -280,28 +305,47 @@ impl PictureStore {
     }
 
     fn draw_again(&mut self, address: &PictureAddress, cx: &mut Context<Self>) {
-        let animation = self.animation();
-        let Some(entry) = self.entries.get_mut(address) else {
-            return;
+        if self.has_to_be_drawn_again(address) && !self.to_draw_again.contains(address) {
+            self.to_draw_again.push_back(address.clone());
+            self.load_the_next(cx);
+        }
+    }
+
+    fn has_to_be_drawn_again(&self, address: &PictureAddress) -> bool {
+        let Some(entry) = self.entries.get(address) else {
+            return false;
         };
         let State::Kept(kept) = &entry.state else {
-            return;
+            return false;
         };
         let has_the_right_size =
             kept.original.shrunk_into(kept.drawn_into) == kept.original.shrunk_into(entry.room);
-        let is_a_gif =
-            image::guess_format(&kept.file).is_ok_and(|format| format == ImageFormat::Gif);
-        if has_the_right_size && (!is_a_gif || kept.drawn_as == animation) {
-            return;
+        let plays_as_chosen =
+            kept.drawn_as == self.animation() || !picture_file::is_a_gif(&kept.file);
+        !entry.is_drawn_again && !(has_the_right_size && plays_as_chosen)
+    }
+
+    fn start_drawing_again(&mut self, address: &PictureAddress, cx: &mut Context<Self>) -> bool {
+        if !self.has_to_be_drawn_again(address) {
+            return false;
         }
+        let animation = self.animation();
+        let Some(entry) = self.entries.get_mut(address) else {
+            return false;
+        };
+        let State::Kept(kept) = &entry.state else {
+            return false;
+        };
         let (file, room, limits) = (kept.file.clone(), entry.room, LARGEST_WHEN_ASKED_FOR);
         let address = address.clone();
+        entry.is_drawn_again = true;
         entry.task = Some(cx.spawn(async move |this, cx| {
             let opened = cx
                 .background_spawn(async move { open(file, room, limits, animation) })
                 .await;
             let _ = this.update(cx, |this, cx| this.replace(&address, opened, cx));
         }));
+        true
     }
 
     fn replace(
@@ -310,12 +354,17 @@ impl PictureStore {
         opened: Result<Kept, NotOpened>,
         cx: &mut Context<Self>,
     ) {
-        if let (Some(entry), Ok(kept)) = (self.entries.get_mut(address), opened)
-            && let State::Kept(before) = std::mem::replace(&mut entry.state, State::Kept(kept))
-        {
-            self.no_longer_drawn.push(before.image);
+        let Some(entry) = self.entries.get_mut(address) else {
+            return;
+        };
+        entry.is_drawn_again = false;
+        if let Ok(kept) = opened {
+            if let State::Kept(before) = std::mem::replace(&mut entry.state, State::Kept(kept)) {
+                self.no_longer_drawn.push(before.image);
+            }
+            self.draw_again(address, cx);
         }
-        self.draw_again(address, cx);
+        self.load_the_next(cx);
         self.let_the_oldest_go();
         cx.notify();
     }
@@ -334,6 +383,7 @@ impl PictureStore {
                 return;
             };
             entry.task = None;
+            entry.is_drawn_again = false;
             if let State::Kept(gone) = std::mem::replace(&mut entry.state, State::Waiting) {
                 kept -= gone.bytes();
                 self.no_longer_drawn.push(gone.image);
@@ -344,7 +394,7 @@ impl PictureStore {
 
 fn open(
     file: Arc<[u8]>,
-    room: Pixels,
+    room: PixelSize,
     limits: Limits,
     animation: Animation,
 ) -> Result<Kept, NotOpened> {

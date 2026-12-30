@@ -12,6 +12,7 @@ pub const PICTURE: &str = "picture";
 pub const ZOOM_BUTTON: &str = "zoom-picture";
 pub const TRY_AGAIN: &str = "try-picture-again";
 pub const LOAD_ANYWAY: &str = "load-large-picture";
+pub const FAR_TOO_LARGE: &str = "picture-far-too-large";
 pub const ZOOMED_PICTURE: &str = "zoomed-picture";
 
 const ON_A_PICTURE: u32 = 0x0000_00b0;
@@ -28,6 +29,7 @@ pub enum Shown {
     },
     Nothing,
     TooLarge,
+    FarTooLarge,
     Broken,
 }
 
@@ -78,6 +80,13 @@ impl PlacedPicture {
                         }),
                 )
                 .into_any_element(),
+            Shown::FarTooLarge => notice(
+                FAR_TOO_LARGE,
+                self.order,
+                "圖太大，開不了",
+                size.height,
+                |_, _, _| {},
+            ),
             Shown::Broken => notice(
                 TRY_AGAIN,
                 self.order,
@@ -138,6 +147,7 @@ fn notice(
 
 pub fn zoomed_picture(
     image: Option<Arc<RenderImage>>,
+    height_above: Pixels,
     grid: Entity<GridView>,
     window: &Window,
 ) -> impl IntoElement {
@@ -147,6 +157,7 @@ pub fn zoomed_picture(
         .debug_selector(|| ZOOMED_PICTURE.to_owned())
         .w(size.width)
         .h(size.height)
+        .pt(height_above)
         .flex()
         .items_center()
         .justify_center()
@@ -162,7 +173,7 @@ pub fn zoomed_picture(
                 .id("zoomed-image")
                 .object_fit(gpui::ObjectFit::Contain)
                 .w(side(drawn.width).min(size.width))
-                .h(side(drawn.height).min(size.height)),
+                .h(side(drawn.height).min(size.height - height_above)),
         );
     }
     deferred(anchored().position(point(px(0.0), px(0.0))).child(cover)).with_priority(1)

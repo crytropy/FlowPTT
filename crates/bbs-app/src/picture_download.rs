@@ -9,7 +9,6 @@ use gpui::http_client::{
 use crate::picture_address::PictureAddress;
 
 const MOST_REDIRECTS: usize = 5;
-const LONGEST_DOWNLOAD: Duration = Duration::from_secs(60);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum NotOpened {
@@ -21,10 +20,11 @@ pub async fn download(
     client: Arc<dyn HttpClient>,
     address: PictureAddress,
     most_bytes: u64,
+    longest: Duration,
 ) -> Result<Vec<u8>, NotOpened> {
     let mut address = address;
     for _ in 0..=MOST_REDIRECTS {
-        let response = ask_for(&client, &address).await?;
+        let response = ask_for(&client, &address, longest).await?;
         let status = response.status();
         if status.is_success() {
             return read_all(response, most_bytes).await;
@@ -47,14 +47,15 @@ pub async fn download(
 async fn ask_for(
     client: &Arc<dyn HttpClient>,
     address: &PictureAddress,
+    longest: Duration,
 ) -> Result<Response<AsyncBody>, NotOpened> {
     let request = Request::get(address.as_str())
         .follow_redirects(RedirectPolicy::NoFollow)
-        .timeout(LONGEST_DOWNLOAD)
+        .timeout(longest)
         .body(AsyncBody::empty())
         .map_err(|_| NotOpened::Broken)?;
-    client.send(request).await.map_err(|_| {
-        tracing::warn!("a picture could not be asked for");
+    client.send(request).await.map_err(|error| {
+        tracing::warn!("a picture could not be asked for: {error:#}");
         NotOpened::Broken
     })
 }
@@ -73,8 +74,8 @@ async fn read_all(response: Response<AsyncBody>, most_bytes: u64) -> Result<Vec<
         .take(most_bytes + 1)
         .read_to_end(&mut bytes)
         .await;
-    if read.is_err() {
-        tracing::warn!("a picture stopped halfway");
+    if let Err(error) = read {
+        tracing::warn!("a picture stopped halfway: {error}");
         return Err(NotOpened::Broken);
     }
     if bytes.len() as u64 > most_bytes {

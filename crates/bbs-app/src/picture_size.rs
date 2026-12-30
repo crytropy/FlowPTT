@@ -11,7 +11,7 @@ pub enum PictureSize {
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct Pixels {
+pub struct PixelSize {
     pub width: u32,
     pub height: u32,
 }
@@ -19,20 +19,20 @@ pub struct Pixels {
 impl PictureSize {
     pub const ALL: [Self; 3] = [Self::Normal, Self::Small, Self::Off];
 
-    pub fn most_room(self, metrics: CellMetrics) -> Option<Pixels> {
+    pub fn most_room(self, metrics: CellMetrics) -> Option<PixelSize> {
         let (columns, rows) = match self {
             Self::Normal => (40, 20),
             Self::Small => (28, 14),
             Self::Off => return None,
         };
-        Some(Pixels {
+        Some(PixelSize {
             width: (columns * metrics.cell_width) as u32,
             height: (rows * metrics.line_height) as u32,
         })
     }
 }
 
-impl Pixels {
+impl PixelSize {
     pub fn count(self) -> u64 {
         u64::from(self.width) * u64::from(self.height)
     }

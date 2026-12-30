@@ -108,7 +108,13 @@ impl ArticleReader {
                     .as_mut()
                     .is_some_and(|reading| reading.take(&page));
                 if !went_on {
-                    self.reading = Some(Reading::starting_with(page));
+                    let edge = self
+                        .reading
+                        .as_ref()
+                        .and_then(|reading| reading.edge_to_reach);
+                    let reading = self.reading.insert(Reading::starting_with(page));
+                    reading.edge_to_reach = edge;
+                    reading.settle();
                     self.articles_started += 1;
                 }
                 self.next_key()

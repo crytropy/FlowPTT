@@ -305,9 +305,9 @@ $result = Join-Path $env:TEMP 'ptt-gpui-v04-zooming.txt'
 notepad $result
 ```
 
-跑的時候有三次會依序跳出 6 個視窗，另外三次看不到視窗。不要點、不要蓋住、不要最小化，也不要動滑鼠。
+跑的時候有三次會依序跳出 8 個視窗，另外三次看不到視窗。不要點、不要蓋住、不要最小化，也不要動滑鼠。
 
-成功的樣子：記事本打開，第一行是一串 40 個字的 commit，接著有六段，開頭是 `== 1, on the screen`、`== 1, off the screen`，一直到 `== 3, off the screen`。每段都有 6 個情境，最後一個是 `new characters only`。`off the screen` 的三段，`zooming` 下面多一行 `off the screen, Windows sends a resized window no paint message`。少了任何一段就是失敗，把 PowerShell 印的字留下來。
+成功的樣子：記事本打開，第一行是一串 40 個字的 commit，接著有六段，開頭是 `== 1, on the screen`、`== 1, off the screen`，一直到 `== 3, off the screen`。每段都有 8 個情境，最後一個是 `scrolling a long page of pictures`。`off the screen` 的三段，`zooming` 下面多一行 `off the screen, Windows sends a resized window no paint message`。少了任何一段就是失敗，把 PowerShell 印的字留下來。
 
 把記事本的內容交給 agent，由它寫進這一題。它會比 `on the screen` 和 `off the screen` 的 `zooming`（`first time` 那行的 `over 16.7 ms`、`after that` 那行的 `median`），和另外四個情境 `after that` 的 `median`。
 
@@ -340,7 +340,7 @@ Start-Sleep -Seconds 2
 
 - 量的時候畫面上（每一個螢幕都算）沒有出現量測的視窗。工作列多一個按鈕是正常的。
 - 打的字全部進了記事本，中間沒有被打斷。
-- PowerShell 最後印出 6 個情境，最後一個是 `new characters only`；`window:` 那一行寫 `off the screen`，縮放跟你的主螢幕一樣。
+- PowerShell 最後印出 8 個情境，最後一個是 `scrolling a long page of pictures`；`window:` 那一行寫 `off the screen`，縮放跟你的主螢幕一樣。
 
 看到視窗、字被打斷，或 PowerShell 印出 `could not finish measuring`，把 PowerShell 印的字和看到的情形交給 agent。
 
@@ -373,9 +373,9 @@ $result = Join-Path $env:TEMP 'ptt-gpui-v04.txt'
 notepad $result
 ```
 
-跑的時候會依序跳出 6 個視窗，跑兩輪。不要點、不要蓋住、不要最小化，也不要動滑鼠。
+跑的時候會依序跳出 8 個視窗，跑兩輪。不要點、不要蓋住、不要最小化，也不要動滑鼠。
 
-成功的樣子：記事本打開，裡面有兩段，一段開頭是 `build: dev profile`，一段是 `build: release`，每段都有 6 個情境，最後一個是 `new characters only`。`graphics:` 那一行是你的顯示卡，沒有寫 `emulated`。少了任何一段就是失敗，把 PowerShell 印的字留下來。
+成功的樣子：記事本打開，裡面有兩段，一段開頭是 `build: dev profile`，一段是 `build: release`，每段都有 8 個情境，最後一個是 `scrolling a long page of pictures`。`graphics:` 那一行是你的顯示卡，沒有寫 `emulated`。少了任何一段就是失敗，把 PowerShell 印的字留下來。
 
 怎麼看結果：
 

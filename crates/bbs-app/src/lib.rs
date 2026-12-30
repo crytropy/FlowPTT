@@ -1,5 +1,6 @@
 pub mod app_data;
 pub mod article_page;
+pub mod article_pictures;
 pub mod article_reader;
 pub mod blinking;
 pub mod bundled_font;

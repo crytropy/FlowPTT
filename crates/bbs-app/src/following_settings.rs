@@ -23,7 +23,7 @@ pub fn grid_follows(
                 palette: settings.palette,
             };
             grid.set_look(look, cx);
-            grid.set_pictures(settings.pictures, cx);
+            grid.set_picture_settings(settings.pictures, cx);
             grid.set_cursor_blinks(settings.cursor_blinks && may_blink, cx);
         };
     let settings = store.read(cx).settings().clone();

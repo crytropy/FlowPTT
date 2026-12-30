@@ -129,14 +129,19 @@ fn a_redirect_is_followed_only_to_a_listed_host() {
         Some("https://i.meee.com.tw/w69IWMT.jpg")
     );
     assert_eq!(
+        goes_to("http://i.meee.com.tw/w69IWMT.jpg").as_deref(),
+        Some("https://i.meee.com.tw/w69IWMT.jpg")
+    );
+    assert_eq!(
         goes_to("/other.jpg").as_deref(),
         Some("https://meee.com.tw/other.jpg")
     );
     for refused in [
         "https://example.com/a.jpg",
         "//example.com/a.jpg",
-        "http://i.imgur.com/aaaaaaa.jpg",
+        "http://example.com/a.jpg",
         "https://i.imgur.com/removed.png",
+        "http://i.imgur.com/removed.png",
         "https://i.imgur.com.example/a.jpg",
         "https://127.0.0.1/a.jpg",
     ] {

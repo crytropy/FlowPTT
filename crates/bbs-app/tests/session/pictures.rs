@@ -4,7 +4,8 @@ use std::sync::{Arc, Mutex};
 
 use bbs_app::grid_view::GRID;
 use bbs_app::picture_element::{LOAD_ANYWAY, PICTURE, TRY_AGAIN, ZOOM_BUTTON, ZOOMED_PICTURE};
-use bbs_app::picture_size::PictureSize;
+use bbs_app::picture_file::most_frames;
+use bbs_app::picture_size::{PictureSize, PixelSize};
 use bbs_app::picture_store::{LARGEST_WITHOUT_ASKING, MOST_BYTES_KEPT};
 use bbs_app::settings::PictureSettings;
 use bbs_screen::Position;
@@ -23,6 +24,7 @@ enum Answer {
     Redirect(&'static str),
     Announced(u64),
     Refused,
+    NeverEnds,
 }
 
 #[derive(Clone, Default)]
@@ -46,6 +48,9 @@ impl Host {
             serving.headers.lock().unwrap().extend(names);
             let answer = serving.answers.lock().unwrap().get(&address).cloned();
             async move {
+                if matches!(answer, Some(Answer::NeverEnds)) {
+                    std::future::pending::<()>().await;
+                }
                 let head = Response::builder();
                 Ok(match answer.unwrap_or(Answer::Refused) {
                     Answer::File(file) => head.body(AsyncBody::from(file)),
@@ -56,7 +61,9 @@ impl Host {
                     Answer::Announced(length) => head
                         .header("content-length", length)
                         .body(AsyncBody::empty()),
-                    Answer::Refused => head.status(404).body(AsyncBody::empty()),
+                    Answer::NeverEnds | Answer::Refused => {
+                        head.status(404).body(AsyncBody::empty())
+                    }
                 }?)
             }
         });
@@ -92,6 +99,20 @@ fn padded_png(bytes: usize) -> Answer {
     Answer::File(file)
 }
 
+const SMALL_FRAME: [u8; 15] = [b',', 0, 0, 0, 0, 1, 0, 1, 0, 0, 2, 2, 0x44, 0x01, 0];
+
+fn gif_of_dots(width: u16, height: u16, frames: usize) -> Answer {
+    let mut file = b"GIF89a".to_vec();
+    file.extend(width.to_le_bytes());
+    file.extend(height.to_le_bytes());
+    file.extend([0x80, 0, 0, 0, 0, 0, 255, 255, 255]);
+    for _ in 0..frames {
+        file.extend(SMALL_FRAME);
+    }
+    file.push(b';');
+    Answer::File(file)
+}
+
 fn gif(frames: usize) -> Answer {
     let mut file = Vec::new();
     let pictures = (0..frames).map(|frame| {
@@ -118,7 +139,7 @@ impl Client<'_> {
     }
 
     fn set_pictures(&mut self, settings: PictureSettings) {
-        self.with_grid(|grid, _, cx| grid.set_pictures(settings, cx));
+        self.with_grid(|grid, _, cx| grid.set_picture_settings(settings, cx));
     }
 
     fn line_height(&mut self) -> f32 {
@@ -308,29 +329,94 @@ fn a_file_that_is_not_a_picture_does_not_open(cx: &mut TestAppContext) {
 #[gpui::test]
 fn a_large_picture_is_loaded_only_after_a_click(cx: &mut TestAppContext) {
     let too_many = LARGEST_WITHOUT_ASKING.bytes + 1;
-    let host = Host::serving(
-        &[
-            (ONE, Answer::Announced(too_many)),
-            (TWO, Answer::File(vec![0; too_many as usize])),
-        ],
-        cx,
-    );
-    let site = article(&[(PICTURE_ROW, ONE), (15, TWO)], 100);
+    let host = Host::serving(&[(ONE, Answer::Announced(too_many))], cx);
+    let site = article(&[(PICTURE_ROW, ONE)], 100);
     let mut client = site.reader(cx);
     client.settle();
     assert_eq!(client.row_of("line 6"), Some(PICTURE_ROW + 1));
-    assert_eq!(client.row_of("line 16"), Some(17));
     host.answer(ONE, padded_png(too_many as usize));
-    host.answer(TWO, Answer::Refused);
+    client.click(LOAD_ANYWAY);
+    client.settle();
+    assert!(client.shows(PICTURE) && !client.shows(LOAD_ANYWAY));
+    assert_eq!(host.asked(), [ONE, ONE]);
+}
+
+#[gpui::test]
+fn a_picture_that_never_said_how_large_it_is_stops_at_the_limit(cx: &mut TestAppContext) {
+    let too_many = LARGEST_WITHOUT_ASKING.bytes + 1;
+    Host::serving(&[(ONE, padded_png(too_many as usize))], cx);
+    let site = article(&[(PICTURE_ROW, ONE)], 100);
+    let mut client = site.reader(cx);
+    client.settle();
+    assert!(client.shows(LOAD_ANYWAY) && !client.shows(PICTURE));
+}
+
+#[gpui::test]
+fn a_picture_with_too_many_pixels_is_not_opened(cx: &mut TestAppContext) {
+    Host::serving(&[(ONE, gif_of_dots(60_000, 1_000, 1))], cx);
+    let site = article(&[(PICTURE_ROW, ONE)], 100);
+    let mut client = site.reader(cx);
+    client.settle();
+    assert!(client.shows(LOAD_ANYWAY));
+}
+
+#[gpui::test]
+fn a_gif_with_too_many_frames_shows_its_first_one(cx: &mut TestAppContext) {
+    Host::serving(&[(ONE, gif_of_dots(10, 10, 2001))], cx);
+    let site = article(&[(PICTURE_ROW, ONE)], 100);
+    let mut client = site.reader(cx);
+    client.settle();
+    assert_eq!(client.frames(), 1);
+}
+
+#[test]
+fn a_gif_with_a_huge_canvas_may_play_only_a_few_frames() {
+    let size = |width, height| PixelSize { width, height };
+    let shown = size(480, 6);
+    assert_eq!(most_frames(size(65_535, 762), shown, MOST_BYTES_KEPT), 10);
+    assert_eq!(most_frames(size(500, 500), shown, MOST_BYTES_KEPT), 2000);
+    let large = size(1000, 1000);
+    assert_eq!(most_frames(large, large, MOST_BYTES_KEPT), 16);
+}
+
+#[gpui::test]
+fn turning_pictures_off_stops_the_ones_still_waiting(cx: &mut TestAppContext) {
+    let addresses: Vec<String> = (0..10)
+        .map(|number| format!("https://i.imgur.com/wait{number:03}.png"))
+        .collect();
+    let answers: Vec<(&str, Answer)> = addresses
+        .iter()
+        .map(|address| (address.as_str(), Answer::NeverEnds))
+        .collect();
+    let host = Host::serving(&answers, cx);
+    let rows: Vec<(usize, &str)> = addresses
+        .iter()
+        .enumerate()
+        .map(|(index, address)| (3 + index, address.as_str()))
+        .collect();
+    let site = article(&rows, 100);
+    let mut client = site.reader(cx);
+    client.settle();
+    let asked = host.asked().len();
+    assert_eq!(asked, 4);
     client.set_pictures(PictureSettings {
-        signature: PictureSize::Normal,
+        body: PictureSize::Off,
         ..PictureSettings::default()
     });
-    assert_eq!(host.asked().len(), 2);
-    let button = client.cx.debug_bounds(LOAD_ANYWAY).unwrap();
-    client.cx.simulate_click(button.center(), Modifiers::none());
     client.settle();
-    assert_eq!(host.asked().len(), 3);
+    assert_eq!(host.asked().len(), asked);
+}
+
+#[gpui::test]
+fn end_stays_at_the_end_while_pictures_open(cx: &mut TestAppContext) {
+    let host = Host::serving(&[(ONE, png(1000, 1000))], cx);
+    let site = article(&[(195, ONE)], 200);
+    let mut client = site.reader(cx);
+    client.key("end");
+    client.wait_for_page_with("line 200");
+    client.settle();
+    assert_eq!(host.asked(), [ONE]);
+    assert_eq!(client.text()[22], "line 200");
 }
 
 #[gpui::test]
@@ -371,7 +457,9 @@ fn a_gif_out_of_sight_asks_for_no_more_frames(cx: &mut TestAppContext) {
     assert!(frames_asked_for(&mut client) > 0);
     client.press_until("space", "line 60");
     client.settle();
-    while frames_asked_for(&mut client) > 0 && client.shows(PICTURE) {}
+    for _ in 0..10 {
+        frames_asked_for(&mut client);
+    }
     assert!(!client.shows(PICTURE));
     frames_asked_for(&mut client);
     assert_eq!(frames_asked_for(&mut client), 0);

@@ -1,6 +1,8 @@
 use std::collections::HashSet;
 use std::time::Duration;
 
+use bbs_app::article_page::{PageRead, read_page};
+use bbs_app::long_page::{Expected, Joining, LongPage};
 use bbs_app::paint_plan::has_blinking_text;
 use bbs_app::performance::frame_times::{Frame, FrameTimes};
 use bbs_app::performance::placement::{Area, WindowSizes, off_every_screen};
@@ -360,4 +362,28 @@ fn no_place_is_found_when_other_screens_surround_the_primary() {
         screen(0, 1080, 1920, 1080),
     ];
     assert_eq!(off_every_screen(primary, &others, sizes_at(2.0)), None);
+}
+
+#[test]
+fn the_scrolled_pages_are_joined_into_one_article() {
+    for (scenario, has_pictures) in [
+        (Scenario::scrolling_text(), false),
+        (Scenario::scrolling_pictures(), true),
+    ] {
+        let mut stage = Stage::default();
+        let mut long: Option<LongPage> = None;
+        for step in scenario.steps.iter().filter(|step| !step.bytes.is_empty()) {
+            stage.play(step);
+            let PageRead::Article(page) = read_page(&stage.page) else {
+                panic!("{}: not an article", scenario.name);
+            };
+            match &mut long {
+                Some(long) => assert_eq!(long.join(&page, Expected::TheSameText), Joining::Joined),
+                None => long = Some(LongPage::starting_with(page)),
+            }
+        }
+        let long = long.unwrap();
+        assert!(long.starts_at_the_top() && long.reaches_the_end());
+        assert_eq!(!long.links().is_empty(), has_pictures);
+    }
 }
