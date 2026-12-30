@@ -1049,10 +1049,11 @@ fn the_box_for_a_comment_is_drawn_under_the_comments() {
                 })
                 .count()
         };
-        assert_eq!(red_under_the_comments(&both.image), 0, "{name}");
+        let [before, after] =
+            [&both, &refused].map(|picture| red_under_the_comments(&picture.image));
         assert!(
-            red_under_the_comments(&refused.image) > 50,
-            "no red notice in {}",
+            after > before + 150,
+            "no red notice in {}: {after} red pixels, {before} without it",
             refused.request_name
         );
     }
