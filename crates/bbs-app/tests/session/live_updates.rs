@@ -44,6 +44,14 @@ impl Site {
         self.pager.lock().unwrap().answers = false;
     }
 
+    fn would_answer(&self, key: &[u8]) -> Vec<u8> {
+        let mut pager = self.pager.lock().unwrap();
+        let answers = std::mem::replace(&mut pager.answers, true);
+        let answer = pager.answer(key);
+        pager.answers = answers;
+        answer
+    }
+
     fn answers_again(&self) {
         self.pager.lock().unwrap().answers = true;
     }
@@ -58,8 +66,14 @@ impl Client<'_> {
         }
     }
 
+    fn interval(&mut self) -> Duration {
+        let seconds = self.with_grid(|grid, _, _| grid.live_settings().seconds_between_updates);
+        Duration::from_secs(seconds.into())
+    }
+
     fn wait_for_an_update(&mut self) {
-        self.pass(INTERVAL);
+        let interval = self.interval();
+        self.pass(interval);
         self.finish_the_update();
     }
 }
@@ -81,8 +95,8 @@ fn new_comments_are_added_every_three_seconds(cx: &mut TestAppContext) {
         client.finish_the_update();
         assert!(client.shows(WAITS));
         assert_eq!(site.sent_since_entering(), [before, one_update()].concat());
-        let listed = client.listed();
-        assert_eq!(listed, numbered(last + 1 - listed.len()..=last));
+        assert_eq!(client.whole_list(), numbered(38..=last));
+        assert_eq!(client.listed().last(), numbered(last..=last).last());
     }
     client.key("home");
     assert_eq!(client.listed()[0], numbered(38..=38)[0]);
@@ -137,14 +151,7 @@ fn the_list_stays_in_sight_through_every_step(cx: &mut TestAppContext) {
     site.stops_answering();
     client.pass(INTERVAL);
     for key in [LEFT, RIGHT] {
-        let answer = {
-            let mut pager = site.pager.lock().unwrap();
-            pager.answers = true;
-            let answer = pager.answer(key);
-            pager.answers = false;
-            answer
-        };
-        client.page_gets(&answer);
+        client.page_gets(&site.would_answer(key));
         assert!(client.is_live());
         assert_eq!(client.listed(), listed);
     }
@@ -179,6 +186,7 @@ fn a_pause_in_the_middle_of_an_update_sends_nothing_more(cx: &mut TestAppContext
     let mut client = live(&site, cx);
     client.pass(INTERVAL);
     client.click(PAUSE_BUTTON);
+    client.settle();
     let sent = site.sent_since_entering();
     client.keep_running_for(LONG_ENOUGH_TO_NOTICE_UNWANTED_ACTIVITY);
     client.pass(PATIENCE * 2);
@@ -265,45 +273,51 @@ fn an_unknown_page_in_an_update_ends_live_mode_after_the_wait(cx: &mut TestAppCo
 }
 
 #[gpui::test]
-fn an_answer_that_never_comes_skips_only_that_update(cx: &mut TestAppContext) {
+fn a_late_answer_is_waited_for_and_no_key_is_sent_twice(cx: &mut TestAppContext) {
     let site = Site::with(long_thread());
     let mut client = live(&site, cx);
-    site.stops_answering();
-    client.pass(INTERVAL);
-    client.settle();
-    client.pass(PATIENCE);
-    assert!(client.is_live());
-    assert!(client.shows(WAITS));
-    site.answers_again();
     site.gets_comments(61..=61);
-    client.wait_for_an_update();
-    assert_eq!(client.listed().last(), numbered(61..=61).last());
-    assert_eq!(site.sent_since_entering(), [LEFT, &one_update()].concat());
-}
-
-#[gpui::test]
-fn an_update_goes_on_from_the_list_the_one_before_was_left_on(cx: &mut TestAppContext) {
-    let site = Site::with(long_thread());
-    let mut client = live(&site, cx);
     site.stops_answering();
+    let mut sent: Vec<u8> = Vec::new();
     client.pass(INTERVAL);
-    let list = {
-        let mut pager = site.pager.lock().unwrap();
-        pager.answers = true;
-        let list = pager.answer(LEFT);
-        pager.answers = false;
-        list
-    };
-    client.page_gets(&list);
-    client.pass(PATIENCE);
-    client.settle();
+    for key in [LEFT, RIGHT, END] {
+        sent.extend_from_slice(key);
+        for _ in 0..3 {
+            client.settle();
+            assert!(client.shows(UPDATES));
+            client.pass(PATIENCE);
+            assert!(client.is_live());
+            assert!(client.shows(WAITS));
+            client.pass(INTERVAL);
+        }
+        client.settle();
+        assert_eq!(site.sent_since_entering(), sent);
+        client.page_gets(&site.would_answer(key));
+    }
+    assert_eq!(client.whole_list(), numbered(38..=61));
+    assert!(client.shows(WAITS));
     site.answers_again();
     client.wait_for_an_update();
     assert_eq!(
         site.sent_since_entering(),
-        [LEFT, RIGHT, RIGHT, END].concat()
+        [one_update(), one_update()].concat()
     );
-    assert!(client.is_live());
+}
+
+#[gpui::test]
+fn an_answer_that_comes_between_two_updates_is_used_by_the_next(cx: &mut TestAppContext) {
+    let site = Site::with(long_thread());
+    let mut client = live(&site, cx);
+    site.stops_answering();
+    client.pass(INTERVAL);
+    client.settle();
+    client.pass(PATIENCE);
+    client.page_gets(&site.would_answer(LEFT));
+    client.settle();
+    assert_eq!(site.sent_since_entering(), LEFT);
+    site.answers_again();
+    client.wait_for_an_update();
+    assert_eq!(site.sent_since_entering(), one_update());
 }
 
 #[gpui::test]
@@ -380,14 +394,7 @@ fn the_pages_of_a_gap_appear_all_at_once(cx: &mut TestAppContext) {
     client.pass(INTERVAL);
     for key in [LEFT, RIGHT, END, PAGE_UP] {
         assert_eq!(client.whole_list(), all);
-        let answer = {
-            let mut pager = site.pager.lock().unwrap();
-            pager.answers = true;
-            let answer = pager.answer(key);
-            pager.answers = false;
-            answer
-        };
-        client.page_gets(&answer);
+        client.page_gets(&site.would_answer(key));
     }
     assert_eq!(client.whole_list(), all);
     let answer = {
@@ -450,8 +457,8 @@ fn comments_folded_by_the_site_are_read_back_too(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn an_edited_article_neither_repeats_nor_loses_comments(cx: &mut TestAppContext) {
-    for new in [0, 5, 50] {
-        for lines in [-35_isize, -1, 1, 30] {
+    for new in [0, 5, 21, 22, 23, 50] {
+        for lines in [-35_isize, -1, 1, 2, 30] {
             let site = Site::with(long_thread());
             let mut client = live(&site, cx);
             {
@@ -580,25 +587,40 @@ const HALF_AN_HOUR: Duration = Duration::from_secs(30 * 60);
 const PAUSED_FOR_WANT_OF_COMMENTS: &str = "已暫停，按一下繼續";
 
 impl Client<'_> {
+    fn wait_for_the_first_update(&mut self) {
+        self.pass(INTERVAL);
+        self.finish_the_update();
+    }
+
     fn update_until(&mut self, end: Duration) {
         let mut passed = Duration::ZERO;
         while passed < end {
             self.wait_for_an_update();
-            passed += INTERVAL;
+            passed += self.interval();
         }
     }
+}
+
+const MINUTE: Duration = Duration::from_secs(60);
+const WAITS_A_MINUTE: &str = "每 60 秒更新";
+
+fn live_with_a_minute_between_updates<'a>(site: &Site, cx: &'a mut TestAppContext) -> Client<'a> {
+    let mut client = live(site, cx);
+    client.choose(|settings| settings.seconds_between_updates = 60);
+    client.wait_for_the_first_update();
+    client
 }
 
 #[gpui::test]
 fn half_an_hour_without_a_new_comment_pauses(cx: &mut TestAppContext) {
     let site = Site::with(thread((1..=3).map(comment)));
-    let mut client = live(&site, cx);
-    client.update_until(HALF_AN_HOUR - INTERVAL * 2);
+    let mut client = live_with_a_minute_between_updates(&site, cx);
+    client.update_until(HALF_AN_HOUR - MINUTE * 2);
     site.gets_comments(4..=4);
     client.update_until(HALF_AN_HOUR);
-    assert!(client.shows(WAITS));
+    assert!(client.shows(WAITS_A_MINUTE));
     assert!(!client.shows(PAUSED_FOR_WANT_OF_COMMENTS));
-    client.update_until(INTERVAL * 2);
+    client.update_until(MINUTE * 2);
     assert!(client.shows(PAUSED_FOR_WANT_OF_COMMENTS));
     assert!(client.shows(PAUSED));
     let sent = site.server.upstream();
@@ -612,8 +634,8 @@ fn half_an_hour_without_a_new_comment_pauses(cx: &mut TestAppContext) {
     assert_eq!(site.server.upstream(), [sent, one_update()].concat());
     assert!(client.listed().last().unwrap().contains("comment 5"));
     assert!(!client.shows(PAUSED_FOR_WANT_OF_COMMENTS));
-    client.update_until(INTERVAL * 5);
-    assert!(client.shows(WAITS));
+    client.update_until(MINUTE * 5);
+    assert!(client.shows(WAITS_A_MINUTE));
 }
 
 #[gpui::test]
@@ -653,6 +675,21 @@ fn restoring_the_window_leaves_a_pause_of_the_person_alone(cx: &mut TestAppConte
 }
 
 #[gpui::test]
+fn restoring_the_window_ends_a_pause_for_want_of_comments(cx: &mut TestAppContext) {
+    let site = Site::with(thread((1..=3).map(comment)));
+    let mut client = live_with_a_minute_between_updates(&site, cx);
+    client.update_until(HALF_AN_HOUR + MINUTE);
+    assert!(client.shows(PAUSED_FOR_WANT_OF_COMMENTS));
+    let sent = site.server.upstream();
+    for visibility in [WindowVisibility::Hidden, WindowVisibility::Visible] {
+        client.cx.simulate_visibility_change(visibility);
+    }
+    client.finish_the_update();
+    assert_eq!(site.server.upstream(), [sent, one_update()].concat());
+    assert!(client.shows(WAITS_A_MINUTE));
+}
+
+#[gpui::test]
 fn live_mode_entered_just_before_the_window_is_minimized_waits(cx: &mut TestAppContext) {
     let site = Site::with(long_thread());
     let mut client = site.reader_of("a title", cx);
@@ -685,7 +722,7 @@ fn another_interval_counts_from_the_next_update(cx: &mut TestAppContext) {
     let mut client = live(&site, cx);
     client.choose(|settings| settings.seconds_between_updates = 20);
     assert!(client.shows("每 20 秒更新"));
-    client.wait_for_an_update();
+    client.wait_for_the_first_update();
     assert_eq!(site.sent_since_entering(), one_update());
     client.pass(Duration::from_secs(19));
     client.settle();
@@ -728,4 +765,45 @@ fn a_button_over_an_address_does_not_open_it(cx: &mut TestAppContext) {
     assert!(!client.shows(NEW_COMMENTS_BUTTON));
     client.cx.simulate_click(place.center(), Modifiers::none());
     assert_eq!(client.cx.opened_url(), Some(address));
+}
+
+#[gpui::test]
+fn an_article_without_a_header_is_not_taken_for_the_one_before(cx: &mut TestAppContext) {
+    let site = Site::with(long_thread());
+    let mut client = site.reader_of("a title", cx);
+    client.key("left");
+    client.wait_for_page_with("list of");
+    client.settle();
+    site.pager.lock().unwrap().lines[..2].fill(vec!["no header".to_owned()]);
+    client.key("enter");
+    client.wait_for_page_with("no header");
+    client.settle();
+    let sent = site.server.upstream();
+    client.click(LIVE_MODE_BUTTON);
+    client.wait_for_page_with("(100%)");
+    client.settle();
+    assert!(!client.is_live());
+    assert!(client.shows(LIVE_MODE_ENDED_NOTICE));
+    client.pass(INTERVAL * 2);
+    client.settle();
+    assert_eq!(site.server.upstream(), [sent, END.to_vec()].concat());
+}
+
+#[gpui::test]
+fn a_page_asked_for_before_live_mode_does_not_stop_the_scrolling_after_it(cx: &mut TestAppContext) {
+    let site = Site::with(long_thread());
+    let mut client = site.reader_of("a title", cx);
+    client.key("end");
+    client.wait_for_page_with("comment 60");
+    client.settle();
+    site.stops_answering();
+    client.key("pageup");
+    client.settle();
+    assert_eq!(site.got(PAGE_UP), 1);
+    client.key(crate::live_mode::TOGGLE);
+    client.click(PAUSE_BUTTON);
+    client.key(crate::live_mode::TOGGLE);
+    assert!(!client.is_live());
+    site.answers_again();
+    client.press_until("pageup", "line 3");
 }

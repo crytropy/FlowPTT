@@ -145,14 +145,15 @@ impl CommentList {
         {
             return Some(up_to_the_last_one_read());
         }
-        if let Some(known) = known_by_their_text(&self.lines_read, lines, article) {
-            return Some(known);
+        let in_common = LinesInCommon::between(&self.lines_read, lines);
+        if in_common.are_enough_to_be_sure(article) {
+            return Some(in_common.end);
         }
         let had_no_comments = self.lines_read.is_empty();
         if had_no_comments && article.has_every_comment() {
             return Some(0);
         }
-        let follows_directly = first.number == self.last_line_read + 1;
+        let follows_directly = in_common.count == 0 && first.number == self.last_line_read + 1;
         (follows_directly || (had_no_comments && first.number <= self.last_line_read))
             .then(up_to_the_last_one_read)
     }
@@ -255,40 +256,51 @@ fn article_lines<'a>(rows: impl Iterator<Item = &'a PlacedRow>) -> Vec<ArticleLi
         .collect()
 }
 
-fn known_by_their_text(
-    read: &[ArticleLine],
-    lines: &[ArticleLine],
-    article: &LongPage,
-) -> Option<usize> {
-    let has_text = |line: &&ArticleLine| !line.text.is_empty();
-    let read_with_text: Vec<_> = read.iter().filter(has_text).collect();
-    let mut in_common = vec![0; read_with_text.len() + 1];
-    let (mut most, mut known) = (0, 0);
-    for (index, line) in lines.iter().enumerate().filter(|(_, line)| has_text(line)) {
-        let mut before = 0;
-        for (place, read) in read_with_text.iter().enumerate() {
-            let above = in_common[place + 1];
-            in_common[place + 1] = if read.text == line.text {
-                before + 1
-            } else {
-                above.max(in_common[place])
-            };
-            before = above;
+struct LinesInCommon {
+    count: usize,
+    out_of: usize,
+    end: usize,
+}
+
+impl LinesInCommon {
+    fn between(read: &[ArticleLine], lines: &[ArticleLine]) -> Self {
+        let has_text = |line: &&ArticleLine| !line.text.is_empty();
+        let read_with_text: Vec<_> = read.iter().filter(has_text).collect();
+        let mut most_up_to = vec![0; read_with_text.len() + 1];
+        let (mut count, mut end) = (0, 0);
+        for (index, line) in lines.iter().enumerate().filter(|(_, line)| has_text(line)) {
+            let mut before = 0;
+            for (place, read) in read_with_text.iter().enumerate() {
+                let above = most_up_to[place + 1];
+                most_up_to[place + 1] = if read.text == line.text {
+                    before + 1
+                } else {
+                    above.max(most_up_to[place])
+                };
+                before = above;
+            }
+            let now = most_up_to[read_with_text.len()];
+            if now > count {
+                (count, end) = (now, index + 1);
+            }
         }
-        let now = in_common[read_with_text.len()];
-        if now > most {
-            (most, known) = (now, index + 1);
+        let blanks = read.iter().rev().take_while(|line| !has_text(line)).count();
+        let blanks_again = lines[end..]
+            .iter()
+            .take(blanks)
+            .take_while(|line| !has_text(line))
+            .count();
+        Self {
+            count,
+            out_of: read_with_text.len(),
+            end: end + blanks_again,
         }
     }
-    let is_sure = most >= ENOUGH_LINES_TO_BE_SURE
-        || (most > 0 && (most == read_with_text.len() || article.has_every_comment()));
-    let blanks = read.iter().rev().take_while(|line| !has_text(line)).count();
-    let blanks_again = lines[known..]
-        .iter()
-        .take(blanks)
-        .take_while(|line| !has_text(line))
-        .count();
-    is_sure.then_some(known + blanks_again)
+
+    fn are_enough_to_be_sure(&self, article: &LongPage) -> bool {
+        self.count >= ENOUGH_LINES_TO_BE_SURE
+            || (self.count > 0 && (self.count == self.out_of || article.has_every_comment()))
+    }
 }
 
 fn dim_cells(text: &str) -> Vec<Cell> {

@@ -208,6 +208,15 @@ impl ArticleReader {
         self.header.as_ref()
     }
 
+    pub fn stop_waiting(&mut self) {
+        if let Some(reading) = &mut self.reading {
+            reading.site_has_a_key_to_answer = false;
+            if let Some(asked) = &mut reading.asked {
+                asked.gave_up = true;
+            }
+        }
+    }
+
     pub fn waits_for_a_page(&self) -> bool {
         self.reading
             .as_ref()
@@ -262,7 +271,9 @@ impl ArticleReader {
                     .is_some_and(|reading| reading.comment == Comment::EnteringTheArticleAgain);
                 let header = ArticleHeader::on(&article);
                 let is_the_same_article = header.is_none() || header == self.header;
-                self.header = header.or(self.header.take());
+                if header.is_some() || article.rows[0].place.line == 1 {
+                    self.header = header;
+                }
                 let went_on = self.reading.as_mut().is_some_and(|reading| {
                     if reading.is_coming_back() {
                         is_the_same_article && reading.come_back_to(&article)

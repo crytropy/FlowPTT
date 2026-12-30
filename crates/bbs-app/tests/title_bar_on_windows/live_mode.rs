@@ -3,7 +3,7 @@ use std::time::{Duration, Instant};
 
 use bbs_net::recording::{Chunk, Recording};
 use bbs_net::test_support::FakeServer;
-use gpui::{AsyncApp, Keystroke};
+use gpui::{AppContext, AsyncApp, Keystroke};
 use windows::Win32::UI::WindowsAndMessaging::{IsIconic, SW_MINIMIZE, SW_RESTORE, ShowWindow};
 
 use crate::big5::big5;

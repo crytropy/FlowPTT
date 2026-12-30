@@ -271,12 +271,13 @@ impl SettingsPage {
     fn live_mode(&self, cx: &App) -> SettingPage {
         let font_size = self.store.read(cx).settings().live.font_size;
         SettingPage::new("實況")
-            .group(
-                SettingGroup::new().title("更新").item(
-                    SettingItem::new("更新間隔", self.seconds_between_updates())
-                        .description("幾秒讀一次，1 到 60。讀取太快可能會被站方限速"),
-                ),
-            )
+            .group(SettingGroup::new().title("更新").item(
+                SettingItem::new("更新間隔", self.seconds_between_updates()).description(format!(
+                    "幾秒讀一次，{} 到 {}。讀取太快可能會被站方限速",
+                    SECONDS_BETWEEN_UPDATES.start(),
+                    SECONDS_BETWEEN_UPDATES.end()
+                )),
+            ))
             .group(
                 SettingGroup::new()
                     .title("推文清單")

@@ -24,6 +24,7 @@ const LONGEST_WITHOUT_A_NEW_COMMENT: Duration = Duration::from_secs(30 * 60);
 enum Phase {
     WaitingForTheLastPage,
     Resting {
+        unfinished: Option<CommentUpdate>,
         may_still_get_an_answer: bool,
     },
     Updating {
@@ -98,7 +99,7 @@ impl LiveMode {
         let may_still_get_an_answer = self.grid.read(cx).waits_for_a_page();
         self.header = self.grid.update(cx, |grid, _| grid.hand_the_site_over());
         if self.header.is_some() {
-            self.rest(may_still_get_an_answer, cx);
+            self.rest(None, may_still_get_an_answer, cx);
         } else {
             self.stop(Stopped::NoHeader, cx);
         }
@@ -107,7 +108,11 @@ impl LiveMode {
     pub fn end(&mut self) -> Option<&'static [u8]> {
         self.timer = None;
         match std::mem::replace(&mut self.phase, Phase::Over) {
-            Phase::Updating { update, .. } => Some(update.unanswered_key()),
+            Phase::Updating { update, .. }
+            | Phase::Resting {
+                unfinished: Some(update),
+                ..
+            } => Some(update.unanswered_key()),
             _ => None,
         }
     }
@@ -118,8 +123,14 @@ impl LiveMode {
         cx.emit(why);
     }
 
-    fn rest(&mut self, may_still_get_an_answer: bool, cx: &mut Context<Self>) {
+    fn rest(
+        &mut self,
+        unfinished: Option<CommentUpdate>,
+        may_still_get_an_answer: bool,
+        cx: &mut Context<Self>,
+    ) {
         self.phase = Phase::Resting {
+            unfinished,
             may_still_get_an_answer,
         };
         let interval = Duration::from_secs(self.seconds_between_updates(cx).into());
@@ -143,6 +154,18 @@ impl LiveMode {
         if now.duration_since(self.newest_comment_at) >= LONGEST_WITHOUT_A_NEW_COMMENT {
             self.pause = Some(Pause::WithoutNewComments);
             self.hold_still(cx);
+            return;
+        }
+        if let Phase::Resting { unfinished, .. } = &mut self.phase
+            && let Some(update) = unfinished.take()
+        {
+            self.phase = Phase::Updating {
+                update,
+                was_paused: false,
+            };
+            self.wait_for_an_answer(cx);
+            self.go_on_with_the_update(cx);
+            cx.notify();
             return;
         }
         let Some(header) = &self.header else {
@@ -175,7 +198,11 @@ impl LiveMode {
         match self.whereabouts(cx) {
             Ok(_) => {
                 tracing::warn!("the site did not answer, so this update is skipped");
-                self.rest(true, cx);
+                let unfinished = match std::mem::replace(&mut self.phase, Phase::Over) {
+                    Phase::Updating { update, .. } => Some(update),
+                    _ => None,
+                };
+                self.rest(unfinished, true, cx);
             }
             Err(why) => self.stop(why, cx),
         }
@@ -191,6 +218,7 @@ impl LiveMode {
             Phase::Updating { .. } if !self.is_paused() => self.go_on_with_the_update(cx),
             Phase::Resting {
                 may_still_get_an_answer: false,
+                ..
             } => {
                 if let Err(why) = self.whereabouts(cx) {
                     self.stop(why, cx);
@@ -224,7 +252,7 @@ impl LiveMode {
     }
 
     fn finish_the_update(&mut self, was_paused: bool, cx: &mut Context<Self>) {
-        self.rest(false, cx);
+        self.rest(None, false, cx);
         if was_paused {
             self.start_an_update(cx);
         }
@@ -247,7 +275,8 @@ impl LiveMode {
         self.is_in_sight = is_in_sight;
         if !is_in_sight {
             self.hold_still(cx);
-        } else if self.pause.is_none() {
+        } else if self.pause != Some(Pause::ByThePerson) {
+            self.pause = None;
             self.update_at_once(cx);
         }
     }

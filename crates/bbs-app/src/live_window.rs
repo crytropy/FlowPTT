@@ -250,14 +250,18 @@ impl LiveWindow {
             }
         }
         window.close_all_dialogs(cx);
+        self.start_over(window, cx);
+        self.session
+            .update(cx, |session, cx| session.connect_to(site, cx));
+        window.focus(&self.grid.focus_handle(cx), cx);
+    }
+
+    fn start_over(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.leave_live_mode(window, cx);
         self.live_mode_ended = None;
         self.password_notice = None;
         self.refused_login = None;
         self.grid.update(cx, |grid, cx| grid.start_over(window, cx));
-        self.session
-            .update(cx, |session, cx| session.connect_to(site, cx));
-        window.focus(&self.grid.focus_handle(cx), cx);
     }
 
     fn may_close(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
@@ -472,11 +476,7 @@ impl LiveWindow {
     }
 
     pub fn reconnect(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.leave_live_mode(window, cx);
-        self.live_mode_ended = None;
-        self.password_notice = None;
-        self.refused_login = None;
-        self.grid.update(cx, |grid, cx| grid.start_over(window, cx));
+        self.start_over(window, cx);
         self.session.update(cx, |session, cx| session.reconnect(cx));
         window.focus(&self.grid.focus_handle(cx), cx);
     }

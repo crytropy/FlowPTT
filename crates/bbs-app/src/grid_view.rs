@@ -544,6 +544,7 @@ impl GridView {
         self.has_handed_the_site_over = true;
         self.patience = None;
         self.patience_with_a_key = None;
+        self.reader.stop_waiting();
         self.reader.header().cloned()
     }
 
