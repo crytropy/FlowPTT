@@ -40,17 +40,18 @@ use crate::{
 
 const TIME_TO_SETTLE: Duration = Duration::from_millis(500);
 const TICK: Duration = Duration::from_millis(50);
-const LONGEST_SCENARIO: Duration = Duration::from_secs(120);
+const LONGEST_SCENARIO: Duration = Duration::from_secs(480);
+const MEMORY_SAMPLES: usize = 24;
 const RESIZED_OFF_THE_SCREEN: &str = "  off the screen, Windows sends a resized window no paint message: compare these figures only with other runs off the screen, and judge this scenario with --show";
 
-pub fn measure_everything(is_shown: bool) -> Result<()> {
+pub fn measure(is_shown: bool, scenarios: Vec<Scenario>) -> Result<()> {
     let outcome = Rc::new(RefCell::new(None));
     let finished = outcome.clone();
     gpui_kit::application()
         .with_quit_mode(QuitMode::Explicit)
         .run(move |cx| {
             cx.spawn(async move |cx| {
-                let result = measure_scenarios(is_shown, cx).await;
+                let result = measure_scenarios(is_shown, scenarios, cx).await;
                 finished.replace(Some(result));
                 cx.update(|cx| cx.quit());
             })
@@ -59,7 +60,11 @@ pub fn measure_everything(is_shown: bool) -> Result<()> {
     outcome.take().context("GPUI quit before the end")?
 }
 
-async fn measure_scenarios(is_shown: bool, cx: &mut AsyncApp) -> Result<()> {
+async fn measure_scenarios(
+    is_shown: bool,
+    scenarios: Vec<Scenario>,
+    cx: &mut AsyncApp,
+) -> Result<()> {
     cx.update(|cx| bundled_font::install(cx))?;
     println!(
         "build: {}",
@@ -71,7 +76,6 @@ async fn measure_scenarios(is_shown: bool, cx: &mut AsyncApp) -> Result<()> {
     );
     machine::describe_processor();
     cx.update(|cx| cx.set_http_client(PicturesWithoutANetwork::made_up()));
-    let scenarios = Scenario::all();
     let sizes = Scenario::window_sizes(&scenarios);
     for (index, scenario) in scenarios.into_iter().enumerate() {
         let window = MeasuredWindow::open(is_shown, sizes, cx).await?;
@@ -255,7 +259,15 @@ impl MeasuredWindow {
         cx.update_window(self.gpui, |_, window, _| {
             play_from_the_next_frame(player.clone(), window);
         })?;
+        let mut samples = Vec::new();
         while !player.borrow().is_finished() {
+            let (played, all) = {
+                let player = player.borrow();
+                (player.pages_played, player.pages_to_play())
+            };
+            if played * MEMORY_SAMPLES >= samples.len() * all {
+                samples.push(Memory::in_use()?.now);
+            }
             ensure!(
                 started.elapsed() < LONGEST_SCENARIO,
                 "{name}: only {} pages in {LONGEST_SCENARIO:?}",
@@ -280,6 +292,11 @@ impl MeasuredWindow {
         let (first, rest) = frames.split_at(first_pass.min(frames.len()));
         print_work("first time", first);
         print_work("after that", rest);
+        let samples: Vec<_> = samples
+            .into_iter()
+            .map(|bytes| format!("{:.0}", megabytes(bytes)))
+            .collect();
+        println!("  memory along the way, in MB: {}", samples.join(" "));
         let pictures = self
             .grid
             .read_with(cx, |grid, cx| grid.pictures().read(cx).bytes_kept());

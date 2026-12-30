@@ -22,6 +22,9 @@ const PAGES_TO_SCROLL: usize = 5;
 const LINES_PER_PICTURE: usize = 4;
 const FRAMES_OF_SCROLLING: usize = 900;
 const ROWS_PER_FRAME: f64 = 0.5;
+const PAGES_FULL_OF_PICTURES: usize = 14;
+const FRAMES_PAST_EVERY_PICTURE: usize = 4000;
+const FAST_ROWS_PER_FRAME: f64 = 1.5;
 
 const ZOOM_STEPS: u16 = 80;
 const NARROWEST_ZOOM: f32 = INITIAL_WIDTH * 2.0 / 3.0;
@@ -178,39 +181,39 @@ impl Scenario {
     }
 
     pub fn scrolling_text() -> Self {
-        Self::scrolling("scrolling a long page of text", |line| {
-            format!("line {line} {}", "of an article ".repeat(line % 5))
-        })
+        let line = |line| format!("line {line} {}", "of an article ".repeat(line % 5));
+        Self {
+            name: "scrolling a long page of text",
+            steps: scrolling(PAGES_TO_SCROLL, FRAMES_OF_SCROLLING, ROWS_PER_FRAME, line),
+            passes: 2,
+        }
     }
 
     pub fn scrolling_pictures() -> Self {
-        Self::scrolling("scrolling a long page of pictures", |line| {
+        let line = |line: usize| {
             if line.is_multiple_of(LINES_PER_PICTURE) {
-                format!("https://i.imgur.com/pic{line:04}.jpg")
+                address_of_a_picture(line)
             } else {
                 format!("line {line}")
             }
-        })
+        };
+        Self {
+            name: "scrolling a long page of pictures",
+            steps: scrolling(PAGES_TO_SCROLL, FRAMES_OF_SCROLLING, ROWS_PER_FRAME, line),
+            passes: 2,
+        }
     }
 
-    fn scrolling(name: &'static str, line: impl Fn(usize) -> String) -> Self {
-        let pages = (0..PAGES_TO_SCROLL).map(|page| article_page(page, &line));
-        let scroll = |rows_to_scroll| Step {
-            rows_to_scroll,
-            ..Step::receiving(Vec::new())
-        };
-        let first = Step {
-            rows_to_scroll: -(FRAMES_OF_SCROLLING as f64),
-            ..Step::receiving(Vec::new())
-        };
-        let steps = pages
-            .chain([first])
-            .chain((0..FRAMES_OF_SCROLLING).map(|_| scroll(ROWS_PER_FRAME)))
-            .collect();
+    pub fn hundreds_of_pictures() -> Self {
         Self {
-            name,
-            steps,
-            passes: 2,
+            name: "scrolling past hundreds of pictures",
+            steps: scrolling(
+                PAGES_FULL_OF_PICTURES,
+                FRAMES_PAST_EVERY_PICTURE,
+                FAST_ROWS_PER_FRAME,
+                address_of_a_picture,
+            ),
+            passes: 3,
         }
     }
 
@@ -264,16 +267,37 @@ fn big5(character: char) -> [u8; 2] {
         .expect("a two-byte character")
 }
 
-fn article_page(page: usize, line: impl Fn(usize) -> String) -> Step {
+fn address_of_a_picture(line: usize) -> String {
+    format!("https://i.imgur.com/pic{line:04}.jpg")
+}
+
+fn scrolling(
+    pages: usize,
+    frames: usize,
+    rows_per_frame: f64,
+    line: impl Fn(usize) -> String,
+) -> Vec<Step> {
+    let scroll = |rows_to_scroll| Step {
+        rows_to_scroll,
+        ..Step::receiving(Vec::new())
+    };
+    (0..pages)
+        .map(|page| article_page(page, pages, &line))
+        .chain([scroll(-((pages * ROWS_TO_FILL) as f64))])
+        .chain((0..frames).map(|_| scroll(rows_per_frame)))
+        .collect()
+}
+
+fn article_page(page: usize, pages: usize, line: impl Fn(usize) -> String) -> Step {
     let first = page * (ROWS_TO_FILL - 1) + 1;
     let last = first + ROWS_TO_FILL - 1;
     let mut bytes = b"\x1b[m\x1b[H\x1b[2J".to_vec();
     for number in first..=last {
         bytes.extend(format!("{}\r\n", line(number)).bytes());
     }
-    let percent = if page + 1 == PAGES_TO_SCROLL { 100 } else { 50 };
+    let percent = if page + 1 == pages { 100 } else { 50 };
     let status = format!(
-        "  瀏覽 第 {}/{PAGES_TO_SCROLL} 頁 ({percent:3}%)  目前顯示: 第 {first:02}~{last:02} 行",
+        "  瀏覽 第 {}/{pages} 頁 ({percent:3}%)  目前顯示: 第 {first:02}~{last:02} 行",
         page + 1
     );
     bytes.extend(bbs_codec::encode(&status).expect("Big5-UAO has every character"));

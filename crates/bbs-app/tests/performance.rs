@@ -369,6 +369,7 @@ fn the_scrolled_pages_are_joined_into_one_article() {
     for (scenario, has_pictures) in [
         (Scenario::scrolling_text(), false),
         (Scenario::scrolling_pictures(), true),
+        (Scenario::hundreds_of_pictures(), true),
     ] {
         let mut stage = Stage::default();
         let mut long: Option<LongPage> = None;
