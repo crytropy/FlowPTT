@@ -556,10 +556,18 @@ impl GridView {
         if !std::mem::take(&mut self.has_handed_the_site_over) {
             return;
         }
-        self.follow_the_site(cx);
-        if let Some(key) = unanswered_key {
-            self.site_gets(key, cx);
-        }
+        let Some(unanswered_key) = unanswered_key else {
+            self.follow_the_site(cx);
+            return;
+        };
+        let page = self.model.clone();
+        let key = self
+            .reader
+            .come_back_from_an_update(unanswered_key, page.read(cx));
+        self.start_waiting(cx);
+        self.open_links(cx);
+        self.send_for_the_reader(key, cx);
+        self.follow_page(cx);
     }
 
     fn surface<'a>(&'a self, cx: &'a App) -> Surface<'a> {

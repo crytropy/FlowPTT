@@ -199,7 +199,10 @@ impl LiveWindow {
         let Some(live) = self.live_mode.take() else {
             return;
         };
-        let unanswered_key = live.update(cx, |live, _| live.end());
+        let is_connected = self.session.read(cx).status() == ConnectionStatus::Connected;
+        let unanswered_key = live
+            .update(cx, |live, _| live.end())
+            .filter(|_| is_connected);
         self.grid.update(cx, |grid, cx| {
             grid.stay_unless_the_key_to_the_end_was_sent();
             grid.take_the_site_back(unanswered_key, cx);
@@ -257,6 +260,9 @@ impl LiveWindow {
     }
 
     fn start_over(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(live) = &self.live_mode {
+            live.update(cx, |live, _| live.end());
+        }
         self.leave_live_mode(window, cx);
         self.live_mode_ended = None;
         self.password_notice = None;

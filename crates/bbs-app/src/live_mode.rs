@@ -120,6 +120,7 @@ impl LiveMode {
     fn stop(&mut self, why: Stopped, cx: &mut Context<Self>) {
         tracing::warn!("live mode ends: {why:?}");
         self.timer = None;
+        self.phase = Phase::Over;
         cx.emit(why);
     }
 

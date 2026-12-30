@@ -214,18 +214,102 @@ fn leaving_stops_the_keys(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn leaving_in_the_middle_of_an_update_shows_where_the_site_is(cx: &mut TestAppContext) {
+fn leaving_at_any_step_of_an_update_ends_at_the_end_of_the_article(cx: &mut TestAppContext) {
+    for paused in [false, true] {
+        for steps in 0..3 {
+            let site = Site::with(long_thread());
+            let mut client = live(&site, cx);
+            site.gets_comments(61..=61);
+            site.stops_answering();
+            client.pass(INTERVAL);
+            client.settle();
+            for key in &[LEFT, RIGHT][..steps] {
+                client.page_gets(&site.would_answer(key));
+                client.settle();
+            }
+            let next = [LEFT, RIGHT, END][steps];
+            if paused {
+                client.click(PAUSE_BUTTON);
+                client.page_gets(&site.would_answer(next));
+                site.answers_again();
+            }
+            client.click(LIVE_MODE_BUTTON);
+            assert!(!client.is_live());
+            assert!(!client.first_line().contains("list of"));
+            site.answers_again();
+            if !paused {
+                client.page_gets(&site.would_answer(next));
+            }
+            client.wait_until("the new comment", |client| {
+                client.page().contains("comment 61")
+            });
+            client.settle();
+            assert!(client.text()[22].contains("comment 61"), "{steps} {paused}");
+            client.pass(INTERVAL * 10);
+            client.settle();
+            assert_eq!(site.sent_since_entering(), one_update(), "{steps} {paused}");
+        }
+    }
+}
+
+#[gpui::test]
+fn leaving_while_pages_are_read_back_ends_at_the_end(cx: &mut TestAppContext) {
+    let site = Site::with(long_thread());
+    let mut client = live(&site, cx);
+    site.gets_comments(61..=160);
+    site.stops_answering();
+    client.pass(INTERVAL);
+    for key in [LEFT, RIGHT, END, PAGE_UP] {
+        client.settle();
+        client.page_gets(&site.would_answer(key));
+    }
+    client.settle();
+    client.click(LIVE_MODE_BUTTON);
+    site.answers_again();
+    client.page_gets(&site.would_answer(PAGE_UP));
+    client.page_gets(&site.would_answer(END));
+    client.settle();
+    assert!(client.text()[22].contains("comment 160"));
+    assert_eq!(
+        site.sent_since_entering(),
+        [&one_update(), PAGE_UP, PAGE_UP, END].concat()
+    );
+}
+
+#[gpui::test]
+fn leaving_an_edited_article_still_ends_at_its_end(cx: &mut TestAppContext) {
+    let site = Site::with(long_thread());
+    let mut client = site.reader_of("a title", cx);
+    client.press_until("pagedown", "line 40");
+    client.key(crate::live_mode::TOGGLE);
+    client.wait_for_page_with("(100%)");
+    client.settle();
+    let before = site.server.upstream();
+    for row in &mut site.pager.lock().unwrap().lines[2..40] {
+        *row = vec!["rewritten".to_owned()];
+    }
+    site.stops_answering();
+    client.pass(INTERVAL);
+    client.settle();
+    client.click(LIVE_MODE_BUTTON);
+    site.answers_again();
+    client.page_gets(&site.would_answer(LEFT));
+    client.wait_until("the end", |client| client.page().contains("comment 60"));
+    client.settle();
+    assert!(client.text()[22].contains("comment 60"));
+    assert_eq!(site.server.upstream()[before.len()..], one_update());
+}
+
+#[gpui::test]
+fn leaving_an_update_onto_another_article_opens_nothing(cx: &mut TestAppContext) {
     let site = Site::with(long_thread());
     let mut client = live(&site, cx);
     site.stops_answering();
     client.pass(INTERVAL);
     client.settle();
     client.click(LIVE_MODE_BUTTON);
-    assert!(!client.is_live());
-    site.answers_again();
-    let list = site.pager.lock().unwrap().answer(LEFT);
-    client.page_gets(&list);
-    client.pass(PATIENCE * 2);
+    site.pager.lock().unwrap().listed_author = "nobody";
+    client.page_gets(&site.would_answer(LEFT));
     client.settle();
     assert!(client.first_line().contains("list of"));
     assert_eq!(site.sent_since_entering(), LEFT);
