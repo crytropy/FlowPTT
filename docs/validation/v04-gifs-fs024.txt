@@ -1,0 +1,21 @@
+10a3f4ef8b6a6e72b48cbb6f25099b4709a699cb
+== 1
+build: release
+processor: Intel64 Family 6 Model 186 Stepping 3, GenuineIntel, 8 threads
+graphics: Intel(R) UHD Graphics, driver Intel Corporation 32.0.101.7088
+window: 1440x1080 pixels at scale 1.5, display refresh 60.0 Hz, off the screen
+
+playing GIFs of 136 frames: 60.0 FPS, 0 dropped; 2402 pages played, 2402 frames shown; processor: 4% this program, 28% other programs
+  first time, 2402 frames: one takes median 1.1 ms, 99% 1.9 ms, slowest 10.9 ms; 0 over 16.7 ms
+  memory along the way, in MB: 110 129 142 142 142 142 142 142 142 142 142 143 143 143 143 143 143 143 143 142 143 143 142 142
+  memory: 142 MB in use, 156 MB at most since the start, 14 MB of it pictures kept
+== 2
+build: release
+processor: Intel64 Family 6 Model 186 Stepping 3, GenuineIntel, 8 threads
+graphics: Intel(R) UHD Graphics, driver Intel Corporation 32.0.101.7088
+window: 1440x1080 pixels at scale 1.5, display refresh 60.0 Hz, off the screen
+
+playing GIFs of 136 frames: 60.0 FPS, 0 dropped; 2402 pages played, 2402 frames shown; processor: 5% this program, 28% other programs
+  first time, 2402 frames: one takes median 1.1 ms, 99% 2.0 ms, slowest 15.1 ms; 0 over 16.7 ms
+  memory along the way, in MB: 110 129 148 143 143 143 143 143 143 143 143 143 143 143 143 143 143 143 143 143 143 143 143 143
+  memory: 143 MB in use, 155 MB at most since the start, 14 MB of it pictures kept
