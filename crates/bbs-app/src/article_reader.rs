@@ -138,7 +138,7 @@ impl ArticleReader {
                     self.articles_started += 1;
                 }
                 if let Some(reading) = &mut self.reading {
-                    reading.last_page = Box::new(page.clone());
+                    reading.last_page.clone_from(page);
                     if reading.comment == Comment::GoingBackToTheEnd {
                         return Some(END.to_vec());
                     }
