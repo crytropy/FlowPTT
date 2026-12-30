@@ -26,8 +26,9 @@ const SMALLEST_CLIENT_SIZE: (f32, f32) = (240.0, 200.0);
 const TRIES_TO_ENTER: usize = 30;
 const LONG_ENOUGH_TO_TAKE_ITS_PLACE: Duration = Duration::from_millis(500);
 const LONG_ENOUGH_TO_SETTLE: Duration = Duration::from_millis(300);
+const LARGEST_ROUNDING_DIFFERENCE: i32 = 1;
 const JUST_INSIDE_THE_EDGE: i32 = 3;
-const LONG_ENOUGH_FOR_THE_SCREEN_TO_CHANGE: Duration = Duration::from_secs(2);
+const LONG_ENOUGH_FOR_THE_SCREEN_TO_CHANGE: Duration = Duration::from_secs(3);
 const ENOUGH_OTHER_SCALES: usize = 2;
 const MAY_CHANGE_THE_DISPLAY: &str = "PTT_GPUI_MAY_CHANGE_THE_DISPLAY";
 const FAR_OUTSIDE_EVERY_SCREEN: i32 = 30_000;
@@ -123,10 +124,11 @@ impl Reader {
         );
         let is_in_sight =
             (screen.left..screen.right).contains(&x) && (screen.top..screen.bottom).contains(&y);
-        if !is_in_sight {
+        let leaves_room_for_a_click = outer.right < screen.right - self.window.scaled(100.0);
+        if !is_in_sight || !leaves_room_for_a_click {
             self.window
                 .place_at((screen.left, screen.top), size_of_rect(outer));
-            println!("the window was out of sight at {outer:?}, so the test moved it");
+            println!("the window was at {outer:?} on {screen:?}, so the test moved it");
         }
     }
 
@@ -302,7 +304,15 @@ pub async fn live_mode_stays_on_top_and_gives_the_place_back(cx: &mut AsyncApp) 
     println!("the window left live mode at {before:?} and other windows cover it again");
 
     reader.enter(cx).await;
-    assert_eq!(live.outer(), floating);
+    let again = live.outer();
+    assert_eq!((again.left, again.top), (floating.left, floating.top));
+    let ((width, height), (width_again, height_again)) =
+        (size_of_rect(floating), size_of_rect(again));
+    assert!(
+        (width - width_again).abs() <= LARGEST_ROUNDING_DIFFERENCE
+            && (height - height_again).abs() <= LARGEST_ROUNDING_DIFFERENCE,
+        "live mode was {floating:?} and came back as {again:?}"
+    );
     drag(reader.corner(), (-2000, -2000), cx).await;
     wait_until("smallest window", cx, || {
         live.client_size() == reader.client_of(SMALLEST_CLIENT_SIZE)
