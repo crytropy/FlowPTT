@@ -11,6 +11,7 @@ use crate::{
     long_page::{Expected, Joining, LongPage},
 };
 
+const ASKS_TO_CONFIRM_A_COMMENT: &str = "確定[y/N]";
 const FIRST_CHARACTER_OF_LISTS_AND_MENUS: char = '【';
 const ROWS_PER_PAGE_KEY: f64 = ROWS_OF_TEXT as f64 - 1.0;
 
@@ -77,10 +78,58 @@ enum Comment {
     GoingBackToTheEnd,
 }
 
+#[derive(Default)]
+struct Written {
+    comment: Option<String>,
+    asks_to_confirm: bool,
+    is_confirmed: Option<bool>,
+    started_at_the_end: bool,
+}
+
+impl Written {
+    fn read(&mut self, page: &ScreenModel) {
+        let asked = page.rows().iter().map(text_of).find_map(|row| {
+            let (comment, _) = row.split_once(ASKS_TO_CONFIRM_A_COMMENT)?;
+            Some(without_spaces(comment))
+        });
+        self.asks_to_confirm = asked.is_some();
+        if let Some(comment) = asked.filter(|comment| !comment.is_empty()) {
+            self.comment = Some(comment);
+        }
+    }
+
+    fn take_the_answer(&mut self, bytes: &[u8]) {
+        if !self.asks_to_confirm {
+            return;
+        }
+        for byte in bytes {
+            match byte {
+                b'\r' => {}
+                b'\x08' => self.is_confirmed = None,
+                _ => {
+                    let is_yes = matches!(byte, b'y' | b'Y');
+                    self.is_confirmed.get_or_insert(is_yes);
+                }
+            }
+        }
+    }
+
+    fn sent_comment(&self) -> Option<&str> {
+        self.comment
+            .as_deref()
+            .filter(|_| self.is_confirmed == Some(true))
+    }
+}
+
+fn without_spaces(text: &str) -> String {
+    text.split_whitespace().collect()
+}
+
 struct Reading {
     last_page: ScreenModel,
     comment: Comment,
     comment_waits_for_an_answer: bool,
+    written: Written,
     long: LongPage,
     piece_above_a_gap: Option<LongPage>,
     site: SitePage,
@@ -177,6 +226,8 @@ impl ArticleReader {
                             return self.enter_from_the_list(page);
                         }
                         self.reading = None;
+                    } else if reading.comment == Comment::BeingWritten {
+                        reading.written.read(page);
                     }
                 }
                 None
@@ -352,6 +403,7 @@ impl Reading {
             last_page: drawn.clone(),
             comment: Comment::None,
             comment_waits_for_an_answer: false,
+            written: Written::default(),
             top: long.highest_top() as f64,
             long,
             piece_above_a_gap: None,
@@ -384,9 +436,10 @@ impl Reading {
         let read_to_the_end = self.long.reaches_the_end();
         let joining = self.long.join(page, Expected::SomeChangedLines);
         let is_entering = self.comment == Comment::EnteringTheArticleAgain;
+        let has_to_see_the_end = read_to_the_end || self.written.sent_comment().is_some();
         let is_far_from_the_top = is_entering && joining == Joining::NothingInCommon;
         if joining == Joining::DifferentText
-            || (joining == Joining::NothingInCommon && !(is_far_from_the_top && read_to_the_end))
+            || (joining == Joining::NothingInCommon && !(is_far_from_the_top && has_to_see_the_end))
         {
             return false;
         }
@@ -395,13 +448,26 @@ impl Reading {
         self.piece_above_a_gap = None;
         self.was_interrupted = false;
         self.site_has_a_key_to_answer = false;
-        self.comment = if is_entering && read_to_the_end && !page.is_the_end {
+        self.comment = if is_entering && has_to_see_the_end && !page.is_the_end {
             Comment::GoingBackToTheEnd
         } else {
             Comment::None
         };
+        if self.comment == Comment::None {
+            self.show_the_new_comment();
+        }
         self.settle();
         true
+    }
+
+    fn show_the_new_comment(&mut self) {
+        let written = std::mem::take(&mut self.written);
+        let is_there = written
+            .sent_comment()
+            .is_some_and(|comment| self.long.ends_with_a_row_starting(comment));
+        if is_there || (written.started_at_the_end && self.long.reaches_the_end()) {
+            self.top = self.long.lowest_top() as f64;
+        }
     }
 
     fn is_waiting(&self) -> bool {
@@ -560,8 +626,15 @@ impl Reading {
     fn site_gets(&mut self, bytes: &[u8]) {
         self.forget_the_last_scroll();
         let reaches_the_article = self.is_shown && !self.site_has_a_key_to_answer;
+        if self.comment == Comment::BeingWritten {
+            self.written.take_the_answer(bytes);
+        }
         if self.is_shown && matches!(bytes, b"X" | b"%") {
             self.comment = Comment::BeingWritten;
+            self.written = Written {
+                started_at_the_end: self.is_at_the_very_end(),
+                ..Written::default()
+            };
         } else if reaches_the_article || (self.is_shown && bytes == LEFT) {
             self.comment = Comment::None;
         }

@@ -113,6 +113,13 @@ impl LongPage {
         }
     }
 
+    pub fn ends_with_a_row_starting(&self, text_without_spaces: &str) -> bool {
+        self.rows.iter().rev().take(ROWS_OF_TEXT).any(|row| {
+            let text: String = text_of(&row.cells).split_whitespace().collect();
+            text.starts_with(text_without_spaces)
+        })
+    }
+
     pub fn starts_at_the_top(&self) -> bool {
         self.first_place().line == 1
     }
