@@ -1,7 +1,7 @@
 mod big5;
 
 use bbs_app::article_page::{PageRead, read_page, text_in};
-use bbs_app::comment_list::CommentList;
+use bbs_app::comment_list::{CommentList, Gap};
 use bbs_app::long_page::LongPage;
 use bbs_codec::Decoder;
 use bbs_net::replay::replay_until;
@@ -183,4 +183,133 @@ fn a_folded_address_is_one_link_and_ends_where_the_comment_says() {
     assert_eq!(links.len(), 1);
     assert_eq!(links[0].address, "https://a.example/bcd");
     assert_eq!(links[0].places, [(0, 16..24), (1, 0..13)]);
+}
+
+fn thread(first_line: usize, contents: &[&str]) -> LongPage {
+    let rows: Vec<String> = contents.iter().map(|content| comment(content)).collect();
+    last_page(first_line, first_line + rows.len() - 1, &rows)
+}
+
+fn contents(list: &CommentList) -> Vec<String> {
+    texts(list, WIDE_ENOUGH)
+        .iter()
+        .map(|text| text.replace("推 somebody: ", ""))
+        .collect()
+}
+
+#[test]
+fn a_page_read_again_adds_only_what_is_new() {
+    let before = ["a", "b", "c", "d", "e"];
+    let cases: [(&str, usize, &[&str], &[&str]); 11] = [
+        ("nothing new", 30, &before, &[]),
+        ("the page moved on", 32, &["c", "d", "e", "f"], &["f"]),
+        ("right below the last one", 35, &["f", "g"], &["f", "g"]),
+        ("the last one is gone", 30, &["a", "b", "c", "d"], &[]),
+        (
+            "lines were added above",
+            33,
+            &["a", "b", "c", "d", "e", "f"],
+            &["f"],
+        ),
+        (
+            "lines were added above and the page moved on",
+            35,
+            &["c", "d", "e", "f"],
+            &["f"],
+        ),
+        (
+            "lines were taken out above",
+            27,
+            &["a", "b", "c", "d", "e", "f"],
+            &["f"],
+        ),
+        (
+            "the last one gave way to another",
+            30,
+            &["a", "b", "c", "d", "f"],
+            &["f"],
+        ),
+        (
+            "one in the middle is gone",
+            30,
+            &["a", "c", "d", "e", "f"],
+            &["f"],
+        ),
+        (
+            "the same words again",
+            30,
+            &["a", "b", "c", "d", "e", "e", "e"],
+            &["e", "e"],
+        ),
+        (
+            "the same words again below lines added above",
+            31,
+            &["a", "b", "c", "d", "e", "e"],
+            &["e"],
+        ),
+    ];
+    for (what, first_line, read, added) in cases {
+        let mut list = CommentList::on_the_last_page_of(&thread(30, &before));
+        let article = thread(first_line, read);
+        assert_eq!(list.gap_before(&article), None, "{what}");
+        list.go_on_with(&article, None);
+        assert_eq!(contents(&list), [&before, added].concat(), "{what}");
+    }
+}
+
+#[test]
+fn a_gap_is_told_from_lines_that_moved() {
+    let before = ["a", "b", "c", "d", "e"];
+    let list = CommentList::on_the_last_page_of(&thread(30, &before));
+    for (what, first_line, read, gap) in [
+        (
+            "three lines are missing",
+            38,
+            &["i", "j"][..],
+            Gap::Lines(3),
+        ),
+        ("too little to be sure", 37, &["e", "f"][..], Gap::Lines(2)),
+        (
+            "nothing fits",
+            30,
+            &["v", "w", "x"][..],
+            Gap::ArticleChanged,
+        ),
+    ] {
+        assert_eq!(
+            list.gap_before(&thread(first_line, read)),
+            Some(gap),
+            "{what}"
+        );
+    }
+}
+
+#[test]
+fn a_gap_is_marked_and_the_page_after_it_follows() {
+    for (gap, mark) in [
+        (Gap::Lines(3), "略過 3 列"),
+        (Gap::ArticleChanged, "文章有變動"),
+    ] {
+        let mut list = CommentList::on_the_last_page_of(&thread(30, &["a", "b"]));
+        list.go_on_with(&thread(35, &["f", "g"]), Some(gap));
+        list.go_on_with(&thread(35, &["f", "g", "h"]), None);
+        assert_eq!(contents(&list), ["a", "b", mark, "f", "g", "h"]);
+        let row = &list.folded(WIDE_ENOUGH)[2];
+        assert!(
+            list.cells(row)
+                .iter()
+                .all(|cell| cell.style.foreground == Color::BrightBlack)
+        );
+    }
+}
+
+#[test]
+fn the_first_comments_of_an_article_are_all_new() {
+    let [_, sent_from, address] = FOOTER;
+    let mut list = list_of(30, &[sent_from, address]);
+    let rows = ["more text", sent_from, address, &comment("a")].map(str::to_owned);
+    let article = last_page(29, 32, &rows);
+    assert_eq!(list.gap_before(&article), None);
+    list.go_on_with(&article, None);
+    assert_eq!(contents(&list), ["a"]);
 }

@@ -3,7 +3,7 @@ use std::ops::Range;
 use bbs_screen::{Cell, Color, Glyph, Style};
 
 use crate::{
-    article_page::{PlacedRow, without_a_wrap_mark},
+    article_page::{PlacedRow, text_of, without_a_wrap_mark},
     comment::read_comment,
     long_page::LongPage,
     web_address::{RowOfALine, WebLink, links_in_a_line},
@@ -17,11 +17,35 @@ const DIM: Style = Style {
     blink: false,
 };
 const FEWEST_COLUMNS: usize = 2;
+const ENOUGH_LINES_TO_BE_SURE: usize = 3;
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct CommentList {
     lines: Vec<Vec<Cell>>,
+    lines_read: Vec<ArticleLine>,
     last_line_read: usize,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct ArticleLine {
+    number: usize,
+    text: String,
+    shown: Vec<Cell>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Gap {
+    Lines(usize),
+    ArticleChanged,
+}
+
+impl Gap {
+    fn mark(self) -> Vec<Cell> {
+        dim_cells(&match self {
+            Self::Lines(lines) => format!("略過 {lines} 列"),
+            Self::ArticleChanged => "文章有變動".to_owned(),
+        })
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -32,8 +56,10 @@ pub struct FoldedRow {
 
 impl CommentList {
     pub fn on_the_last_page_of(article: &LongPage) -> Self {
+        let lines = article_lines(article.rows_of_comments_on_the_last_page());
         let mut list = Self::default();
-        list.go_on_with(article);
+        list.add(&lines);
+        list.remember(lines, article);
         list
     }
 
@@ -41,16 +67,72 @@ impl CommentList {
         self.last_line_read == 0
     }
 
-    pub fn go_on_with(&mut self, article: &LongPage) {
-        let rows: Vec<&PlacedRow> = article
-            .rows_of_comments_on_the_last_page()
-            .filter(|row| row.place.line > self.last_line_read)
-            .collect();
-        self.lines.extend(
-            rows.chunk_by(|one, other| one.place.line == other.place.line)
-                .map(shown_line),
-        );
+    pub fn gap_before(&self, article: &LongPage) -> Option<Gap> {
+        let lines = article_lines(article.rows_of_comments());
+        if self.lines_known_in(&lines, article).is_some() {
+            return None;
+        }
+        let missing = lines[0].number.saturating_sub(self.last_line_read + 1);
+        Some(if missing == 0 || article.has_every_comment() {
+            Gap::ArticleChanged
+        } else {
+            Gap::Lines(missing)
+        })
+    }
+
+    pub fn go_on_with(&mut self, article: &LongPage, gap: Option<Gap>) {
+        let lines = article_lines(article.rows_of_comments());
+        let known = match gap {
+            Some(gap) => {
+                self.lines.push(gap.mark());
+                0
+            }
+            None => self.lines_known_in(&lines, article).unwrap_or(0),
+        };
+        self.add(&lines[known..]);
+        self.remember(lines, article);
+    }
+
+    fn add(&mut self, lines: &[ArticleLine]) {
+        self.lines
+            .extend(lines.iter().map(|line| line.shown.clone()));
+    }
+
+    fn remember(&mut self, lines: Vec<ArticleLine>, article: &LongPage) {
+        self.lines_read = lines;
         self.last_line_read = article.last_place().line;
+    }
+
+    fn lines_known_in(&self, lines: &[ArticleLine], article: &LongPage) -> Option<usize> {
+        let Some(first) = lines.first() else {
+            return Some(0);
+        };
+        let up_to_the_last_one_read =
+            || lines.partition_point(|line| line.number <= self.last_line_read);
+        let mut with_the_same_number = lines
+            .iter()
+            .filter_map(|line| Some((line, self.line_read_at(line.number)?)))
+            .peekable();
+        if with_the_same_number.peek().is_some()
+            && with_the_same_number.all(|(line, read)| line.text == read.text)
+        {
+            return Some(up_to_the_last_one_read());
+        }
+        if let Some(known) = known_by_their_text(&self.lines_read, lines, article) {
+            return Some(known);
+        }
+        let had_no_comments = self.lines_read.is_empty();
+        if had_no_comments && article.has_every_comment() {
+            return Some(0);
+        }
+        let follows_directly = first.number == self.last_line_read + 1;
+        (follows_directly || (had_no_comments && first.number <= self.last_line_read))
+            .then(up_to_the_last_one_read)
+    }
+
+    fn line_read_at(&self, number: usize) -> Option<&ArticleLine> {
+        let index = number.checked_sub(self.lines_read.first()?.number)?;
+        self.lines_read.get(index)
     }
 
     pub fn folded(&self, columns: usize) -> Vec<FoldedRow> {
@@ -108,6 +190,66 @@ fn places_on(
                 (number, start - first..end - first)
             })
         })
+}
+
+fn article_lines<'a>(rows: impl Iterator<Item = &'a PlacedRow>) -> Vec<ArticleLine> {
+    let rows: Vec<&PlacedRow> = rows.collect();
+    rows.chunk_by(|one, other| one.place.line == other.place.line)
+        .map(|parts| ArticleLine {
+            number: parts[0].place.line,
+            text: parts.iter().map(|part| text_of(&part.cells)).collect(),
+            shown: shown_line(parts),
+        })
+        .collect()
+}
+
+fn known_by_their_text(
+    read: &[ArticleLine],
+    lines: &[ArticleLine],
+    article: &LongPage,
+) -> Option<usize> {
+    let has_text = |line: &&ArticleLine| !line.text.is_empty();
+    let read_with_text: Vec<_> = read.iter().filter(has_text).collect();
+    let mut in_common = vec![0; read_with_text.len() + 1];
+    let (mut most, mut known) = (0, 0);
+    for (index, line) in lines.iter().enumerate().filter(|(_, line)| has_text(line)) {
+        let mut before = 0;
+        for (place, read) in read_with_text.iter().enumerate() {
+            let above = in_common[place + 1];
+            in_common[place + 1] = if read.text == line.text {
+                before + 1
+            } else {
+                above.max(in_common[place])
+            };
+            before = above;
+        }
+        let now = in_common[read_with_text.len()];
+        if now > most {
+            (most, known) = (now, index + 1);
+        }
+    }
+    let is_sure = most >= ENOUGH_LINES_TO_BE_SURE
+        || (most > 0 && (most == read_with_text.len() || article.has_every_comment()));
+    let blanks = read.iter().rev().take_while(|line| !has_text(line)).count();
+    let blanks_again = lines[known..]
+        .iter()
+        .take(blanks)
+        .take_while(|line| !has_text(line))
+        .count();
+    is_sure.then_some(known + blanks_again)
+}
+
+fn dim_cells(text: &str) -> Vec<Cell> {
+    text.chars()
+        .flat_map(|character| {
+            let glyphs = if character.is_ascii() {
+                vec![Glyph::Narrow(character)]
+            } else {
+                vec![Glyph::WideLeft(character), Glyph::WideRight(character)]
+            };
+            glyphs.into_iter().map(|glyph| Cell { glyph, style: DIM })
+        })
+        .collect()
 }
 
 fn shown_line(parts: &[&PlacedRow]) -> Vec<Cell> {

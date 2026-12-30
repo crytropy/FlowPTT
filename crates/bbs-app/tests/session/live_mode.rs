@@ -73,7 +73,7 @@ impl Client<'_> {
         assert!(self.is_live());
     }
 
-    fn resize_the_window(&mut self, width: f32, height: f32) {
+    pub(crate) fn resize_the_window(&mut self, width: f32, height: f32) {
         self.cx.simulate_resize(size(px(width), px(height)));
         self.cx.run_until_parked();
     }

@@ -176,18 +176,24 @@ impl LiveMode {
             return;
         };
         let was_paused = *was_paused;
-        match update.follow(self.session.read(cx).model().read(cx)) {
+        let page = self.session.read(cx).model().read(cx);
+        match update.follow(page, self.comments.read(cx).list()) {
             Next::Waits => {}
             Next::Sends(key) => self.send(key, cx),
-            Next::HasRead(article) => {
+            Next::HasRead { article, gap } => {
                 self.comments
-                    .update(cx, |comments, cx| comments.go_on_with(&article, cx));
-                self.rest(false, cx);
-                if was_paused {
-                    self.start_an_update(cx);
-                }
+                    .update(cx, |comments, cx| comments.go_on_with(&article, gap, cx));
+                self.finish_the_update(was_paused, cx);
             }
+            Next::GivesUp => self.finish_the_update(was_paused, cx),
             Next::Stops(why) => self.stop(why, cx),
+        }
+    }
+
+    fn finish_the_update(&mut self, was_paused: bool, cx: &mut Context<Self>) {
+        self.rest(false, cx);
+        if was_paused {
+            self.start_an_update(cx);
         }
     }
 

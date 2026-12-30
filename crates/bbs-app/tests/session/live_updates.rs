@@ -1,5 +1,6 @@
 use std::time::{Duration, Instant};
 
+use bbs_app::article_page::text_in;
 use bbs_app::grid_view::PATIENCE;
 use bbs_app::live_mode::PAUSE_BUTTON;
 use bbs_app::live_window::{LIVE_MODE_BUTTON, LIVE_MODE_ENDED_NOTICE};
@@ -13,6 +14,8 @@ use crate::{Client, LONG_ENOUGH_TO_NOTICE_UNWANTED_ACTIVITY, TIMEOUT};
 const LEFT: &[u8] = b"\x1b[D";
 const RIGHT: &[u8] = b"\x1b[C";
 const END: &[u8] = b"\x1b[4~";
+const PAGE_UP: &[u8] = b"\x1b[5~";
+const PAGE_DOWN: &[u8] = b"\x1b[6~";
 const INTERVAL: Duration = Duration::from_secs(3);
 const MOMENT: Duration = Duration::from_millis(100);
 const WAITS: &str = "每 3 秒更新";
@@ -320,4 +323,173 @@ fn reconnecting_from_live_mode_gives_no_reason_for_leaving_it(cx: &mut TestAppCo
     client.click_reconnect();
     assert!(!client.is_live());
     assert!(!client.shows(LIVE_MODE_ENDED_NOTICE));
+}
+
+impl Client<'_> {
+    fn whole_list(&mut self) -> Vec<String> {
+        self.cx.run_until_parked();
+        let comments = self
+            .live
+            .read_with(self.cx, |live, cx| live.comments_in_live_mode(cx).cloned())
+            .expect("live mode is on");
+        comments.read_with(self.cx, |view, _| {
+            let list = view.list();
+            list.folded(80)
+                .iter()
+                .map(|row| text_in(list.cells(row)))
+                .collect()
+        })
+    }
+}
+
+#[gpui::test]
+fn comments_that_fill_more_than_a_page_are_all_read(cx: &mut TestAppContext) {
+    let site = Site::with(long_thread());
+    let mut client = live(&site, cx);
+    site.gets_comments(61..=160);
+    client.wait_for_an_update();
+    assert_eq!(client.whole_list(), numbered(38..=160));
+    assert_eq!(
+        site.sent_since_entering(),
+        [one_update(), PAGE_UP.repeat(4)].concat()
+    );
+}
+
+#[gpui::test]
+fn a_full_page_of_new_comments_without_a_gap_needs_no_other_key(cx: &mut TestAppContext) {
+    let site = Site::with(long_thread());
+    let mut client = live(&site, cx);
+    site.gets_comments(61..=83);
+    client.wait_for_an_update();
+    assert_eq!(client.whole_list(), numbered(38..=83));
+    assert_eq!(site.sent_since_entering(), one_update());
+}
+
+#[gpui::test]
+fn the_pages_of_a_gap_appear_all_at_once(cx: &mut TestAppContext) {
+    let site = Site::with(long_thread());
+    let mut client = live(&site, cx);
+    client.resize_the_window(800.0, 300.0);
+    client.key("home");
+    client.key("down");
+    let (all, in_sight) = (client.whole_list(), client.listed());
+    site.gets_comments(61..=120);
+    site.stops_answering();
+    client.pass(INTERVAL);
+    for key in [LEFT, RIGHT, END, PAGE_UP] {
+        assert_eq!(client.whole_list(), all);
+        let answer = {
+            let mut pager = site.pager.lock().unwrap();
+            pager.answers = true;
+            let answer = pager.answer(key);
+            pager.answers = false;
+            answer
+        };
+        client.page_gets(&answer);
+    }
+    assert_eq!(client.whole_list(), all);
+    let answer = {
+        site.answers_again();
+        site.pager.lock().unwrap().answer(PAGE_UP)
+    };
+    client.page_gets(&answer);
+    assert_eq!(client.whole_list(), numbered(38..=120));
+    assert_eq!(client.listed(), in_sight);
+}
+
+#[gpui::test]
+fn ten_pages_are_the_most_that_are_read_back(cx: &mut TestAppContext) {
+    for (new, pages, skipped) in [(243, 10, None), (244, 0, Some(221)), (1000, 0, Some(977))] {
+        let site = Site::with(long_thread());
+        let mut client = live(&site, cx);
+        site.gets_comments(61..=60 + new);
+        client.wait_for_an_update();
+        let expected = match skipped {
+            None => numbered(38..=60 + new),
+            Some(lines) => [
+                numbered(38..=60),
+                vec![format!("略過 {lines} 列")],
+                numbered(38 + new..=60 + new),
+            ]
+            .concat(),
+        };
+        assert_eq!(client.whole_list(), expected, "{new}");
+        assert_eq!(site.got(PAGE_UP), pages, "{new}");
+        site.gets_comments(61 + new..=61 + new);
+        client.wait_for_an_update();
+        assert_eq!(
+            client.whole_list(),
+            [expected, numbered(61 + new..=61 + new)].concat()
+        );
+    }
+}
+
+#[gpui::test]
+fn comments_folded_by_the_site_are_read_back_too(cx: &mut TestAppContext) {
+    let site = Site::with(long_thread());
+    let mut client = live(&site, cx);
+    let line = |number: usize| {
+        let start = format!("{number:-<78}");
+        (
+            vec![format!("{start}\x1b[0;1;37m\\\x1b[m"), "end".to_owned()],
+            format!("{start}end"),
+        )
+    };
+    let (sent, shown): (Vec<_>, Vec<_>) = (1..=40).map(line).unzip();
+    site.pager.lock().unwrap().lines.extend(sent);
+    client.wait_for_an_update();
+    let folded: Vec<String> = shown
+        .iter()
+        .flat_map(|text| [text[..80].to_owned(), text[80..].to_owned()])
+        .collect();
+    assert_eq!(client.whole_list(), [numbered(38..=60), folded].concat());
+    assert!(site.got(PAGE_DOWN) > 0);
+}
+
+#[gpui::test]
+fn an_edited_article_neither_repeats_nor_loses_comments(cx: &mut TestAppContext) {
+    for new in [0, 5, 50] {
+        for lines in [-35_isize, -1, 1, 30] {
+            let site = Site::with(long_thread());
+            let mut client = live(&site, cx);
+            {
+                let mut pager = site.pager.lock().unwrap();
+                if lines < 0 {
+                    pager.lines.drain(3..3 + lines.unsigned_abs());
+                } else {
+                    let added = (0..lines).map(|line| vec![format!("added {line}")]);
+                    pager.lines.splice(3..3, added);
+                }
+            }
+            site.gets_comments(61..=60 + new);
+            client.wait_for_an_update();
+            assert_eq!(
+                client.whole_list(),
+                numbered(38..=60 + new),
+                "{lines} lines, {new} new"
+            );
+        }
+    }
+}
+
+#[gpui::test]
+fn an_article_that_fits_nowhere_is_marked_as_changed(cx: &mut TestAppContext) {
+    let site = Site::with(long_thread());
+    let mut client = live(&site, cx);
+    {
+        let mut pager = site.pager.lock().unwrap();
+        let start = pager.lines.len() - 60;
+        pager.lines.truncate(start);
+    }
+    site.gets_comments(101..=130);
+    client.wait_for_an_update();
+    assert_eq!(
+        client.whole_list(),
+        [
+            numbered(38..=60),
+            vec!["文章有變動".to_owned()],
+            numbered(108..=130)
+        ]
+        .concat()
+    );
 }

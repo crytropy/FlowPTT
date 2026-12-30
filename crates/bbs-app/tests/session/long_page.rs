@@ -102,7 +102,7 @@ impl Pager {
     }
 
     fn is_at_the_end(&self) -> bool {
-        let rows: usize = self.lines[self.top..].iter().map(Vec::len).sum();
+        let rows: usize = self.lines.iter().skip(self.top).map(Vec::len).sum();
         rows <= ROWS_OF_TEXT
     }
 

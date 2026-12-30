@@ -7,7 +7,7 @@ use gpui::{
 
 use crate::{
     article_reader::LastPage,
-    comment_list::{CommentList, FoldedRow},
+    comment_list::{CommentList, FoldedRow, Gap},
     glide::Glide,
     grid_element::{Part, underline_links},
     grid_placement::{GridPlacement, Room},
@@ -86,8 +86,8 @@ impl CommentListView {
         cx.notify();
     }
 
-    pub fn go_on_with(&mut self, article: &LongPage, cx: &mut Context<Self>) {
-        self.list.go_on_with(article);
+    pub fn go_on_with(&mut self, article: &LongPage, gap: Option<Gap>, cx: &mut Context<Self>) {
+        self.list.go_on_with(article, gap);
         self.fold();
         cx.notify();
     }
