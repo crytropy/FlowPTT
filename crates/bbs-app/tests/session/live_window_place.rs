@@ -1,4 +1,6 @@
 use bbs_app::close_prompt::{CLOSE_BUTTON, KEEP_OPEN_BUTTON, PROMPT};
+use bbs_app::comment_box::{ARROW_BUTTON, BOO_BUTTON, COMMENT_FIELD, PUSH_BUTTON};
+use bbs_app::comment_list_view::COMMENT_LIST;
 use bbs_app::live_mode::PAUSE_BUTTON;
 use bbs_app::live_window::LIVE_MODE_BUTTON;
 use bbs_app::passwords::Passwords;
@@ -180,19 +182,26 @@ fn an_article_without_a_header_leaves_the_window_as_it_was(cx: &mut TestAppConte
 }
 
 #[gpui::test]
-fn the_way_out_of_live_mode_is_inside_the_window_at_every_size(cx: &mut TestAppContext) {
+fn the_comment_field_and_the_buttons_are_inside_the_window_at_every_size(cx: &mut TestAppContext) {
     let site = Site::with(long_thread());
     let mut reader = Reader::of_a_thread(&site, "", cx);
     reader.enter();
     for (width, height) in [(360.0, 600.0), (240.0, 200.0)] {
         reader.client.resize_the_window(width, height);
-        let button = reader.client.cx.debug_bounds(LIVE_MODE_BUTTON).unwrap();
-        let pause = reader.client.cx.debug_bounds(PAUSE_BUTTON).unwrap();
-        for button in [button, pause] {
-            assert!(
-                button.left() >= px(0.0) && button.right() <= px(width),
-                "{button:?} in a window {width} wide"
-            );
+        for what in [
+            COMMENT_LIST,
+            COMMENT_FIELD,
+            PUSH_BUTTON,
+            BOO_BUTTON,
+            ARROW_BUTTON,
+            PAUSE_BUTTON,
+            LIVE_MODE_BUTTON,
+        ] {
+            let place = reader.client.cx.debug_bounds(what).expect(what);
+            println!("{what}: {place:?} in {width}x{height}");
+            assert!(place.size.width > px(0.0) && place.size.height > px(0.0));
+            assert!(place.left() >= px(0.0) && place.right() <= px(width));
+            assert!(place.top() >= px(0.0) && place.bottom() <= px(height));
         }
     }
 }
