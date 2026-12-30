@@ -4,6 +4,7 @@ use bbs_screen::{Cell, Cells, Position, Row};
 
 use crate::article_page::{ArticlePage, Place, PlacedRow, ROWS_OF_TEXT, text_of};
 use crate::picture_address::{PictureAddress, addresses_in};
+use crate::web_address::{RowOfALine, WebLink, links_in_a_line};
 
 const NUMBER_OF_THE_FIRST_ROW: usize = 1 << 24;
 
@@ -222,6 +223,36 @@ impl LongPage {
             }
         }
         links
+    }
+
+    pub fn web_links_around(&self, first: usize, last: usize) -> Vec<WebLink> {
+        let index = |number: usize| number.saturating_sub(self.first_number);
+        let is_a_later_part = |row: &PlacedRow| row.place.part > 0;
+        let (first, end) = (index(first), (index(last) + 1).min(self.rows.len()));
+        let first = (0..=first)
+            .rev()
+            .find(|index| !self.rows.get(*index).is_some_and(is_a_later_part))
+            .unwrap_or(0);
+        let end = (end..self.rows.len())
+            .find(|index| !is_a_later_part(&self.rows[*index]))
+            .unwrap_or(self.rows.len());
+        let rows: Vec<(usize, RowOfALine)> = (first..end)
+            .map(|index| {
+                let row = &self.rows[index];
+                let part = RowOfALine {
+                    number: self.first_number + index,
+                    cells: &row.cells,
+                    goes_on_below: row.goes_on_below,
+                };
+                (row.place.line, part)
+            })
+            .collect();
+        rows.chunk_by(|(one, _), (other, _)| one == other)
+            .flat_map(|line| {
+                let parts: Vec<_> = line.iter().map(|(_, part)| *part).collect();
+                links_in_a_line(&parts)
+            })
+            .collect()
     }
 
     pub fn row(&self, number: usize) -> Option<&Row> {

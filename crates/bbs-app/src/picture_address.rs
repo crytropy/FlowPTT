@@ -1,5 +1,7 @@
 use gpui::http_client::Url;
 
+use crate::web_address::addresses_in_text;
+
 const HOSTS: [&str; 7] = [
     "i.imgur.com",
     "imgur.com",
@@ -12,7 +14,6 @@ const HOSTS: [&str; 7] = [
 const PICTURES: [&str; 5] = ["jpg", "jpeg", "png", "gif", "webp"];
 const LENGTHS_OF_IMGUR_NAMES: [usize; 2] = [5, 7];
 const SHOWN_INSTEAD_OF_A_MISSING_PICTURE: &str = "https://i.imgur.com/removed.png";
-const AFTER_AN_ADDRESS: [char; 8] = ['.', ',', ';', ':', '!', '?', ')', ']'];
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct PictureAddress(Url);
@@ -60,27 +61,11 @@ pub fn addresses_in(text: &str, goes_on_below: bool) -> Vec<PictureAddress> {
     } else {
         text
     };
-    let mut addresses = Vec::new();
-    let mut rest = text;
-    while let Some(start) = rest.find("http") {
-        rest = &rest[start..];
-        let end = rest
-            .find(|character: char| {
-                !character.is_ascii_graphic() || matches!(character, '<' | '>' | '"' | '\\')
-            })
-            .unwrap_or(rest.len());
-        let next = rest["http".len()..end]
-            .find("http")
-            .map_or(end, |at| at + "http".len());
-        let is_cut = goes_on_below && next == rest.len();
-        if !is_cut {
-            addresses.extend(PictureAddress::written_as(
-                rest[..next].trim_end_matches(AFTER_AN_ADDRESS),
-            ));
-        }
-        rest = &rest[next..];
-    }
-    addresses
+    addresses_in_text(text)
+        .into_iter()
+        .filter(|address| !(goes_on_below && address.end == text.len()))
+        .filter_map(|address| PictureAddress::written_as(&text[address]))
+        .collect()
 }
 
 fn over_https(mut url: Url) -> Option<Url> {

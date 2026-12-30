@@ -66,6 +66,7 @@ mod system_menu;
 pub mod titled_window;
 pub mod typing_trial;
 pub mod upstream;
+pub mod web_address;
 pub mod web_client;
 #[cfg(windows)]
 mod win32_handle;

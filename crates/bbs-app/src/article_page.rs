@@ -147,7 +147,7 @@ fn is_the_line_under_the_header(row: &Row, place: Place) -> bool {
         })
 }
 
-fn has_a_wrap_mark(row: &Row) -> bool {
+pub fn has_a_wrap_mark(row: &Row) -> bool {
     last_character(row).is_some_and(|(column, cell)| {
         column >= FIRST_COLUMN_OF_A_WRAP_MARK
             && cell.glyph == Glyph::Narrow('\\')

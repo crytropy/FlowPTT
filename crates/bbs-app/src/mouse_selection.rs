@@ -90,6 +90,12 @@ impl MouseSelection {
         self.press = Some(Press { point, cell });
     }
 
+    fn clicked_cell(&self) -> Option<Position> {
+        self.press
+            .filter(|_| self.selected.is_none())
+            .map(|press| press.cell)
+    }
+
     fn release(&mut self) {
         self.press = None;
     }
@@ -153,7 +159,15 @@ pub fn follow_the_mouse(
         let grid = grid.clone();
         move |event: &MouseUpEvent, phase, _, cx| {
             if phase.capture() && event.button == MouseButton::Left {
-                grid.update(cx, |grid, _| grid.mouse_selection.release());
+                grid.update(cx, |grid, cx| {
+                    let released_on = grid.cell_under(event.position, placement, cx);
+                    if let Some(cell) = grid.mouse_selection.clicked_cell()
+                        && cell == released_on
+                    {
+                        grid.open_link_at(cell, cx);
+                    }
+                    grid.mouse_selection.release();
+                });
             }
         }
     });

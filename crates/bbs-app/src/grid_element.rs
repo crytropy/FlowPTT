@@ -1,11 +1,11 @@
 use std::collections::HashMap;
 
-use bbs_screen::{DEFAULT_BACKGROUND, ROWS};
+use bbs_screen::{DEFAULT_BACKGROUND, Position, ROWS, Row};
 use gpui::{
-    AnyElement, App, AvailableSpace, Bounds, ContentMask, Element, ElementId, ElementInputHandler,
-    Entity, Focusable, FontId, GlobalElementId, Hitbox, HitboxBehavior, Hsla, InspectorElementId,
-    LayoutId, PathBuilder, Pixels, ShapedGlyph, Style, TextRun as GpuiTextRun, Window, fill, point,
-    px, relative, rgba, size,
+    AnyElement, App, AvailableSpace, Bounds, ContentMask, CursorStyle, Element, ElementId,
+    ElementInputHandler, Entity, Focusable, FontId, GlobalElementId, Hitbox, HitboxBehavior, Hsla,
+    InspectorElementId, LayoutId, PathBuilder, Pixels, ShapedGlyph, Style, TextRun as GpuiTextRun,
+    Window, fill, point, px, relative, rgba, size,
 };
 
 use crate::article_page::ROWS_OF_TEXT;
@@ -18,6 +18,7 @@ use crate::paint_plan::{
     PaintPlan, PaintedShape, PixelRect, PlacedCharacter, RoundedCorner, Shape, TextRun, Visible,
 };
 use crate::picture_element::PlacedPicture;
+use crate::web_address::WebLink;
 
 const CIRCLE_BEZIER_RATIO: f32 = 0.552_284_8;
 const MASK_INSET_THAT_SURVIVES_OUTWARD_ROUNDING: f32 = 0.25;
@@ -69,6 +70,28 @@ impl GridElement {
     }
 }
 
+fn underline_links<'a>(
+    plan: &mut PaintPlan,
+    rows: impl Iterator<Item = (usize, usize, &'a Row)>,
+    links: &[WebLink],
+    placement: GridPlacement,
+) -> Vec<Bounds<Pixels>> {
+    let mut areas = Vec::new();
+    for (on_screen, number, cells) in rows {
+        let places = links.iter().flat_map(|link| &link.places);
+        for (_, columns) in places.filter(|(row, _)| *row == number) {
+            plan.underline(cells, on_screen, columns.clone(), placement.metrics);
+            let first = Position {
+                row: on_screen,
+                column: columns.start,
+            };
+            let area = placement.metrics.cells_rect(first, columns.len() as i32);
+            areas.push(placement.bounds(area));
+        }
+    }
+    areas
+}
+
 fn whole_page() -> [RowInSight; ROWS] {
     std::array::from_fn(|row| RowInSight {
         on_screen: row,
@@ -82,6 +105,7 @@ pub struct PreparedGrid {
     pictures: Vec<AnyElement>,
     text_area: Bounds<Pixels>,
     hitbox: Hitbox,
+    links: Vec<Hitbox>,
 }
 
 struct Part {
@@ -143,12 +167,20 @@ impl Element for GridElement {
             width: metrics.grid_width(),
             height: metrics.line_height * ROWS_OF_TEXT as i32,
         });
+        let links = view.web_links(cx);
+        let link_areas;
         let parts =
             match view.long_page(cx) {
                 None => vec![Part {
                     placement,
                     visible_in: None,
-                    plan: PaintPlan::new(look.palette, &page, metrics, self.visible),
+                    plan: {
+                        let mut plan = PaintPlan::new(look.palette, &page, metrics, self.visible);
+                        let rows = page.rows().iter().enumerate();
+                        let rows = rows.map(|(row, cells)| (row, row, cells));
+                        link_areas = underline_links(&mut plan, rows, &links, placement);
+                        plan
+                    },
                     highlight: view.mouse_selection.highlight(
                         page.as_ref(),
                         &whole_page(),
@@ -162,11 +194,17 @@ impl Element for GridElement {
                         .iter()
                         .filter_map(|row| Some((row.on_screen, long.row(row.number)?)));
                     let status_row = [(ROWS_OF_TEXT, &page.rows()[ROWS_OF_TEXT])];
+                    let moved = placement.moved_up(hidden as i32);
+                    let mut plan = PaintPlan::of_rows(rows, metrics, self.visible);
+                    let rows = in_sight
+                        .iter()
+                        .filter_map(|row| Some((row.on_screen, row.number, long.row(row.number)?)));
+                    link_areas = underline_links(&mut plan, rows, &links, moved);
                     vec![
                         Part {
-                            placement: placement.moved_up(hidden as i32),
+                            placement: moved,
                             visible_in: Some(text_area),
-                            plan: PaintPlan::of_rows(rows, metrics, self.visible),
+                            plan,
                             highlight: view.mouse_selection.highlight(long, &in_sight, metrics),
                         },
                         Part {
@@ -181,12 +219,17 @@ impl Element for GridElement {
             };
         let placed = view.pictures_in_sight(placement, cx);
         let hitbox = window.insert_hitbox(bounds, HitboxBehavior::Normal);
+        let links = link_areas
+            .into_iter()
+            .map(|area| window.insert_hitbox(area.intersect(&bounds), HitboxBehavior::Normal))
+            .collect();
         PreparedGrid {
             placement,
             parts,
             pictures: self.prepaint_pictures(placed, text_area, window, cx),
             text_area,
             hitbox,
+            links,
         }
     }
 
@@ -202,6 +245,7 @@ impl Element for GridElement {
             pictures,
             text_area,
             hitbox,
+            links,
         }: &mut PreparedGrid,
         window: &mut Window,
         cx: &mut App,
@@ -221,6 +265,9 @@ impl Element for GridElement {
             );
         }
         follow_the_mouse(&self.typed_into, *placement, hitbox.clone(), window);
+        for link in links {
+            window.set_cursor_style(CursorStyle::PointingHand, link);
+        }
         let look = self.typed_into.read(cx).look().clone();
         window.paint_quad(fill(bounds, look.hsla(DEFAULT_BACKGROUND)));
         for part in parts {
@@ -253,6 +300,9 @@ impl Part {
         }
         for run in &self.plan.text_runs {
             painter.paint_text_run(run, window);
+        }
+        for (line, color) in &self.plan.underlines {
+            window.paint_quad(fill(placement.bounds(*line), hsla(*color)));
         }
         for rect in &self.highlight {
             window.paint_quad(fill(placement.bounds(*rect), rgba(HIGHLIGHT_RGBA)));
