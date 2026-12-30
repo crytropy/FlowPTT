@@ -84,7 +84,7 @@ impl Client<'_> {
         GridPlacement::filling(FONT_SIZE, bounds, scale_factor).0
     }
 
-    fn turn_the_wheel_over_the_list(&mut self, lines: f32) {
+    pub(crate) fn turn_the_wheel_over_the_list(&mut self, lines: f32) {
         let position = self.cx.debug_bounds(COMMENT_LIST).unwrap().center();
         self.cx.simulate_event(ScrollEvent {
             position,

@@ -1,13 +1,14 @@
 use std::time::{Duration, Instant};
 
 use bbs_app::article_page::text_in;
+use bbs_app::comment_list_view::NEW_COMMENTS_BUTTON;
 use bbs_app::grid_view::PATIENCE;
 use bbs_app::live_mode::PAUSE_BUTTON;
 use bbs_app::live_window::{LIVE_MODE_BUTTON, LIVE_MODE_ENDED_NOTICE};
 use bbs_app::session::ConnectionStatus;
 use gpui::TestAppContext;
 
-use crate::live_mode::{comment, live, long_thread, numbered};
+use crate::live_mode::{comment, live, long_thread, numbered, thread};
 use crate::long_page::{SERIES, Site};
 use crate::{Client, LONG_ENOUGH_TO_NOTICE_UNWANTED_ACTIVITY, TIMEOUT};
 
@@ -492,4 +493,84 @@ fn an_article_that_fits_nowhere_is_marked_as_changed(cx: &mut TestAppContext) {
         ]
         .concat()
     );
+}
+
+fn live_in_a_low_window<'a>(site: &Site, cx: &'a mut TestAppContext) -> Client<'a> {
+    let mut client = live(site, cx);
+    client.resize_the_window(800.0, 300.0);
+    client
+}
+
+#[gpui::test]
+fn new_comments_leave_the_ones_being_read_in_place(cx: &mut TestAppContext) {
+    let site = Site::with(long_thread());
+    let mut client = live_in_a_low_window(&site, cx);
+    client.key("pageup");
+    let in_sight = client.listed();
+    assert!(!client.shows(NEW_COMMENTS_BUTTON));
+    for (new, notice) in [(61..=61, "↓ 1 則新推文"), (62..=63, "↓ 3 則新推文")] {
+        site.gets_comments(new);
+        client.wait_for_an_update();
+        assert_eq!(client.listed(), in_sight);
+        assert!(client.shows(notice));
+    }
+    site.pager
+        .lock()
+        .unwrap()
+        .lines
+        .push(vec!["the author adds a line".to_owned()]);
+    client.wait_for_an_update();
+    assert!(client.shows("↓ 3 則新推文"));
+}
+
+#[gpui::test]
+fn going_back_to_the_bottom_follows_new_comments_again(cx: &mut TestAppContext) {
+    let site = Site::with(long_thread());
+    let mut client = live_in_a_low_window(&site, cx);
+    let mut last = 60;
+    for way in ["button", "end", "pagedown", "wheel"] {
+        client.key("pageup");
+        last += 1;
+        site.gets_comments(last..=last);
+        client.wait_for_an_update();
+        assert!(client.shows(NEW_COMMENTS_BUTTON), "{way}");
+        match way {
+            "button" => client.click(NEW_COMMENTS_BUTTON),
+            "wheel" => client.turn_the_wheel_over_the_list(-50.0),
+            "pagedown" => {
+                client.key("pagedown");
+                client.key("pagedown");
+            }
+            key => client.key(key),
+        }
+        assert!(!client.shows(NEW_COMMENTS_BUTTON), "{way}");
+        assert_eq!(client.listed().last(), numbered(last..=last).last());
+        last += 1;
+        site.gets_comments(last..=last);
+        client.wait_for_an_update();
+        assert!(!client.shows(NEW_COMMENTS_BUTTON), "{way}");
+        assert_eq!(client.listed().last(), numbered(last..=last).last());
+    }
+}
+
+#[gpui::test]
+fn a_list_at_the_bottom_stays_there_in_a_window_of_another_size(cx: &mut TestAppContext) {
+    let site = Site::with(long_thread());
+    let mut client = live_in_a_low_window(&site, cx);
+    for (width, height) in [(200.0, 400.0), (900.0, 250.0), (400.0, 700.0)] {
+        client.resize_the_window(width, height);
+        let last = client.listed().pop().unwrap();
+        assert!(numbered(60..=60)[0].ends_with(&last), "{width}x{height}");
+    }
+}
+
+#[gpui::test]
+fn a_key_up_in_a_list_that_fits_keeps_following(cx: &mut TestAppContext) {
+    let site = Site::with(thread((1..=3).map(comment)));
+    let mut client = live(&site, cx);
+    client.key("up");
+    site.gets_comments(4..=40);
+    client.wait_for_an_update();
+    assert!(!client.shows(NEW_COMMENTS_BUTTON));
+    assert_eq!(client.listed().last(), numbered(40..=40).last());
 }

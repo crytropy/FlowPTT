@@ -4,9 +4,14 @@ use gpui::{
     InteractiveElement, IntoElement, KeystrokeEvent, MouseButton, MouseDownEvent, MouseUpEvent,
     ParentElement, Pixels, Render, Styled, Subscription, Window, canvas, div,
 };
+use gpui_kit::component::{
+    Sizable,
+    button::{Button, ButtonVariants},
+};
 
 use crate::{
     article_reader::LastPage,
+    bundled_font,
     comment_list::{CommentList, FoldedRow, Gap},
     glide::Glide,
     grid_element::{Part, underline_links},
@@ -19,6 +24,7 @@ use crate::{
 };
 
 pub const COMMENT_LIST: &str = "comment-list";
+pub const NEW_COMMENTS_BUTTON: &str = "new-comments";
 pub const FONT_SIZE: u16 = 16;
 
 pub struct CommentListView {
@@ -29,6 +35,7 @@ pub struct CommentListView {
     room: Room,
     top: f64,
     stays_at_the_bottom: bool,
+    new_comments_below: usize,
     glide: Glide,
     pressed_link: Option<String>,
     _follows_the_grid: Subscription,
@@ -59,6 +66,7 @@ impl CommentListView {
             },
             top: 0.0,
             stays_at_the_bottom: true,
+            new_comments_below: 0,
             glide: Glide::default(),
             pressed_link: None,
         };
@@ -87,7 +95,7 @@ impl CommentListView {
     }
 
     pub fn go_on_with(&mut self, article: &LongPage, gap: Option<Gap>, cx: &mut Context<Self>) {
-        self.list.go_on_with(article, gap);
+        self.new_comments_below += self.list.go_on_with(article, gap);
         self.fold();
         cx.notify();
     }
@@ -116,6 +124,10 @@ impl CommentListView {
 
     fn settle(&mut self, top: f64) {
         let lowest = self.lowest_top();
+        self.stays_at_the_bottom |= top >= lowest;
+        if self.stays_at_the_bottom {
+            self.new_comments_below = 0;
+        }
         self.top = if self.stays_at_the_bottom {
             lowest
         } else {
@@ -166,6 +178,30 @@ impl CommentListView {
             _ => return,
         };
         self.scroll_to(top, cx);
+    }
+
+    fn new_comments_button(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let label = format!("↓ {} 則新推文", self.new_comments_below);
+        let selector = label.clone();
+        div()
+            .absolute()
+            .bottom_2()
+            .w_full()
+            .flex()
+            .justify_center()
+            .font_family(bundled_font::FAMILY)
+            .child(
+                div().debug_selector(move || selector).child(
+                    Button::new(NEW_COMMENTS_BUTTON)
+                        .small()
+                        .primary()
+                        .label(label)
+                        .debug_selector(|| NEW_COMMENTS_BUTTON.to_owned())
+                        .on_click(
+                            cx.listener(|this, _, _, cx| this.scroll_to(this.lowest_top(), cx)),
+                        ),
+                ),
+            )
     }
 
     fn prepare(
@@ -279,7 +315,9 @@ impl Render for CommentListView {
             window.request_animation_frame();
         }
         let (prepared, painted) = (cx.entity(), cx.entity());
+        let new_comments = (self.new_comments_below > 0).then(|| self.new_comments_button(cx));
         div()
+            .relative()
             .track_focus(&self.focus)
             .debug_selector(|| COMMENT_LIST.to_owned())
             .size_full()
@@ -291,5 +329,6 @@ impl Render for CommentListView {
                 )
                 .size_full(),
             )
+            .children(new_comments)
     }
 }

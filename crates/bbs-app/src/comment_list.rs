@@ -30,6 +30,7 @@ pub struct CommentList {
 struct ArticleLine {
     number: usize,
     text: String,
+    is_comment: bool,
     shown: Vec<Cell>,
 }
 
@@ -80,7 +81,7 @@ impl CommentList {
         })
     }
 
-    pub fn go_on_with(&mut self, article: &LongPage, gap: Option<Gap>) {
+    pub fn go_on_with(&mut self, article: &LongPage, gap: Option<Gap>) -> usize {
         let lines = article_lines(article.rows_of_comments());
         let known = match gap {
             Some(gap) => {
@@ -89,8 +90,11 @@ impl CommentList {
             }
             None => self.lines_known_in(&lines, article).unwrap_or(0),
         };
-        self.add(&lines[known..]);
+        let new = &lines[known..];
+        self.add(new);
+        let new_comments = new.iter().filter(|line| line.is_comment).count();
         self.remember(lines, article);
+        new_comments
     }
 
     fn add(&mut self, lines: &[ArticleLine]) {
@@ -195,10 +199,18 @@ fn places_on(
 fn article_lines<'a>(rows: impl Iterator<Item = &'a PlacedRow>) -> Vec<ArticleLine> {
     let rows: Vec<&PlacedRow> = rows.collect();
     rows.chunk_by(|one, other| one.place.line == other.place.line)
-        .map(|parts| ArticleLine {
-            number: parts[0].place.line,
-            text: parts.iter().map(|part| text_of(&part.cells)).collect(),
-            shown: shown_line(parts),
+        .map(|parts| {
+            let comment = match parts {
+                [row] => read_comment(&row.cells),
+                _ => None,
+            };
+            ArticleLine {
+                number: parts[0].place.line,
+                text: parts.iter().map(|part| text_of(&part.cells)).collect(),
+                is_comment: comment.is_some(),
+                shown: comment
+                    .map_or_else(|| dimmed(parts), |comment| comment.cells_before_the_time),
+            }
         })
         .collect()
 }
@@ -250,16 +262,6 @@ fn dim_cells(text: &str) -> Vec<Cell> {
             glyphs.into_iter().map(|glyph| Cell { glyph, style: DIM })
         })
         .collect()
-}
-
-fn shown_line(parts: &[&PlacedRow]) -> Vec<Cell> {
-    match parts {
-        [row] => match read_comment(&row.cells) {
-            Some(comment) => comment.cells_before_the_time,
-            None => dimmed(parts),
-        },
-        _ => dimmed(parts),
-    }
 }
 
 fn dimmed(parts: &[&PlacedRow]) -> Vec<Cell> {
