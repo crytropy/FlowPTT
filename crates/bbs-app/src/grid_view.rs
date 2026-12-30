@@ -3,13 +3,13 @@ use std::{borrow::Cow, ops::Range, time::Duration};
 use bbs_screen::{Cell, Cells, DEFAULT_BACKGROUND, Position, ROWS, ScreenModel, Selection};
 use gpui::{
     App, Bounds, ClipboardItem, Context, ElementInputHandler, Entity, EntityInputHandler,
-    FocusHandle, Focusable, InteractiveElement, IntoElement, KeyDownEvent, KeystrokeEvent,
-    ParentElement, Pixels, Point, Render, Styled, Subscription, Task, UTF16Selection, Window,
-    canvas, deferred, div, prelude::FluentBuilder,
+    FocusHandle, Focusable, InteractiveElement, IntoElement, KeyDownEvent, Keystroke,
+    KeystrokeEvent, ParentElement, Pixels, Point, Render, Styled, Subscription, Task,
+    UTF16Selection, Window, canvas, deferred, div, prelude::FluentBuilder,
 };
 
 use crate::{
-    article_page::{ROWS_OF_TEXT, text_of},
+    article_page::ROWS_OF_TEXT,
     article_reader::{ArticleReader, Pressed, ScrollKey},
     blinking::Blinking,
     composition::Composition,
@@ -29,6 +29,7 @@ pub const INITIAL_HEIGHT: f32 = 720.0;
 pub const GRID: &str = "grid";
 
 pub const PATIENCE: Duration = Duration::from_secs(5);
+pub const PATIENCE_WITH_A_KEY: Duration = Duration::from_secs(1);
 
 const ABOVE_EVERY_FIELD: usize = usize::MAX;
 
@@ -44,7 +45,11 @@ impl Cells for Surface<'_> {
     fn cell(&self, position: Position) -> Cell {
         match self.long {
             Some(long) => long.cell(position),
-            None => self.page.cell(position),
+            None => self
+                .page
+                .rows()
+                .get(position.row)
+                .map_or(Cell::BLANK, |row| row[position.column]),
         }
     }
 }
@@ -64,8 +69,10 @@ pub struct GridView {
     reader: ArticleReader,
     glide: Glide,
     patience: Option<Task<()>>,
+    patience_with_a_key: Option<Task<()>>,
+    article_with_the_selection: Option<usize>,
     _sees_keys_before_shortcuts: Subscription,
-    _follows_the_page: Subscription,
+    _follows_the_site: Subscription,
 }
 
 impl GridView {
@@ -73,12 +80,14 @@ impl GridView {
         let this = cx.weak_entity();
         let mut view = Self {
             blinking: Blinking::new(model.read(cx).cursor()),
-            _follows_the_page: cx.observe(&model, |this, _, cx| this.follow_the_site(cx)),
+            _follows_the_site: cx.observe(&model, |this, _, cx| this.follow_the_site(cx)),
             model,
             look: Look::default(),
             reader: ArticleReader::default(),
             glide: Glide::default(),
             patience: None,
+            patience_with_a_key: None,
+            article_with_the_selection: None,
             focus: cx.focus_handle(),
             on_typed: None,
             encoding: None,
@@ -188,7 +197,7 @@ impl GridView {
             cx.background_executor().timer(PATIENCE).await;
             let _ = this.update(cx, |this, cx| {
                 let page = this.model.clone();
-                this.reader.stop_waiting(page.read(cx));
+                this.reader.stop_waiting_for_a_page(page.read(cx));
                 this.follow_page(cx);
             });
         }));
@@ -198,9 +207,21 @@ impl GridView {
         self.reader.site_gets(bytes);
         self.glide.stop();
         if self.reader.long_page().is_some() {
-            self.start_waiting(cx);
+            self.patience_with_a_key = Some(cx.spawn(async move |this, cx| {
+                cx.background_executor().timer(PATIENCE_WITH_A_KEY).await;
+                let _ = this.update(cx, |this, _| this.reader.stop_waiting_for_an_answer());
+            }));
             self.follow_page(cx);
         }
+    }
+
+    fn scrolls_with(
+        &mut self,
+        keystroke: &Keystroke,
+        bytes: &[u8],
+        cx: &mut Context<Self>,
+    ) -> bool {
+        keys::scroll_key(keystroke).is_some_and(|key| self.press_scroll_key(key, bytes, cx))
     }
 
     fn press_scroll_key(&mut self, key: ScrollKey, bytes: &[u8], cx: &mut Context<Self>) -> bool {
@@ -249,18 +270,6 @@ impl GridView {
         }
     }
 
-    pub fn shown_lines(&self, cx: &App) -> Vec<String> {
-        let page = self.shown_page(cx);
-        let Some((long, top)) = self.long_page(cx) else {
-            return page.rows().iter().map(text_of).collect();
-        };
-        let first = top.round() as usize;
-        (first..first + ROWS_OF_TEXT)
-            .map(|number| long.row(number).map(text_of).unwrap_or_default())
-            .chain([text_of(&page.rows()[ROWS_OF_TEXT])])
-            .collect()
-    }
-
     fn follow_page(&mut self, cx: &mut Context<Self>) {
         let page = self.shown_page(cx);
         let cursor = page.cursor();
@@ -272,7 +281,11 @@ impl GridView {
             ),
             None => has_blinking_text(page.rows()),
         };
-        if !self.mouse_selection.is_still_on(&self.surface(cx)) {
+        let article = self.reader.shown_article();
+        if self.article_with_the_selection != article
+            || !self.mouse_selection.is_still_on(&self.surface(cx))
+        {
+            self.article_with_the_selection = article;
             self.mouse_selection = MouseSelection::default();
         }
         self.blinking.follow(cursor, text_blinks, Self::blink, cx);
@@ -290,6 +303,7 @@ impl GridView {
         self.reader = ArticleReader::default();
         self.glide.stop();
         self.patience = None;
+        self.patience_with_a_key = None;
         self.text_input_is_busy = false;
         if self.composition.is_some() {
             self.set_composition(None, cx);
@@ -339,12 +353,8 @@ impl GridView {
         }
         if let Some(bytes) = keys::bytes_for_key(&event.keystroke) {
             cx.stop_propagation();
-            if self.composition.is_none() {
-                let scrolled = keys::scroll_key(&event.keystroke)
-                    .is_some_and(|key| self.press_scroll_key(key, &bytes, cx));
-                if !scrolled {
-                    self.send(TextToSend::all(bytes), cx);
-                }
+            if self.composition.is_none() && !self.scrolls_with(&event.keystroke, &bytes, cx) {
+                self.send(TextToSend::all(bytes), cx);
             }
         }
     }
@@ -354,9 +364,7 @@ impl GridView {
             Some(CharacterKey::Typed(_)) if self.composition.is_some() => cx.stop_propagation(),
             Some(CharacterKey::Typed(text)) if !self.text_input_is_busy => {
                 cx.stop_propagation();
-                let scrolled = keys::scroll_key(&event.keystroke)
-                    .is_some_and(|key| self.press_scroll_key(key, text.as_bytes(), cx));
-                if !scrolled {
+                if !self.scrolls_with(&event.keystroke, text.as_bytes(), cx) {
                     let encoding = self.encoding(cx);
                     self.send(keys::text_to_send(&text, encoding), cx);
                 }

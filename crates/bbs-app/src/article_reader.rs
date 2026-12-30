@@ -1,12 +1,12 @@
 use bbs_screen::ScreenModel;
 
 use crate::{
-    article_page::{ArticlePage, PageRead, Place, ROWS_OF_TEXT, read_page, text_of},
+    article_page::{
+        ArticlePage, PageRead, Place, ROWS_OF_TEXT, has_an_article_status, read_page, text_of,
+    },
+    keys::{END, HOME, PAGE_DOWN, PAGE_UP},
     long_page::{Expected, Joining, LongPage},
 };
-
-pub const PAGE_DOWN: &[u8] = b"\x1b[6~";
-pub const PAGE_UP: &[u8] = b"\x1b[5~";
 
 const FIRST_CHARACTER_OF_LISTS_AND_MENUS: char = '【';
 const ROWS_PER_PAGE_KEY: f64 = ROWS_OF_TEXT as f64 - 1.0;
@@ -77,6 +77,7 @@ struct Reading {
 #[derive(Default)]
 pub struct ArticleReader {
     reading: Option<Reading>,
+    articles_started: usize,
 }
 
 impl ArticleReader {
@@ -85,6 +86,10 @@ impl ArticleReader {
             .as_ref()
             .filter(|reading| reading.is_shown)
             .map(|reading| (&reading.long, reading.top))
+    }
+
+    pub fn shown_article(&self) -> Option<usize> {
+        self.long_page().map(|_| self.articles_started)
     }
 
     pub fn follow(&mut self, page: &ScreenModel) -> Option<Vec<u8>> {
@@ -96,10 +101,12 @@ impl ArticleReader {
                     .is_some_and(|reading| reading.take(&page));
                 if !went_on {
                     self.reading = Some(Reading::starting_with(page));
+                    self.articles_started += 1;
                 }
                 self.next_key()
             }
             PageRead::ArticleThatCannotBePlaced => {
+                tracing::warn!("the status row does not match the rows of the article");
                 self.reading = None;
                 None
             }
@@ -146,6 +153,9 @@ impl ArticleReader {
     }
 
     pub fn scroll_by(&mut self, rows: f64) -> Option<Vec<u8>> {
+        if rows == 0.0 {
+            return None;
+        }
         let reading = self.reading.as_mut().filter(|reading| reading.is_shown)?;
         reading.scroll_by(rows);
         self.next_key()
@@ -157,13 +167,19 @@ impl ArticleReader {
         }
     }
 
-    pub fn stop_waiting(&mut self, page: &ScreenModel) {
+    pub fn stop_waiting_for_an_answer(&mut self) {
         if let Some(reading) = &mut self.reading {
             reading.site_has_a_key_to_answer = false;
-            reading.wants = None;
-            reading.still_to_scroll = 0.0;
-            reading.key_for_the_last_page = None;
-            if let Some(asked) = &mut reading.asked {
+        }
+    }
+
+    pub fn stop_waiting_for_a_page(&mut self, page: &ScreenModel) {
+        if let Some(reading) = &mut self.reading {
+            reading.forget_the_last_scroll();
+            if let Some(asked) = &mut reading.asked
+                && !asked.gave_up
+            {
+                tracing::warn!("the site did not send the page asked for");
                 asked.gave_up = true;
             }
         }
@@ -222,7 +238,8 @@ impl Reading {
 
     fn was_left_for(&self, page: &ScreenModel) -> bool {
         let first_row = text_of(&page.rows()[0]);
-        first_row.starts_with(FIRST_CHARACTER_OF_LISTS_AND_MENUS)
+        !has_an_article_status(page)
+            && first_row.starts_with(FIRST_CHARACTER_OF_LISTS_AND_MENUS)
             && first_row != self.site.first_row
     }
 
@@ -278,6 +295,7 @@ impl Reading {
     fn count_an_answer(&mut self) {
         if let Some(asked) = &mut self.asked {
             asked.answers_owed -= 1;
+            asked.gave_up = true;
             if asked.answers_owed == 0 {
                 self.asked = None;
             }
@@ -316,7 +334,10 @@ impl Reading {
         if let Some(mut piece) = self.piece_above_a_gap.take()
             && piece.join(page, Expected::TheSameText) == Joining::Joined
         {
-            let _ = self.long.join(&piece.as_page(), Expected::TheSameText);
+            let joining = self.long.join(&piece.as_page(), Expected::TheSameText);
+            if joining != Joining::Joined {
+                tracing::warn!("the pages above a gap do not fit: {joining:?}");
+            }
         }
     }
 
@@ -364,8 +385,9 @@ impl Reading {
         let reaches_the_article = self.is_shown && !self.site_has_a_key_to_answer;
         let (edge, is_already_there) = match bytes {
             _ if !reaches_the_article => (None, false),
-            b"\x1b[4~" | b"$" | b"G" => (Some(Edge::End), self.site.is_the_end),
-            b"\x1b[1~" | b"0" | b"g" => (Some(Edge::Top), self.site.first.line == 1),
+            END | b"$" | b"G" => (Some(Edge::End), self.site.is_the_end),
+            HOME | b"0" | b"g" => (Some(Edge::Top), self.site.first.line == 1),
+            PAGE_DOWN => (None, self.site.is_the_end),
             _ => (None, false),
         };
         self.edge_to_reach = edge;

@@ -83,6 +83,10 @@ pub fn text_of(row: &Row) -> String {
     text.trim_end().to_owned()
 }
 
+pub fn has_an_article_status(page: &ScreenModel) -> bool {
+    read_status(&text_of(&page.rows()[STATUS_ROW])).is_some()
+}
+
 fn read_status(text: &str) -> Option<Status> {
     let (_, rest) = text.trim_start().strip_prefix("瀏覽 第")?.split_once('(')?;
     let (percent, rest) = rest.split_once("%)")?;

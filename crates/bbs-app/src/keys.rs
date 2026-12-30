@@ -4,6 +4,10 @@ use gpui::{KeyDownEvent, Keystroke, Modifiers};
 use crate::{article_reader::ScrollKey, site::Encoding};
 
 pub const SPACE: &str = " ";
+pub const HOME: &[u8] = b"\x1b[1~";
+pub const END: &[u8] = b"\x1b[4~";
+pub const PAGE_UP: &[u8] = b"\x1b[5~";
+pub const PAGE_DOWN: &[u8] = b"\x1b[6~";
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum CharacterKey {
@@ -118,10 +122,10 @@ fn named_key(key: &str, shift: bool) -> Option<&'static [u8]> {
         ("down", false) => Some(b"\x1b[B"),
         ("right", false) => Some(b"\x1b[C"),
         ("left", false) => Some(b"\x1b[D"),
-        ("home", false) => Some(b"\x1b[1~"),
-        ("end", false) => Some(b"\x1b[4~"),
-        ("pageup", false) => Some(b"\x1b[5~"),
-        ("pagedown", false) => Some(b"\x1b[6~"),
+        ("home", false) => Some(HOME),
+        ("end", false) => Some(END),
+        ("pageup", false) => Some(PAGE_UP),
+        ("pagedown", false) => Some(PAGE_DOWN),
         _ => None,
     }
 }

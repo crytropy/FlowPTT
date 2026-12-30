@@ -1,8 +1,9 @@
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use bbs_app::article_page::text_of;
 use bbs_app::glide::GLIDE_TIME;
-use bbs_app::grid_view::{GRID, PATIENCE};
+use bbs_app::grid_view::{GRID, PATIENCE, PATIENCE_WITH_A_KEY};
 use bbs_net::ConnectOptions;
 use bbs_net::test_support::FakeServer;
 use bbs_screen::Position;
@@ -38,13 +39,17 @@ impl Pager {
     }
 
     fn with_wrapped_lines(count: usize) -> Self {
+        Self::with_lines_wrapped_by(count, "\x1b[0;1;37m\\\x1b[m")
+    }
+
+    fn with_lines_wrapped_by(count: usize, mark: &'static str) -> Self {
         Self::new((1..=count).map(|number| {
             let parts = [1, 1, 3, 1, 2][number % 5];
             (1..=parts)
                 .map(|part| {
                     let text = format!("line {number} part {part}");
                     if part < parts {
-                        format!("{text:-<78}\x1b[0;1;37m\\\x1b[m")
+                        format!("{text:-<78}{mark}")
                     } else {
                         text
                     }
@@ -202,7 +207,17 @@ impl Site {
 
 impl Client<'_> {
     fn lines(&mut self) -> Vec<String> {
-        self.with_grid(|grid, _, cx| grid.shown_lines(cx))
+        self.with_grid(|grid, _, cx| {
+            let page = grid.shown_page(cx);
+            let mut lines: Vec<String> = page.rows().iter().map(text_of).collect();
+            if let Some((long, top)) = grid.long_page(cx) {
+                let first = top.round() as usize;
+                for (row, line) in lines[..ROWS_OF_TEXT].iter_mut().enumerate() {
+                    *line = long.row(first + row).map(text_of).unwrap_or_default();
+                }
+            }
+            lines
+        })
     }
 
     fn text(&mut self) -> Vec<String> {
@@ -219,7 +234,7 @@ impl Client<'_> {
         self.with_grid(|grid, _, cx| {
             let (long, _) = grid.long_page(cx).expect("a long page is shown");
             (long.highest_top()..=long.last_number())
-                .map(|number| bbs_app::article_page::text_of(long.row(number).unwrap()))
+                .map(|number| text_of(long.row(number).unwrap()))
                 .collect()
         })
     }
@@ -245,14 +260,25 @@ impl Client<'_> {
     }
 
     fn turn_the_wheel(&mut self, lines: f32) {
+        self.start_turning_the_wheel(point(0.0, lines));
+        self.pass(GLIDE_TIME);
+    }
+
+    fn rows_above(&mut self) -> f64 {
+        self.with_grid(|grid, _, cx| {
+            let (long, top) = grid.long_page(cx).unwrap();
+            top - long.highest_top() as f64
+        })
+    }
+
+    fn start_turning_the_wheel(&mut self, lines: gpui::Point<f32>) {
         let position = self.cx.debug_bounds(GRID).unwrap().center();
         self.cx.simulate_event(ScrollEvent {
             position,
-            delta: ScrollDelta::Lines(point(0.0, lines)),
+            delta: ScrollDelta::Lines(lines),
             modifiers: Modifiers::none(),
             ..Default::default()
         });
-        self.pass(GLIDE_TIME);
     }
 }
 
@@ -277,6 +303,121 @@ fn every_line_is_there_once_when_the_last_page_overlaps(cx: &mut TestAppContext)
 #[gpui::test]
 fn every_line_is_there_once_when_lines_are_wrapped(cx: &mut TestAppContext) {
     read_to_the_end(Pager::with_wrapped_lines(75), cx);
+}
+
+#[gpui::test]
+fn lines_are_joined_when_the_mark_on_wrapped_rows_is_turned_off(cx: &mut TestAppContext) {
+    read_to_the_end(Pager::with_lines_wrapped_by(75, ""), cx);
+}
+
+#[gpui::test]
+fn a_wheel_turned_sideways_asks_for_nothing(cx: &mut TestAppContext) {
+    let site = Site::with(Pager::with_lines(200));
+    let mut client = site.reader(cx);
+    client.key("end");
+    client.wait_for_page_with("line 200");
+    client.start_turning_the_wheel(point(3.0, 0.0));
+    client.settle();
+    assert_eq!(site.server.upstream(), END);
+}
+
+#[gpui::test]
+fn a_page_that_never_came_does_not_slow_the_next_ones(cx: &mut TestAppContext) {
+    let site = Site::with(Pager::with_lines(200));
+    let mut client = site.reader(cx);
+    site.pager.lock().unwrap().answers = false;
+    client.key("down");
+    client.settle();
+    client.pass(PATIENCE);
+    site.pager.lock().unwrap().answers = true;
+    client.press_until("space", "line 200");
+    assert_eq!(client.joined_rows(), site.all_rows());
+}
+
+#[gpui::test]
+fn a_key_the_site_ignores_does_not_stop_the_scrolling_for_long(cx: &mut TestAppContext) {
+    let site = Site::with(Pager::with_lines(300));
+    let mut client = site.reader(cx);
+    client.press_until("space", "line 23");
+    client.key("space");
+    client.settle();
+    let first = client.first_line();
+    client.cx.simulate_input("?");
+    client.pass(PATIENCE_WITH_A_KEY);
+    client.key("down");
+    client.settle();
+    let after = client.first_line();
+    assert_eq!((first.as_str(), after.as_str()), ("line 23", "line 24"));
+}
+
+#[gpui::test]
+fn page_down_at_the_very_end_leaves_the_other_keys_to_the_long_page(cx: &mut TestAppContext) {
+    let site = Site::with(Pager::with_lines(75));
+    let mut client = site.reader(cx);
+    client.press_until("space", "line 75");
+    client.settle();
+    let asked = site.got(PAGE_DOWN);
+    client.key("pagedown");
+    client.settle();
+    assert_eq!(site.got(PAGE_DOWN), asked + 1);
+    client.key("pageup");
+    client.settle();
+    assert_eq!(client.text(), numbered(31..=53));
+    assert_eq!(site.got(PAGE_UP), 0);
+}
+
+#[gpui::test]
+fn a_selection_goes_away_with_the_long_page(cx: &mut TestAppContext) {
+    let site = Site::with(Pager::with_lines(200));
+    let mut client = site.reader(cx);
+    for (leave, shown) in [
+        ("shift-x", "Your comment"),
+        ("enter", "line 1"),
+        ("left", "list of"),
+    ] {
+        if leave != "enter" {
+            client.drag(
+                Position { row: 0, column: 0 },
+                Position { row: 2, column: 7 },
+            );
+            assert!(client.copied().is_some());
+        }
+        match leave {
+            "shift-x" => client.cx.simulate_input("X"),
+            key => client.key(key),
+        }
+        client.wait_until(shown, |client| client.page().contains(shown));
+        client.settle();
+        assert_eq!(client.copied(), None, "{shown}");
+    }
+}
+
+#[gpui::test]
+fn a_drag_that_outlives_the_long_page_selects_nothing(cx: &mut TestAppContext) {
+    let site = Site::with(Pager::with_lines(200));
+    let mut client = site.reader(cx);
+    let start = client.middle_of(Position { row: 1, column: 0 });
+    client.mouse_down(start);
+    client.key("left");
+    client.wait_until("the list", |client| client.page().contains("list of"));
+    let end = client.middle_of(Position { row: 3, column: 9 });
+    client.mouse_move(end);
+    assert_eq!(client.copied(), None);
+}
+
+#[gpui::test]
+fn a_first_row_that_looks_like_a_list_keeps_the_article(cx: &mut TestAppContext) {
+    let site = Site::with(Pager::with_lines(100));
+    let mut client = site.reader(cx);
+    client.press_until("space", "line 40");
+    client.settle();
+    let joined = client.joined_rows().len();
+    client.cx.simulate_input("?");
+    client.page_gets(&big5("\x1b[1;1H【half of the next page】\x1b[K"));
+    let mut next = Pager::with_lines(100);
+    next.top = site.pager.lock().unwrap().top;
+    client.page_gets(&next.page());
+    assert_eq!(client.joined_rows().len(), joined);
 }
 
 #[gpui::test]
@@ -369,14 +510,13 @@ fn the_wheel_scrolls_smoothly_and_never_leaves_the_article(cx: &mut TestAppConte
     let mut client = site.reader(cx);
     client.turn_the_wheel(-3.0);
     client.settle();
-    client.turn_the_wheel(-1.5);
-    assert_eq!(
-        client.with_grid(|grid, _, cx| {
-            let (long, top) = grid.long_page(cx).unwrap();
-            top - long.highest_top() as f64
-        }),
-        4.5
-    );
+    client.start_turning_the_wheel(point(0.0, -1.5));
+    assert_eq!(client.rows_above(), 3.0);
+    client.pass(GLIDE_TIME / 4);
+    let under_way = client.rows_above();
+    assert!((3.1..4.4).contains(&under_way), "{under_way}");
+    client.pass(GLIDE_TIME);
+    assert_eq!(client.rows_above(), 4.5);
     for _ in 0..10 {
         client.turn_the_wheel(-3.0);
     }

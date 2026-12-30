@@ -17,7 +17,7 @@ fn at(row: usize, column: usize) -> Position {
 }
 
 impl Client<'_> {
-    fn middle_of(&mut self, position: Position) -> Point<Pixels> {
+    pub(crate) fn middle_of(&mut self, position: Position) -> Point<Pixels> {
         self.cx.run_until_parked();
         let grid = self.cx.debug_bounds(GRID).unwrap();
         let scale_factor = self.cx.update(|window, _| window.scale_factor());
@@ -26,12 +26,12 @@ impl Client<'_> {
             .center()
     }
 
-    fn mouse_down(&mut self, point: Point<Pixels>) {
+    pub(crate) fn mouse_down(&mut self, point: Point<Pixels>) {
         self.cx
             .simulate_mouse_down(point, MouseButton::Left, Modifiers::none());
     }
 
-    fn mouse_move(&mut self, point: Point<Pixels>) {
+    pub(crate) fn mouse_move(&mut self, point: Point<Pixels>) {
         self.cx
             .simulate_mouse_move(point, MouseButton::Left, Modifiers::none());
     }

@@ -51,22 +51,22 @@ impl MouseSelection {
         (!text.is_empty()).then_some(text)
     }
 
-    pub fn select(&mut self, selection: Selection, page: &impl Cells) {
+    pub fn select(&mut self, selection: Selection, cells: &impl Cells) {
         self.selected = Some(Selected {
             selection,
-            text: selection.text(page),
+            text: selection.text(cells),
         });
     }
 
-    pub fn is_still_on(&self, page: &impl Cells) -> bool {
+    pub fn is_still_on(&self, cells: &impl Cells) -> bool {
         self.selected
             .as_ref()
-            .is_none_or(|selected| selected.selection.text(page) == selected.text)
+            .is_none_or(|selected| selected.selection.text(cells) == selected.text)
     }
 
     pub fn highlight(
         &self,
-        page: &impl Cells,
+        cells: &impl Cells,
         rows: Range<usize>,
         metrics: CellMetrics,
     ) -> Vec<PixelRect> {
@@ -74,7 +74,7 @@ impl MouseSelection {
         let Some(selection) = self.selection() else {
             return vec![];
         };
-        rows.map(|row| (row, selection.columns(page, row)))
+        rows.map(|row| (row, selection.columns(cells, row)))
             .filter(|(_, columns)| !columns.is_empty())
             .map(|(row, columns)| {
                 let first = Position {

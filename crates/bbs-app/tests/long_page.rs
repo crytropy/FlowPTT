@@ -54,6 +54,13 @@ fn recorded_articles_are_joined_line_by_line_in_both_directions() {
 }
 
 #[test]
+fn a_recorded_article_reads_as_it_was_written() {
+    let expected = include_str!("expected/c-chat-article-long-page.txt");
+    let long = joined(THREE_PAGE_ARTICLE);
+    assert_eq!(text(&long), expected.lines().collect::<Vec<_>>());
+}
+
+#[test]
 fn a_last_page_that_does_not_fill_the_grid_ends_at_its_last_line() {
     let last = page_at(22691);
     assert!(last.is_the_end);

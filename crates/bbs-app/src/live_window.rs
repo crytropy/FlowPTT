@@ -344,9 +344,7 @@ impl LiveWindow {
             return;
         }
         if let Some(password) = self.read_the_password(cx) {
-            self.grid.update(cx, |grid, cx| {
-                grid.site_gets(password.reveal().as_bytes(), cx)
-            });
+            self.grid.update(cx, |grid, cx| grid.site_gets(&[], cx));
             self.session
                 .update(cx, |session, cx| session.send_password(&password, cx));
         }
