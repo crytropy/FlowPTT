@@ -21,6 +21,9 @@ const ROWS_AROUND_THE_CARD: f32 = 0.3;
 const PADDING: f32 = 0.5;
 const GAP: f32 = 0.3;
 const BETWEEN_PICTURES: f32 = 0.08;
+const AVATAR: f32 = 1.65;
+const LINE: f32 = 0.92;
+const TEXT: f32 = 0.66;
 const BADGE: f32 = 0.7;
 const LOGO: f32 = 0.75;
 
@@ -72,6 +75,7 @@ pub struct XPostCard {
     pub outline: PixelRect,
     pub padding: i32,
     pub avatar: PixelRect,
+    pub names: PixelRect,
     pub badge: i32,
     pub logo: i32,
     pub author: String,
@@ -97,18 +101,23 @@ impl XPostCard {
         let width = shape.columns * metrics.cell_width;
         let (padding, gap) = (rows_high(PADDING), rows_high(GAP));
         let inner = (width - 2 * padding).max(1);
-        let (line, font_size) = (text_high(0.92), text_high(0.66) as f32);
+        let (line, font_size) = (text_high(LINE), text_high(TEXT) as f32);
         let (badge, logo) = (text_high(BADGE), text_high(LOGO));
 
         let mut below = padding;
         let avatar = PixelRect {
             x: padding,
             y: below,
-            width: text_high(1.65),
-            height: text_high(1.65),
+            width: text_high(AVATAR),
+            height: text_high(AVATAR),
         };
         below += avatar.height + gap;
-        let room_for_the_author = inner - avatar.width - 3 * gap - badge - logo;
+        let names = PixelRect {
+            x: avatar.x + avatar.width + gap,
+            width: inner - avatar.width - 2 * gap - logo,
+            ..avatar
+        };
+        let room_for_the_author = names.width - gap - badge;
         let author = Measured::new(text_system, bold(), font_size)
             .cut(&post.author, room_for_the_author as f32);
         let lines = Measured::new(text_system, font(FONT), font_size).lines(
@@ -163,6 +172,7 @@ impl XPostCard {
             outline,
             padding,
             avatar,
+            names,
             badge,
             logo,
             author,
@@ -203,17 +213,30 @@ fn tiles_of(media: &[Media], width: i32, most_height: i32, gap: i32) -> Vec<Tile
         picture: media.picture.clone(),
         kind: media.kind,
         place,
-        room: media.size.covering_all_of(PixelSize {
+        room: media.size.scaled_to_cover(PixelSize {
             width: place.width as u32,
             height: place.height as u32,
         }),
         corners,
     };
     if let [only] = media {
-        let size = only.size.fitted_into(PixelSize {
+        let room = PixelSize {
             width: width as u32,
             height: most_height as u32,
-        });
+        };
+        let size = match only.kind {
+            MediaKind::Photo => only.size.fitted_into(room),
+            MediaKind::Video { .. } => {
+                let whole_width = only.size.fitted_into(PixelSize {
+                    height: u32::MAX,
+                    ..room
+                });
+                PixelSize {
+                    width: room.width,
+                    height: whole_width.height.min(room.height),
+                }
+            }
+        };
         let place = PixelRect {
             x: 0,
             y: 0,

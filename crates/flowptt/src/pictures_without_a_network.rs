@@ -9,11 +9,12 @@ use image::{
     codecs::gif::{GifEncoder, Repeat},
 };
 
+use crate::x_post::HOST_OF_ANSWERS;
+
 const SIDE: u32 = 900;
 const GIF_SIZE: (u32, u32) = (600, 290);
 const GIF_FRAMES: u32 = 136;
 const GIF_DELAY_IN_MILLIS: u32 = 70;
-const HOST_OF_POSTS: &str = "api.fxtwitter.com";
 const FASTEST_ENCODING: i32 = 30;
 
 pub struct PicturesWithoutANetwork {
@@ -48,7 +49,7 @@ impl HttpClient for PicturesWithoutANetwork {
         let file = self.file.clone();
         Box::pin(async move {
             let asked_for = request.uri();
-            if asked_for.host() == Some(HOST_OF_POSTS) {
+            if asked_for.host() == Some(HOST_OF_ANSWERS) {
                 let post = post_made_from(asked_for.path());
                 return Ok(Response::new(AsyncBody::from(post)));
             }

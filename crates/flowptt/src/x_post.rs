@@ -4,8 +4,11 @@ use gpui::http_client::Url;
 use jiff::{Timestamp, tz::TimeZone};
 use serde_json::Value;
 
-use crate::{picture_address::PictureAddress, picture_size::PixelSize};
+use crate::{
+    picture_address::PictureAddress, picture_size::PixelSize, web_address::names_only_a_host,
+};
 
+pub const HOST_OF_ANSWERS: &str = "api.fxtwitter.com";
 const HOSTS: [&str; 2] = ["x.com", "twitter.com"];
 const SUBDOMAINS: [&str; 2] = ["www.", "mobile."];
 const MOST_DIGITS: usize = 20;
@@ -29,9 +32,7 @@ impl PostId {
             .unwrap_or(host);
         let is_x = matches!(url.scheme(), "http" | "https")
             && HOSTS.contains(&host)
-            && url.port().is_none()
-            && url.username().is_empty()
-            && url.password().is_none();
+            && names_only_a_host(url);
         if !is_x {
             return None;
         }
@@ -46,7 +47,7 @@ impl PostId {
     }
 
     pub fn address(&self) -> String {
-        format!("https://api.fxtwitter.com/i/status/{}/zh-tw", self.0)
+        format!("https://{HOST_OF_ANSWERS}/i/status/{}/zh-tw", self.0)
     }
 }
 
@@ -114,16 +115,20 @@ impl XPost {
 
 impl Media {
     fn read(media: &Value) -> Option<Self> {
-        let (picture, kind) = if media["type"] == "photo" {
-            let photo = PictureAddress::in_a_post(media["url"].as_str()?)?;
-            (photo.no_larger_than_needed(), MediaKind::Photo)
-        } else {
-            let cover = PictureAddress::in_a_post(media["thumbnail_url"].as_str()?)?;
-            let length = media["duration"]
-                .as_f64()
-                .filter(|seconds| *seconds >= 1.0)
-                .map(|seconds| Duration::from_secs(seconds as u64));
-            (cover, MediaKind::Video { length })
+        let (picture, kind) = match media["type"].as_str()? {
+            "photo" => {
+                let photo = PictureAddress::in_a_post(media["url"].as_str()?)?;
+                (photo.in_its_large_size(), MediaKind::Photo)
+            }
+            "video" | "gif" => {
+                let cover = PictureAddress::in_a_post(media["thumbnail_url"].as_str()?)?;
+                let length = media["duration"]
+                    .as_f64()
+                    .filter(|seconds| *seconds >= 1.0)
+                    .map(|seconds| Duration::from_secs(seconds as u64));
+                (cover, MediaKind::Video { length })
+            }
+            _ => return None,
         };
         let side = |name: &str| {
             let side = u32::try_from(media[name].as_u64()?).ok()?;

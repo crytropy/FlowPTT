@@ -95,7 +95,7 @@ async fn ask_for(
         .body(AsyncBody::empty())
         .map_err(|_| NotOpened::Broken)?;
     client.send(request).await.map_err(|error| {
-        tracing::warn!("a picture could not be asked for: {error:#}");
+        tracing::warn!("a download could not be asked for: {error:#}");
         NotOpened::Broken
     })
 }
@@ -117,7 +117,7 @@ async fn read_all(
     let mut part = vec![0; BYTES_READ_AT_ONCE];
     loop {
         let read = body.read(&mut part).await.map_err(|error| {
-            tracing::warn!("a picture stopped halfway: {error}");
+            tracing::warn!("a download stopped halfway: {error}");
             NotOpened::Broken
         })?;
         if read == 0 {

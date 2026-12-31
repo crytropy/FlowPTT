@@ -1,6 +1,9 @@
 use gpui::http_client::Url;
 
-use crate::{web_address::addresses_in_text, x_post::PostId};
+use crate::{
+    web_address::{addresses_in_text, names_only_a_host},
+    x_post::PostId,
+};
 
 const HOST_OF_THUMBNAILS: &str = "i.ytimg.com";
 const HOST_OF_PICTURES_ON_X: &str = "pbs.twimg.com";
@@ -73,13 +76,6 @@ impl Preview {
         }))
     }
 
-    pub fn picture(&self) -> Option<&PicturePreview> {
-        match self {
-            Self::Picture(picture) => Some(picture),
-            Self::Post(_) => None,
-        }
-    }
-
     pub fn post(&self) -> Option<&PostPreview> {
         match self {
             Self::Picture(_) => None,
@@ -117,7 +113,7 @@ impl PictureAddress {
         is_in_a_post.then_some(Self(url))
     }
 
-    pub fn no_larger_than_needed(mut self) -> Self {
+    pub fn in_its_large_size(mut self) -> Self {
         self.0.set_query(Some("name=large"));
         self
     }
@@ -206,9 +202,7 @@ fn over_https(mut url: Url) -> Option<Url> {
 
 fn is_listed(url: &Url) -> bool {
     url.scheme() == "https"
-        && url.port().is_none()
-        && url.username().is_empty()
-        && url.password().is_none()
+        && names_only_a_host(url)
         && url.host_str().is_some_and(|host| HOSTS.contains(&host))
 }
 

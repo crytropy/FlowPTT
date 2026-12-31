@@ -1,8 +1,13 @@
+use std::sync::Arc;
+
 use bbs_screen::Position;
 use flowptt::link_mark::LinkMark;
+use flowptt::paint_plan::CellMetrics;
 use flowptt::picture_element::{TRY_AGAIN, ZOOM_BUTTON, ZOOMED_PICTURE};
 use flowptt::picture_size::PictureSize;
 use flowptt::settings::PictureSettings;
+use flowptt::x_post::XPost;
+use flowptt::x_post_card::XPostCard;
 use flowptt::x_post_element::{LENGTH_OF_A_VIDEO, POST, POST_AVATAR, POST_PICTURE};
 use flowptt::x_post_store::MOST_BYTES;
 use gpui::{TestAppContext, px};
@@ -313,4 +318,55 @@ fn copying_across_a_post_copies_only_the_article(cx: &mut TestAppContext) {
         client.copied().as_deref(),
         Some(format!("line 4\n{WRITTEN}\nline 6").as_str())
     );
+}
+
+fn card(answer: Answer, size: PictureSize, cx: &mut TestAppContext) -> XPostCard {
+    let Answer::File(answer) = answer else {
+        panic!("there is no post in the answer");
+    };
+    let post = Arc::new(XPost::read(&answer).unwrap());
+    let metrics = CellMetrics::with_font_size(24.0);
+    cx.update(|cx| XPostCard::laid_out(&post, size, metrics, cx.text_system()).unwrap())
+}
+
+#[gpui::test]
+fn only_a_post_with_too_many_lines_ends_with_an_ellipsis(cx: &mut TestAppContext) {
+    for (size, most) in [(PictureSize::Normal, 10), (PictureSize::Small, 6)] {
+        let fits = card(post(&"內文\n".repeat(most), &[]), size, cx);
+        assert_eq!(fits.lines, vec!["內文"; most]);
+        let too_long = card(post(&"內文\n".repeat(most + 1), &[]), size, cx);
+        assert_eq!(too_long.lines.len(), most);
+        assert_eq!(too_long.lines[most - 1], "內文…");
+    }
+}
+
+#[gpui::test]
+fn an_upright_video_fills_the_width_and_an_upright_photo_is_whole(cx: &mut TestAppContext) {
+    let upright = |mut media: Value| {
+        media["width"] = json!(1080);
+        media["height"] = json!(1920);
+        post("upright", &[media])
+    };
+    let video = json!({"type": "video", "thumbnail_url": COVER});
+    let video = card(upright(video), PictureSize::Normal, cx);
+    assert_eq!(video.tiles[0].place.width, video.first_line.width);
+    let photo = card(upright(photo("A")), PictureSize::Normal, cx);
+    let place = photo.tiles[0].place;
+    assert_eq!(place.height, video.tiles[0].place.height);
+    assert!((place.width * 16 - place.height * 9).abs() <= 16);
+}
+
+#[gpui::test]
+fn a_cover_that_does_not_open_can_be_tried_again(cx: &mut TestAppContext) {
+    let video = json!({"type": "video", "thumbnail_url": COVER, "duration": 41.0});
+    let host = Host::serving(&[(ASKED_FOR, post("a video", &[video]))], cx);
+    let site = article(&[(PICTURE_ROW, WRITTEN)], 100);
+    let mut client = site.reader(cx);
+    client.turn_posts_on();
+    assert!(client.shows(TRY_AGAIN) && !client.shows(LENGTH_OF_A_VIDEO));
+    host.answer(COVER, png(1200, 675));
+    client.click(TRY_AGAIN);
+    client.settle();
+    assert!(client.shows(LENGTH_OF_A_VIDEO) && !client.shows(TRY_AGAIN));
+    assert_eq!(client.cx.opened_url(), None);
 }

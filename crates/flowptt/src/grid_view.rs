@@ -335,7 +335,7 @@ impl GridView {
         cx.notify();
     }
 
-    pub(crate) fn pictures_in_sight(&self, placement: GridPlacement, cx: &App) -> Vec<Placed> {
+    pub(crate) fn previews_in_sight(&self, placement: GridPlacement, cx: &App) -> Vec<Placed> {
         self.long_page(cx).map_or_else(Vec::new, |(long, top)| {
             self.pictures.in_sight(long, top, placement, cx)
         })

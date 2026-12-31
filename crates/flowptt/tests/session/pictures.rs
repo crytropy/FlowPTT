@@ -8,6 +8,8 @@ use std::time::Duration;
 use bbs_screen::Position;
 use flowptt::grid_view::GRID;
 use flowptt::link_mark::LinkMark;
+use flowptt::long_page::LongPage;
+use flowptt::picture_address::{PictureAddress, Preview};
 use flowptt::picture_download::Progress;
 use flowptt::picture_element::{
     LOAD_ANYWAY, PICTURE, SHRUNK_TO, TRY_AGAIN, ZOOM_BUTTON, ZOOMED_PICTURE,
@@ -109,6 +111,13 @@ impl AsyncRead for NeverArrives {
     }
 }
 
+fn address_of_the_first(long: &LongPage) -> PictureAddress {
+    match long.links().remove(0).preview {
+        Preview::Picture(picture) => picture.address,
+        Preview::Post(post) => panic!("{post:?} is not a picture"),
+    }
+}
+
 pub(crate) fn png(width: u32, height: u32) -> Answer {
     let mut file = io::Cursor::new(Vec::new());
     RgbaImage::from_pixel(width, height, Rgba([200, 30, 30, 255]))
@@ -184,14 +193,7 @@ impl Client<'_> {
     fn drawn(&mut self) -> Option<Vec<u8>> {
         self.with_grid(|grid, _, cx| {
             let (long, _) = grid.long_page(cx).unwrap();
-            let address = long
-                .links()
-                .remove(0)
-                .preview
-                .picture()
-                .unwrap()
-                .address
-                .clone();
+            let address = address_of_the_first(long);
             match grid.pictures().read(cx).see(&address) {
                 Seen::Picture { image, .. } => image.as_bytes(0).map(|bytes| bytes[..4].to_vec()),
                 _ => None,
@@ -345,13 +347,7 @@ fn the_line_being_read_stays_when_a_picture_above_it_opens(cx: &mut TestAppConte
     host.answer(ONE, png(500, 500));
     let address = client.with_grid(|grid, _, cx| {
         let (long, _) = grid.long_page(cx).unwrap();
-        long.links()
-            .remove(0)
-            .preview
-            .picture()
-            .unwrap()
-            .address
-            .clone()
+        address_of_the_first(long)
     });
     client.with_grid(|grid, _, cx| {
         grid.pictures()
@@ -528,14 +524,7 @@ fn a_gif_too_long_to_keep_every_frame_still_plays(cx: &mut TestAppContext) {
     let shown = |client: &mut Client| {
         client.with_grid(|grid, _, cx| {
             let (long, _) = grid.long_page(cx).unwrap();
-            let address = long
-                .links()
-                .remove(0)
-                .preview
-                .picture()
-                .unwrap()
-                .address
-                .clone();
+            let address = address_of_the_first(long);
             match grid.pictures().read(cx).see(&address) {
                 Seen::Picture { image, .. } => image.id,
                 _ => panic!("the picture is there"),

@@ -124,6 +124,7 @@ impl ArticlePictures {
         if self.article != number {
             self.article = number;
             self.opened.clear();
+            self.posts.update(cx, |store, cx| store.want_only(&[], cx));
         }
         let mut sizes: HashMap<(usize, Preview), PictureSize> = self
             .opened

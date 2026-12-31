@@ -39,7 +39,7 @@ impl GridElement {
 }
 
 impl GridElement {
-    fn prepaint_pictures(
+    fn prepaint_previews(
         &self,
         placed: Vec<Placed>,
         text_area: Bounds<Pixels>,
@@ -52,9 +52,9 @@ impl GridElement {
         window.with_content_mask(Some(ContentMask { bounds: text_area }), |window| {
             placed
                 .into_iter()
-                .filter_map(|picture| {
-                    let Bounds { origin, size } = picture.bounds();
-                    let mut element = picture.into_element(self.typed_into.clone())?;
+                .filter_map(|preview| {
+                    let Bounds { origin, size } = preview.bounds();
+                    let mut element = preview.into_element(self.typed_into.clone())?;
                     element.prepaint_as_root(
                         origin,
                         size.map(AvailableSpace::Definite),
@@ -219,7 +219,7 @@ impl Element for GridElement {
                 ]
             }
         };
-        let placed = view.pictures_in_sight(placement, cx);
+        let placed = view.previews_in_sight(placement, cx);
         let hitbox = window.insert_hitbox(bounds, HitboxBehavior::Normal);
         let links = link_areas
             .into_iter()
@@ -228,7 +228,7 @@ impl Element for GridElement {
         PreparedGrid {
             placement,
             parts,
-            pictures: self.prepaint_pictures(placed, text_area, window, cx),
+            pictures: self.prepaint_previews(placed, text_area, window, cx),
             text_area,
             hitbox,
             links,

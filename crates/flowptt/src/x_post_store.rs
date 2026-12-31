@@ -8,7 +8,7 @@ use gpui::{AppContext, Context, Task, http_client::http::header::USER_AGENT};
 
 use crate::{
     link_mark::LinkMark,
-    picture_download::{Progress, download_an_answer},
+    picture_download::{NotOpened, Progress, download_an_answer},
     x_post::{PostId, XPost},
 };
 
@@ -78,9 +78,12 @@ impl XPostStore {
                         let address = asked_for.address();
                         let answer =
                             download_an_answer(client, address, &headers, MOST_BYTES, LONGEST)
-                                .await
-                                .ok()?;
-                        XPost::read(&answer)
+                                .await;
+                        let post = XPost::read(&answer.inspect_err(log_why).ok()?);
+                        if post.is_none() {
+                            tracing::warn!("an answer about a post has no post in it");
+                        }
+                        post
                     })
                     .await;
                 let _ = this.update(cx, |this, cx| this.take(id, post, cx));
@@ -96,4 +99,8 @@ impl XPostStore {
         self.load_the_next(cx);
         cx.notify();
     }
+}
+
+fn log_why(why: &NotOpened) {
+    tracing::warn!("a post was not read: {why:?}");
 }

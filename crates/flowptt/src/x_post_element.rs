@@ -5,7 +5,7 @@ use gpui::{
     ParentElement, PathBuilder, Pixels, RenderImage, StatefulInteractiveElement, Styled,
     StyledImage, canvas, div, img, point, px, relative, rgb, rgba, svg,
 };
-use gpui_kit::assets::IconName;
+use gpui_kit::{assets::IconName, component::tooltip::Tooltip};
 
 use crate::{
     grid_placement::GridPlacement,
@@ -18,7 +18,6 @@ use crate::{
 };
 
 pub const POST: &str = "x-post";
-pub const POST_LINE: &str = "x-post-line";
 pub const POST_PICTURE: &str = "x-post-picture";
 pub const POST_AVATAR: &str = "x-post-avatar";
 pub const LENGTH_OF_A_VIDEO: &str = "x-post-video-length";
@@ -104,7 +103,6 @@ impl PlacedPost {
             };
             content = content.child(
                 at(place, placement)
-                    .debug_selector(|| POST_LINE.to_owned())
                     .line_height(length(place.height))
                     .whitespace_nowrap()
                     .child(line.clone()),
@@ -188,13 +186,7 @@ fn names_of(card: &XPostCard, small: Pixels, placement: GridPlacement) -> impl I
                 ),
         );
     }
-    let left = card.avatar.x + card.avatar.width + card.padding * 3 / 5;
-    let place = PixelRect {
-        x: left,
-        width: card.outline.width - left - card.padding,
-        ..card.avatar
-    };
-    at(place, placement)
+    at(card.names, placement)
         .flex()
         .flex_col()
         .justify_center()
@@ -256,6 +248,7 @@ fn tile_element(
         .bg(rgb(NO_PICTURE_YET))
         .overflow_hidden();
     let is_a_photo = tile.kind == MediaKind::Photo;
+    let is_told_why = !matches!(shown, Shown::Picture { .. } | Shown::Nothing);
     let place = match shown {
         Shown::Picture { image, .. } => {
             let picture = img(image)
@@ -284,6 +277,7 @@ fn tile_element(
             .cursor_default()
             .block_mouse_except_scroll()
             .into_any_element(),
+        MediaKind::Video { .. } if is_told_why => place.into_any_element(),
         MediaKind::Video { length } => place
             .child(play_icon(row))
             .children(length.map(|length| {
@@ -324,6 +318,7 @@ fn zoom_button(
         .justify_center()
         .cursor_pointer()
         .block_mouse_except_scroll()
+        .tooltip(|window, cx| Tooltip::new("放大").build(window, cx))
         .child(
             svg()
                 .path(IconName::ZoomIn.path())
