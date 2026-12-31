@@ -77,8 +77,8 @@ if grep -E '^log v' <<< "$dependencies"; then
   fail 'Use tracing instead of the log crate (docs/spec.md)'
 fi
 
-step 'bbs-app ships without GPUI test-support'
-features=$(windows_features -p bbs-app --features screenshot)
+step 'flowptt ships without GPUI test-support'
+features=$(windows_features -p flowptt --features screenshot)
 if ! grep -q test-support <<< "$features"; then
   fail 'This check no longer sees test-support where it is on'
 fi
@@ -88,10 +88,10 @@ if grep test-support <<< "$features"; then
 fi
 
 bbs_net_features() {
-  cargo tree --locked --target "$windows_target" --prefix none -f '{p} [{f}]' -p bbs-app -e "$1" | grep '^bbs-net '
+  cargo tree --locked --target "$windows_target" --prefix none -f '{p} [{f}]' -p flowptt -e "$1" | grep '^bbs-net '
 }
 
-step 'bbs-app ships without unencrypted connections'
+step 'flowptt ships without unencrypted connections'
 features=$(bbs_net_features normal,build,dev)
 if ! grep -q test-support <<< "$features"; then
   fail 'This check no longer sees test-support where it is on'
@@ -105,8 +105,8 @@ clippy_everything() {
   cargo clippy --locked --workspace --all-targets "$@" -- -D warnings
   cargo clippy --locked -p bbs-net --all-targets --features cli "$@" -- -D warnings
   cargo clippy --locked -p bbs-net --lib --bins --features replay "$@" -- -D warnings
-  cargo clippy --locked -p bbs-app --all-targets --features screenshot "$@" -- -D warnings
-  cargo clippy --locked -p bbs-app --lib --bins --features performance "$@" -- -D warnings
+  cargo clippy --locked -p flowptt --all-targets --features screenshot "$@" -- -D warnings
+  cargo clippy --locked -p flowptt --lib --bins --features performance "$@" -- -D warnings
 }
 
 step 'Clippy'

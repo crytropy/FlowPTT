@@ -1,11 +1,11 @@
-# ptt-gpui
+# FlowPTT
 
 Windows 11 上的 PTT BBS 客戶端，使用 Rust 與 [GPUI](https://www.gpui.rs/) 開發。
 
 > **開發中說明**
 > - 第一版為 MVP，後續可能會不斷改版。
 > - 目前仍在功能測試階段，UI / UX 尚未打磨，介面會比較陽春一點。
-> - 專案名稱與應用程式圖示皆為暫定，之後會調整。
+> - 應用程式圖示為暫定，之後會調整。
 
 ## 截圖預覽
 
@@ -30,19 +30,19 @@ Windows 11 上的 PTT BBS 客戶端，使用 Rust 與 [GPUI](https://www.gpui.rs
 
 ### 取得執行檔
 
-- **下載最新版**：到 [GitHub Releases](https://github.com/crytropy/ptt-gpui/releases/latest) 下載 zip，解壓後直接執行 `bbs-app.exe`。需要 [Microsoft Visual C++ 執行階段（x64）](https://aka.ms/vs/17/release/vc_redist.x64.exe)；執行檔沒有簽章，Windows SmartScreen 可能會跳警告。
-- **試尚未發布的版本**：到 GitHub Actions 的 CI 執行結果下載 `bbs-app-windows` artifact。
+- **下載最新版**：到 [GitHub Releases](https://github.com/crytropy/FlowPTT/releases/latest) 下載 zip，解壓後直接執行 `flowptt.exe`。需要 [Microsoft Visual C++ 執行階段（x64）](https://aka.ms/vs/17/release/vc_redist.x64.exe)；執行檔沒有簽章，Windows SmartScreen 可能會跳警告。
+- **試尚未發布的版本**：到 GitHub Actions 的 CI 執行結果下載 `flowptt-windows` artifact。
 - **從原始碼編譯**（需安裝 Rust，版本見 [`rust-toolchain.toml`](rust-toolchain.toml)）：
 
 ```powershell
-cargo build --locked --release -p bbs-app
+cargo build --locked --release -p flowptt
 ```
 
-執行檔會產生在 `target\release\bbs-app.exe`。
+執行檔會產生在 `target\release\flowptt.exe`。
 
 ### 基本使用
 
-直接開啟 `bbs-app.exe` 就會連上預設站台（PTT）。點擊狀態列右側的「設定」或「站台」可調整字型、色盤、圖片顯示、實況模式、多站台與密碼／自動登入設定。
+直接開啟 `flowptt.exe` 就會連上預設站台（PTT）。點擊狀態列右側的「設定」或「站台」可調整字型、色盤、圖片顯示、實況模式、多站台與密碼／自動登入設定。
 
 ### 常用快捷鍵
 
@@ -59,7 +59,7 @@ cargo build --locked --release -p bbs-app
 ## 設定與紀錄檔位置
 
 - **設定檔**：`%APPDATA%\ptt-gpui\settings.toml`
-- **錯誤紀錄**：`%LOCALAPPDATA%\ptt-gpui\bbs-app.log`
+- **錯誤紀錄**：`%LOCALAPPDATA%\ptt-gpui\flowptt.log`
 
 ## 專案文件
 

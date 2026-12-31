@@ -186,7 +186,7 @@ function Keep-RunnerOffPtt {
     Add-Content -Encoding ASCII $hosts "`r`n127.0.0.1 $site`r`n::1 $site"
     ipconfig /flushdns | Out-Null
     $elsewhere = [System.Net.Dns]::GetHostAddresses($site) | Where-Object { -not [System.Net.IPAddress]::IsLoopback($_) }
-    if ($elsewhere) { throw "$site still resolves to $elsewhere, so bbs-app.exe is not started" }
+    if ($elsewhere) { throw "$site still resolves to $elsewhere, so flowptt.exe is not started" }
     Note "$site resolves only to this runner"
 }
 Keep-RunnerOffPtt
@@ -295,10 +295,10 @@ function Set-DisplayScale([int] $percent, [int] $stepsAboveLowest) {
 function Start-OnDesktop([int] $percent) {
     $process = Start-Process $App -ArgumentList '--fake-page', '--steady-cursor' -PassThru
     $seen = Watch-ForegroundWhileTyping $process 5000
-    Note "control, bbs-app.exe --fake-page on the desktop: foreground lost in $($seen.ForegroundLost) of $($seen.Samples) samples, $($seen.ForegroundChanges) foreground changes, most visible windows $($seen.VisibleWindows)"
+    Note "control, flowptt.exe --fake-page on the desktop: foreground lost in $($seen.ForegroundLost) of $($seen.Samples) samples, $($seen.ForegroundChanges) foreground changes, most visible windows $($seen.VisibleWindows)"
     if ($seen.ForegroundChanges -eq 0) { Fail 'the foreground watch missed a normal start' }
     $process.Refresh()
-    if ($process.MainWindowHandle -eq [IntPtr]::Zero) { Fail "bbs-app.exe has no window at ${percent}%"; return $null }
+    if ($process.MainWindowHandle -eq [IntPtr]::Zero) { Fail "flowptt.exe has no window at ${percent}%"; return $null }
     $process
 }
 
@@ -316,7 +316,7 @@ function Save-Desktop([System.Diagnostics.Process] $process, [int] $percent, [st
     $client = [Desktop]::CaptureClient($window)
     $client.Save("$Out\$name.png", [System.Drawing.Imaging.ImageFormat]::Png)
     $dpi = [Desktop]::GetDpiForWindow($window)
-    if ($dpi -ne $unscaledDpi * $percent / 100) { Fail "bbs-app.exe is at $dpi dpi, not at ${percent}%" }
+    if ($dpi -ne $unscaledDpi * $percent / 100) { Fail "flowptt.exe is at $dpi dpi, not at ${percent}%" }
     $form.Show()
     @{ Name = $name; Percent = $percent; Image = $client }
 }
@@ -353,10 +353,10 @@ foreach ($shown in $onScreen) {
     $sameSize = "$Out\background-like-$($shown.Name).png"
     Save-AtSizeOf $shown.Image ([string]($percent / 100)) $sameSize
     $comparison = [Desktop]::Compare((Get-BelowTitleBar $shown.Image $percent), (Get-BelowTitleBar (New-Object System.Drawing.Bitmap $sameSize) $percent))
-    Note "$($shown.Name), bbs-app.exe on screen at ${percent}% below its title bar, against a background screenshot taken at 100%: $comparison"
+    Note "$($shown.Name), flowptt.exe on screen at ${percent}% below its title bar, against a background screenshot taken at 100%: $comparison"
     if ($comparison.Left -ne $comparison.Right) { Fail "the pictures of $($shown.Name) are not the same size" }
     if ($comparison.LitPixels -eq 0) { Fail "$($shown.Name) is all black" }
-    if ($comparison.LargestChannelDifference -gt $mostRoundingDifference -or $comparison.DifferentPixels -gt $mostRoundedPixels) { Fail "the background screenshot is not what bbs-app.exe shows in $($shown.Name)" }
+    if ($comparison.LargestChannelDifference -gt $mostRoundingDifference -or $comparison.DifferentPixels -gt $mostRoundedPixels) { Fail "the background screenshot is not what flowptt.exe shows in $($shown.Name)" }
 }
 Note "SKIPPED: 200% is not compared, Windows offers at most 175% on a $largestRunnerResolution screen"
 if ($failed) { throw 'a check failed; see the FAILED lines in evidence.txt' }

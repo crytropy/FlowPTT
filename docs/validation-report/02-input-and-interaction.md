@@ -56,7 +56,7 @@ Windows 11，縮放 200%，正式版以 `--fake-page --try-typing` 開啟（沒�
 
 #### 自動測試
 
-Windows 11 的 Parallels 虛擬機，dev profile，縮放 200%，commit 046ef9d，`crates/bbs-app/tests/keyboard_on_windows/input_method.rs`。測試把真的微軟注音打開，用 `SendInput` 送鍵盤的鍵，本機假**站台**收位元組：
+Windows 11 的 Parallels 虛擬機，dev profile，縮放 200%，commit 046ef9d，`crates/flowptt/tests/keyboard_on_windows/input_method.rs`。測試把真的微軟注音打開，用 `SendInput` 送鍵盤的鍵，本機假**站台**收位元組：
 
 | 測什麼 | 結果 |
 | --- | --- |
@@ -72,7 +72,7 @@ Windows 11 的 Parallels 虛擬機，dev profile，縮放 200%，commit 046ef9d�
 | 游標在第一格和最後一格時，GPUI 告訴輸入法的選字視窗位置 | 剛好差 79 格寬、23 行高 |
 | 在 gpui-kit 的輸入框打「你好」 | 輸入框有字，沒有送給**站台** |
 
-- 沒有裝微軟注音，或裝了但打不開的機器（CI 的 runner 就是）會跳過要用到它的測試，並印出 `skipped`。組字的顯示、位置的計算、轉不過去的字、log 不含打的字，另外有不分平台的測試（`crates/bbs-app/tests/session/input_method.rs`、`tests/log_file.rs`）。
+- 沒有裝微軟注音，或裝了但打不開的機器（CI 的 runner 就是）會跳過要用到它的測試，並印出 `skipped`。組字的顯示、位置的計算、轉不過去的字、log 不含打的字，另外有不分平台的測試（`crates/flowptt/tests/session/input_method.rs`、`tests/log_file.rs`）。
 - **虛擬機螢幕擷取**（commit 046ef9d，2026-12-17，縮放 200%，游標設成不閃；鍵是測試程式送的：打「你好」再按「下」，裁掉視窗外面）。選字視窗在組字的下方，沒有蓋住字。**格子畫面**的游標線在「好」下面：打開選字視窗時，微軟注音自己把插入點移到「好」前面（它回報的位置是 1），游標線跟著它：
 
 | **格子畫面**的組字和選字視窗 | gpui-kit 輸入框的組字和選字視窗 |
@@ -124,16 +124,16 @@ API 問題清單第 11 件因此改成「繞了」。gpui-kit 的輸入框這時
 
 ```powershell
 cd $env:TEMP
-$run = gh run list -R crytropy/ptt-gpui --branch main --event push --workflow ci.yml --status success -L 1 --json databaseId -q '.[0].databaseId'
+$run = gh run list -R crytropy/FlowPTT --branch main --event push --workflow ci.yml --status success -L 1 --json databaseId -q '.[0].databaseId'
 $folder = "ptt-gpui-109-$run"
-if (-not (Test-Path "$folder\bbs-app.exe")) { gh run download $run -R crytropy/ptt-gpui -n bbs-app-windows -D $folder }
-$commit = gh run view $run -R crytropy/ptt-gpui --json headSha -q '.headSha'
+if (-not (Test-Path "$folder\flowptt.exe")) { gh run download $run -R crytropy/FlowPTT -n flowptt-windows -D $folder }
+$commit = gh run view $run -R crytropy/FlowPTT --json headSha -q '.headSha'
 $commit
-gh api "repos/crytropy/ptt-gpui/contents/crates/bbs-app/src/composed_cell.rs?ref=$commit" -q '.name'
-& ".\$folder\bbs-app.exe" --fake-page --try-typing
+gh api "repos/crytropy/FlowPTT/contents/crates/flowptt/src/composed_cell.rs?ref=$commit" -q '.name'
+& ".\$folder\flowptt.exe" --fake-page --try-typing
 ```
 
-成功的樣子：PowerShell 印出一串 40 個字的 commit（記下來），下一行印出 `composed_cell.rs`，然後跳出標題是 `ptt-gpui` 的視窗。第二行如果是 `gh: Not Found (HTTP 404)`，這一版還沒有 #109 的修正，先不要往下做。
+成功的樣子：PowerShell 印出一串 40 個字的 commit（記下來），下一行印出 `composed_cell.rs`，然後跳出標題是 `FlowPTT` 的視窗。第二行如果是 `gh: Not Found (HTTP 404)`，這一版還沒有 #109 的修正，先不要往下做。
 
 1. **往上開**：把視窗最大化，或拖到游標那一行貼近螢幕底部。切到微軟注音的中文模式，按 `s` `u` `3`，再按「下」。成功：選字視窗開在這一行的上面，下緣貼著這一行的上緣，整個藍底的「你」都看得到。**截圖**（Win+Shift+S）。
 2. **往下開**：按 Esc 關掉選字視窗，把視窗縮小、移到螢幕上半部，再按「下」。成功：選字視窗從這一行的下緣開始，沒有蓋到字，左邊對齊組字。**截圖**。
@@ -193,14 +193,14 @@ gh api "repos/crytropy/ptt-gpui/contents/crates/bbs-app/src/composed_cell.rs?ref
 
 ```powershell
 cd $env:TEMP
-$run = gh run list -R crytropy/ptt-gpui --branch main --event push --workflow ci.yml --status success -L 1 --json databaseId -q '.[0].databaseId'
+$run = gh run list -R crytropy/FlowPTT --branch main --event push --workflow ci.yml --status success -L 1 --json databaseId -q '.[0].databaseId'
 $folder = "ptt-gpui-v03-$run"
-if (-not (Test-Path "$folder\bbs-app.exe")) { gh run download $run -R crytropy/ptt-gpui -n bbs-app-windows -D $folder }
-gh run view $run -R crytropy/ptt-gpui --json headSha -q '.headSha'
-& ".\$folder\bbs-app.exe" --fake-page --try-typing
+if (-not (Test-Path "$folder\flowptt.exe")) { gh run download $run -R crytropy/FlowPTT -n flowptt-windows -D $folder }
+gh run view $run -R crytropy/FlowPTT --json headSha -q '.headSha'
+& ".\$folder\flowptt.exe" --fake-page --try-typing
 ```
 
-成功的樣子：PowerShell 印出一串 40 個字的 commit（記下來，寫進這份報告），然後跳出標題是 `ptt-gpui` 的視窗。視窗上面是**格子畫面**，最上面一列寫「【假頁面】」；中間是 gpui-kit 的輸入框；最下面寫「會送給站台：」，後面是空的。沒有跳出視窗就是失敗，把 PowerShell 印的字和 `%LOCALAPPDATA%\ptt-gpui\bbs-app.log` 最後幾行留下來（程式自己的錯誤只寫在紀錄檔）。
+成功的樣子：PowerShell 印出一串 40 個字的 commit（記下來，寫進這份報告），然後跳出標題是 `FlowPTT` 的視窗。視窗上面是**格子畫面**，最上面一列寫「【假頁面】」；中間是 gpui-kit 的輸入框；最下面寫「會送給站台：」，後面是空的。沒有跳出視窗就是失敗，把 PowerShell 印的字和 `%LOCALAPPDATA%\ptt-gpui\flowptt.log` 最後幾行留下來（程式自己的錯誤只寫在紀錄檔）。
 
 打的字會進**格子畫面**，不用先點。游標在狀態列（「瀏覽 第 1/1 頁」）上面那一列的最左邊，會閃。最下面的位元組只顯示最後 24 個。
 
@@ -226,7 +226,7 @@ gh run view $run -R crytropy/ptt-gpui --json headSha -q '.headSha'
 
 ## 附錄：鍵盤（#11）
 
-> **日期與參考**：2026-12-16。保留鍵清單見 [`docs/reserved-keys.md`](../reserved-keys.md)，按鍵對應見 `crates/bbs-app/src/keys.rs`；設計決策見 [ADR 0002](../adr/0002-site-keys-first-characters-at-key-down.md)。
+> **日期與參考**：2026-12-16。保留鍵清單見 [`docs/reserved-keys.md`](../reserved-keys.md)，按鍵對應見 `crates/flowptt/src/keys.rs`；設計決策見 [ADR 0002](../adr/0002-site-keys-first-characters-at-key-down.md)。
 
 ### 延遲
 
@@ -236,7 +236,7 @@ gh run view $run -R crytropy/ptt-gpui --json headSha -q '.headSha'
 
 #### 初期量測（Windows 11 Parallels 虛擬機，dev profile）
 
-每種 300 次，跑三次（中位數取中間那次，其他取最大），用 `cargo test -p bbs-app --test keyboard_on_windows` 重跑，每次都會印出來：
+每種 300 次，跑三次（中位數取中間那次，其他取最大），用 `cargo test -p flowptt --test keyboard_on_windows` 重跑，每次都會印出來：
 
 | 情況 | 中位數 | 99% | 最慢 |
 | --- | ---: | ---: | ---: |
@@ -273,7 +273,7 @@ GPUI 收到按鍵時，如果有新的**頁面**還沒畫，會先畫完再處�
 
 ### 按鍵怎麼到**格子畫面**
 
-下面是讀 GPUI 0.3.0 的原始碼得到的，標「測過」的另外有 `crates/bbs-app/tests/keyboard_on_windows/` 在真的 Windows 上跑：
+下面是讀 GPUI 0.3.0 的原始碼得到的，標「測過」的另外有 `crates/flowptt/tests/keyboard_on_windows/` 在真的 Windows 上跑：
 
 - 有名字的鍵和 Ctrl+字母在快捷鍵之前拿走，一般的字在按下時送。兩種都停止往下傳，GPUI 就不會再叫 `TranslateMessage`，所以不會多出一個字（測過）。
 - Shift、Caps Lock、數字鍵盤的字由 Windows 算好（測過）。按住不放沒有在 Windows 上測。
@@ -295,7 +295,7 @@ GPUI 收到按鍵時，如果有新的**頁面**還沒畫，會先畫完再處�
 
 ### 讀文章捲動
 
-`crates/bbs-app/tests/session/scrolling.rs`：本機假**站台**收到按鍵就捲一行或換一頁，每按一次就拿**畫面模型**的快照，跟整頁重新畫出來的快照比（字、顏色、游標都比）。上、下、PgUp、PgDn、Home、End 都按過。
+`crates/flowptt/tests/session/scrolling.rs`：本機假**站台**收到按鍵就捲一行或換一頁，每按一次就拿**畫面模型**的快照，跟整頁重新畫出來的快照比（字、顏色、游標都比）。上、下、PgUp、PgDn、Home、End 都按過。
 
 錄製檔裡沒有捲動區域，也沒有反向捲動，所以位元組是手寫的，兩種都測：
 
@@ -330,7 +330,7 @@ GPUI 收到按鍵時，如果有新的**頁面**還沒畫，會先畫完再處�
 
 - 沒有選取，或只選到一列裡的空白時，按複製不會動剪貼簿。
 - GPUI 0.3.0 的原始碼：在 Windows 用 `CF_UNICODETEXT` 寫剪貼簿，換行會自己換成 CRLF；按住滑鼠時有 `SetCapture`，拖到視窗外也收得到。這兩件都是讀原始碼，多行貼到別的程式還沒有試過。
-- **自動測試**：`crates/bbs-screen/tests/selection.rs`（**畫面模型**加範圍得到文字）和 `crates/bbs-app/tests/session/selecting.rs`（模擬滑鼠拖曳和快捷鍵，用 GPUI 的測試剪貼簿，不碰系統的剪貼簿）。`crates/bbs-app/tests/screenshot.rs` 檢查只有選到的格子變色。
+- **自動測試**：`crates/bbs-screen/tests/selection.rs`（**畫面模型**加範圍得到文字）和 `crates/flowptt/tests/session/selecting.rs`（模擬滑鼠拖曳和快捷鍵，用 GPUI 的測試剪貼簿，不碰系統的剪貼簿）。`crates/flowptt/tests/screenshot.rs` 檢查只有選到的格子變色。
 
 ### 要真人試的
 
@@ -340,15 +340,15 @@ GPUI 收到按鍵時，如果有新的**頁面**還沒畫，會先畫完再處�
 
 ```powershell
 cd $env:TEMP
-$run = gh run list -R crytropy/ptt-gpui --branch main --event push --workflow ci.yml --status success -L 1 --json databaseId -q '.[0].databaseId'
+$run = gh run list -R crytropy/FlowPTT --branch main --event push --workflow ci.yml --status success -L 1 --json databaseId -q '.[0].databaseId'
 $folder = "ptt-gpui-copy-$run"
-if (-not (Test-Path "$folder\bbs-app.exe")) { gh run download $run -R crytropy/ptt-gpui -n bbs-app-windows -D $folder }
-gh run view $run -R crytropy/ptt-gpui --json headSha -q '.headSha'
+if (-not (Test-Path "$folder\flowptt.exe")) { gh run download $run -R crytropy/FlowPTT -n flowptt-windows -D $folder }
+gh run view $run -R crytropy/FlowPTT --json headSha -q '.headSha'
 Start-Process notepad
-& ".\$folder\bbs-app.exe" --fake-page --try-typing
+& ".\$folder\flowptt.exe" --fake-page --try-typing
 ```
 
-成功的樣子：PowerShell 印出一串 40 個字的 commit（記下來），跳出記事本和標題是 `ptt-gpui` 的視窗，最上面一列寫「【假頁面】」。
+成功的樣子：PowerShell 印出一串 40 個字的 commit（記下來），跳出記事本和標題是 `FlowPTT` 的視窗，最上面一列寫「【假頁面】」。
 
 1. 從第三列「中文abc」的「中」**右半邊**拖到「混」的**左半邊**。成功：「中文abc混」整段變藍底，兩個字都沒有被切半。
 2. 按 Ctrl+Shift+C，到記事本按 Ctrl+V。成功：貼出 `中文abc混`，沒有亂碼。
@@ -367,13 +367,13 @@ Start-Process notepad
 
 | 項目 | 數值 | 在哪裡 |
 | --- | --- | --- |
-| 一段最多 | 64 個位元組（32 個全形字） | `BYTES_PER_PIECE`，`crates/bbs-app/src/pasted_text.rs` |
-| 兩段之間 | 50 毫秒 | `PAUSE_BETWEEN_PIECES`，`crates/bbs-app/src/upstream.rs` |
+| 一段最多 | 64 個位元組（32 個全形字） | `BYTES_PER_PIECE`，`crates/flowptt/src/pasted_text.rs` |
+| 兩段之間 | 50 毫秒 | `PAUSE_BETWEEN_PIECES`，`crates/flowptt/src/upstream.rs` |
 | 算起來最快 | 每秒 1280 個位元組，640 個全形字 | |
 
 **這兩個數字是估的，對 PTT 試過一次，夠慢**：2026-12-17 使用者在 Test 板的編輯器貼 200 行，每一行都在（見下方「要真人試的」）。PTT 公開的原始碼（`ptt/pttbbs` 的 `mbbsd/nios.c`）輸入緩衝區是 128 個位元組，所以一段取它的一半。只讀了這個檔，沒有找到貼太快會丟字的地方，所以不知道真正的上限。
 
-用真的計時器貼 300 行中英混排（2590 個位元組）到本機假**站台**，位元組沒有少、順序沒有亂（`cargo test -p bbs-app --test pasting_on_the_real_event_loop`，每次都會印數字；Windows 輸出見 [review-windows-vm-tests.txt](../validation/review-windows-vm-tests.txt)）：
+用真的計時器貼 300 行中英混排（2590 個位元組）到本機假**站台**，位元組沒有少、順序沒有亂（`cargo test -p flowptt --test pasting_on_the_real_event_loop`，每次都會印數字；Windows 輸出見 [review-windows-vm-tests.txt](../validation/review-windows-vm-tests.txt)）：
 
 | 平台 | 段數 | 花的時間 | 每秒 |
 | --- | ---: | ---: | ---: |
@@ -384,8 +384,8 @@ Start-Process notepad
 
 ### 自動測過的
 
-- `crates/bbs-app/tests/session/pasting.rs`：2000 行沒有少也沒有亂；貼的途中打字、再貼、停止、斷線、重連；有轉不成的字時回答之前什麼都沒送。剪貼簿是 GPUI 測試用的假剪貼簿。
-- `crates/bbs-app/tests/keyboard_on_windows/`：在 Windows 上用真的按鍵訊息按 Ctrl+Shift+V 和 Shift+Insert，確認會觸發貼上、不會漏出字。**沒有讀 Windows 真的剪貼簿**，因為 Parallels 的剪貼簿跟 Mac 共用，測試會動到使用者的東西。
+- `crates/flowptt/tests/session/pasting.rs`：2000 行沒有少也沒有亂；貼的途中打字、再貼、停止、斷線、重連；有轉不成的字時回答之前什麼都沒送。剪貼簿是 GPUI 測試用的假剪貼簿。
+- `crates/flowptt/tests/keyboard_on_windows/`：在 Windows 上用真的按鍵訊息按 Ctrl+Shift+V 和 Shift+Insert，確認會觸發貼上、不會漏出字。**沒有讀 Windows 真的剪貼簿**，因為 Parallels 的剪貼簿跟 Mac 共用，測試會動到使用者的東西。
 - 對話框和狀態列在 macOS 離屏畫出來看過（150%），字沒有被裁掉，轉不成的字很多時清單可以捲。Windows 上還沒有看過。
 
 ### 給 [V-08](03-windows-shell-and-ui.md#v-08-gpui-kit-夠做本專案的周邊介面嗎) 的發現
@@ -403,12 +403,12 @@ gpui-kit 的對話框夠用，但有兩個地方要注意（#19、#20 也會碰�
 
 ```powershell
 cd $env:TEMP
-$run = gh run list -R crytropy/ptt-gpui --branch main --event push --workflow ci.yml --status success -L 1 --json databaseId -q '.[0].databaseId'
+$run = gh run list -R crytropy/FlowPTT --branch main --event push --workflow ci.yml --status success -L 1 --json databaseId -q '.[0].databaseId'
 $folder = "ptt-gpui-paste-$run"
-if (-not (Test-Path "$folder\bbs-app.exe")) { gh run download $run -R crytropy/ptt-gpui -n bbs-app-windows -D $folder }
-gh run view $run -R crytropy/ptt-gpui --json headSha -q '.headSha'
+if (-not (Test-Path "$folder\flowptt.exe")) { gh run download $run -R crytropy/FlowPTT -n flowptt-windows -D $folder }
+gh run view $run -R crytropy/FlowPTT --json headSha -q '.headSha'
 Set-Clipboard -Value ((1..200 | ForEach-Object { '{0:000} 貼上測試，功能許蓋 abc' -f $_ }) -join "`r`n")
-& ".\$folder\bbs-app.exe"
+& ".\$folder\flowptt.exe"
 ```
 
 成功的樣子：PowerShell 印出一串 40 個字的 commit（記下來，寫進這份報告），然後跳出 `ptt-gpui` 的視窗，顯示登入頁。

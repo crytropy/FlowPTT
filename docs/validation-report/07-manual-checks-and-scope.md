@@ -39,7 +39,7 @@
 
 ### 待驗證項目
 
-Windows 10 上自繪標題列（[V-06](03-windows-shell-and-ui.md#v-06-自繪標題列正常嗎)）、Snap Layouts 和輸入法的樣子會不一樣，也還沒看過。有 Windows 10 的電腦時，下載 CI 的 `bbs-app-windows`，跑 `bbs-app.exe --fake-page`，看得到假**頁面**就算開得起來。
+Windows 10 上自繪標題列（[V-06](03-windows-shell-and-ui.md#v-06-自繪標題列正常嗎)）、Snap Layouts 和輸入法的樣子會不一樣，也還沒看過。有 Windows 10 的電腦時，下載 CI 的 `flowptt-windows`，跑 `flowptt.exe --fake-page`，看得到假**頁面**就算開得起來。
 
 ---
 

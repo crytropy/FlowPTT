@@ -17,7 +17,7 @@ V-07 只靠 crates.io 安裝，以及 V-10 的編譯時間、套件升級與 age
 
 - **零 `git+` 相依**：`bbs-app` 直接相依 `gpui = "=0.3.0"` 和 `gpui-kit = "=1.0.0"`，全部從 crates.io 解析，`Cargo.lock` 沒有任何 `git+` 來源。CI 每次都檢查這件事。
 - **無版本衝突**：`gpui-kit` 要求 `gpui =0.3.0`、`gpui_platform =0.3.0`，跟我們鎖的版本一致。
-- **巨集相容**：同時用 `gpui` 和 `gpui-kit` 時，三種巨集寫法都能編譯，而且產生的是同一個 `gpui::Action` trait：`#[derive(gpui::Action)]`、`#[derive(gpui_kit::Action)]`、`gpui_kit::actions!`。原因是 `gpui-kit` 的巨集來自 `gpui-pre-macros`，展開時會把 `gpui::` 路徑改寫成 `gpui_kit::`，而 `gpui_kit::*` 就是 `gpui::*`。測試在 `crates/bbs-app/src/main.rs`。
+- **巨集相容**：同時用 `gpui` 和 `gpui-kit` 時，三種巨集寫法都能編譯，而且產生的是同一個 `gpui::Action` trait：`#[derive(gpui::Action)]`、`#[derive(gpui_kit::Action)]`、`gpui_kit::actions!`。原因是 `gpui-kit` 的巨集來自 `gpui-pre-macros`，展開時會把 `gpui::` 路徑改寫成 `gpui_kit::`，而 `gpui_kit::*` 就是 `gpui::*`。測試在 `crates/flowptt/src/main.rs`。
 - **相依規模**：相依總數約 474 個 crate（`cargo tree -e normal`，去重複）。鎖檔裡有 `gpui-fast-*` 系列，那是 `gpui-kit` 的選用相依，Windows 上實際不會編譯。
 
 ### 注意事項
@@ -36,7 +36,7 @@ V-07 只靠 crates.io 安裝，以及 V-10 的編譯時間、套件升級與 age
 
 ### agent 寫 GPUI 的錯誤率
 
-**調查方法**：抓 `ci.yml` 全部 102 次 CI run（到第一次 push 都還在），13 次失敗，13 次的 log 都讀了，一次一次分類。再讀 #25 到 #57 每個合併 PR 的 commit 和 review。合併的 PR 有 32 個，改到 `crates/bbs-app/src`（有 GPUI 程式碼）的有 9 個：#31、#33、#34、#37、#39、#43、#46、#50、#57。
+**調查方法**：抓 `ci.yml` 全部 102 次 CI run（到第一次 push 都還在），13 次失敗，13 次的 log 都讀了，一次一次分類。再讀 #25 到 #57 每個合併 PR 的 commit 和 review。合併的 PR 有 32 個，改到 `crates/flowptt/src`（有 GPUI 程式碼）的有 9 個：#31、#33、#34、#37、#39、#43、#46、#50、#57。
 
 **關鍵數字**：
 

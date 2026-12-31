@@ -1,6 +1,6 @@
 # 實況模式把原本的視窗設成最上層，不另開一個
 
-**實況模式**要蓋在瀏覽器的聊天框上，點了瀏覽器也不能被蓋住。GPUI 0.3.0 沒有 API 可以把開著的視窗設成最上層，所以直接呼叫 Win32（`crates/bbs-app/src/floating_window/on_windows.rs`）：進**實況模式**時用 `SetWindowPos` 設 `HWND_TOPMOST`，離開時設 `HWND_NOTOPMOST`。
+**實況模式**要蓋在瀏覽器的聊天框上，點了瀏覽器也不能被蓋住。GPUI 0.3.0 沒有 API 可以把開著的視窗設成最上層，所以直接呼叫 Win32（`crates/flowptt/src/floating_window/on_windows.rs`）：進**實況模式**時用 `SetWindowPos` 設 `HWND_TOPMOST`，離開時設 `HWND_NOTOPMOST`。
 
 - **同一個視窗**：**實況模式**跟**格子畫面**是同一條連線，同時只看得到一個，多一個視窗沒有東西可以放。
 - **離開時排到使用中的視窗後面**：`HWND_NOTOPMOST` 只拿掉置頂，視窗還是疊在最前面。人正在用瀏覽器時斷線，它就蓋住瀏覽器，點瀏覽器也叫不上來，因為瀏覽器本來就是使用中的。

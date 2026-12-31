@@ -62,7 +62,7 @@
 
 #### 做法
 
-- 先看現成的有什麼。GPUI 0.3.0 可以把畫面上的一塊標成「拖曳」「最小化」「最大化」「關閉」（`WindowControlArea`），Windows 問滑鼠在哪裡時（`WM_NCHITTEST`），它回 `HTCAPTION`、`HTMINBUTTON`、`HTMAXBUTTON`、`HTCLOSE`。拖曳、雙擊、貼齊都交給 Windows 自己做。gpui-kit 1.0.0 的 `TitleBar` 已經用它畫好標題列和三個按鈕，所以直接用，放在 `crates/bbs-app/src/titled_window.rs`，三種開法共用。
+- 先看現成的有什麼。GPUI 0.3.0 可以把畫面上的一塊標成「拖曳」「最小化」「最大化」「關閉」（`WindowControlArea`），Windows 問滑鼠在哪裡時（`WM_NCHITTEST`），它回 `HTCAPTION`、`HTMINBUTTON`、`HTMAXBUTTON`、`HTCLOSE`。拖曳、雙擊、貼齊都交給 Windows 自己做。gpui-kit 1.0.0 的 `TitleBar` 已經用它畫好標題列和三個按鈕，所以直接用，放在 `crates/flowptt/src/titled_window.rs`，三種開法共用。
 - 高度改成 32（`TitleBar` 預設 34）。34 在 125% 是 42.5 個像素，32 在 100%、125%、150%、175%、200% 都是整數，**格子畫面**的上緣才會剛好落在像素上。
 - 視窗高度多加標題列的 32，所以第一次打開時**格子畫面**跟以前一樣大。
 
@@ -74,7 +74,7 @@
 
 #### 自動測試與截圖
 
-**CI 的 Windows runner**（`crates/bbs-app/tests/title_bar_on_windows/`，縮放 100%，CI run 49975509108，commit 05a3dc9）。拖曳、雙擊、按鈕、Win+方向鍵用 `SendInput` 和 `SetCursorPos` 送真的滑鼠和鍵盤：
+**CI 的 Windows runner**（`crates/flowptt/tests/title_bar_on_windows/`，縮放 100%，CI run 49975509108，commit 05a3dc9）。拖曳、雙擊、按鈕、Win+方向鍵用 `SendInput` 和 `SetCursorPos` 送真的滑鼠和鍵盤：
 
 | 測什麼 | 結果 |
 | --- | --- |
@@ -113,12 +113,12 @@
 
 - **原因（推測，沒有單獨證實）**：GPUI 0.3.0 的視窗沒有 `WS_CAPTION`，標題列是 GPUI 在 `WM_NCHITTEST` 回 `HTCAPTION` 做出來的。`DefWindowProc` 處理右鍵時用的是自己的判斷，不是這個回答，所以不跳選單。
 - **為什麼直接用 Win32**：票上的第一種修法（讓右鍵穿過我們自己的元件）沒有試：讀 GPUI 0.3.0 的原始碼，`occlude` 只擋住下面的元件被滑鼠停到，不會叫 `stop_propagation`，gpui-kit 的 `Root` 也沒有收右鍵，所以推測右鍵本來就有交給 `DefWindowProc`。GPUI 的 `Window::show_window_menu` 在 Windows 上什麼都不做（`gpui` 0.3.0 `platform.rs` 的預設是空的，`gpui_platform_windows` 沒有實作），所以直接用 Win32。
-- **修法**（`crates/bbs-app/src/system_menu.rs`，只在 Windows）：在標題列的拖曳區上蓋一層透明的 `div`，右鍵放開時，在放開的位置用 `TrackPopupMenu` 跳出 `GetSystemMenu` 的選單，選到的指令用 `WM_SYSCOMMAND` 送回自己的視窗，`lParam` 給 0，跟從鍵盤選的一樣，所以「移動」「大小」是用方向鍵。所以選「關閉」會變成 `WM_CLOSE`，走 V-09 的「關閉視窗？」。選單項目照最大化與否先設好能不能按（「還原」只在最大化時能按）。
+- **修法**（`crates/flowptt/src/system_menu.rs`，只在 Windows）：在標題列的拖曳區上蓋一層透明的 `div`，右鍵放開時，在放開的位置用 `TrackPopupMenu` 跳出 `GetSystemMenu` 的選單，選到的指令用 `WM_SYSCOMMAND` 送回自己的視窗，`lParam` 給 0，跟從鍵盤選的一樣，所以「移動」「大小」是用方向鍵。所以選「關閉」會變成 `WM_CLOSE`，走 V-09 的「關閉視窗？」。選單項目照最大化與否先設好能不能按（「還原」只在最大化時能按）。
 - 選單在 GPUI 處理完這次滑鼠事件以後才跳出來（另外排一個工作），不在事件裡面跑選單自己的訊息迴圈。那一層沒有擋住滑鼠，Windows 問到的還是標題、最小化、最大化、關閉，按鈕上按右鍵跟以前一樣。
 
 #### 自動測試
 
-`crates/bbs-app/tests/title_bar_on_windows/`，Parallels 的 Windows 11 虛擬機，縮放 200%，commit 3257885（「移動」那一行是 commit c79f5b3）：
+`crates/flowptt/tests/title_bar_on_windows/`，Parallels 的 Windows 11 虛擬機，縮放 200%，commit 3257885（「移動」那一行是 commit c79f5b3）：
 
 | 測什麼 | 結果 |
 | --- | --- |
@@ -169,14 +169,14 @@
 
 ```powershell
 cd $env:TEMP
-$run = gh run list -R crytropy/ptt-gpui --branch main --event push --workflow ci.yml --status success -L 1 --json databaseId -q '.[0].databaseId'
+$run = gh run list -R crytropy/FlowPTT --branch main --event push --workflow ci.yml --status success -L 1 --json databaseId -q '.[0].databaseId'
 $folder = "ptt-gpui-v06-$run"
-if (-not (Test-Path "$folder\bbs-app.exe")) { gh run download $run -R crytropy/ptt-gpui -n bbs-app-windows -D $folder }
-gh run view $run -R crytropy/ptt-gpui --json headSha -q '.headSha'
-& ".\$folder\bbs-app.exe" --fake-page
+if (-not (Test-Path "$folder\flowptt.exe")) { gh run download $run -R crytropy/FlowPTT -n flowptt-windows -D $folder }
+gh run view $run -R crytropy/FlowPTT --json headSha -q '.headSha'
+& ".\$folder\flowptt.exe" --fake-page
 ```
 
-成功的樣子：PowerShell 印出一串 40 個字的 commit（記下來，寫進這份報告），然後跳出視窗，左上角寫 `ptt-gpui`，標題列是深色的，右邊有三個按鈕。CI 的檔案只留 14 天；下載失敗就請 agent 重跑一次 `main` 的 CI。
+成功的樣子：PowerShell 印出一串 40 個字的 commit（記下來，寫進這份報告），然後跳出視窗，左上角寫 `FlowPTT`，標題列是深色的，右邊有三個按鈕。CI 的檔案只留 14 天；下載失敗就請 agent 重跑一次 `main` 的 CI。
 
 1. 抓住標題列，從 100% 的螢幕慢慢拖到 150% 的螢幕，放開。成功：視窗的大小看起來差不多，標題列和**格子畫面**一起變大，表格的框線沒有縫，字沒有糊、沒有被切掉。**截圖**（Win+Shift+S）。
 2. 拖回 100% 的螢幕。成功：跟剛打開時一樣。再來回拖三次，視窗沒有越來越大或越來越小。**截圖**。
@@ -236,7 +236,7 @@ gh run view $run -R crytropy/ptt-gpui --json headSha -q '.headSha'
 
 Windows 11 的 Parallels 虛擬機（dev profile）：`scripts/windows-vm.sh` 在 commit 91b64ce 全部通過，沒有跳過的測試，輸出見 [review-windows-vm-tests.txt](../validation/review-windows-vm-tests.txt)。做 #19 的時候前兩次跑是紅的，找到這些只有 Windows 才有的問題（當時的輸出沒有留下）：
 
-- **打開設定頁會讓程式當掉**：主執行緒印出 `has overflowed its stack`。Windows 的主執行緒預設只有 1 MB 堆疊，設定頁的元件疊太多層。現在 `crates/bbs-app/build.rs` 把堆疊設成 8 MB，截圖測試會打開設定頁，再發生就會紅。只在 dev 版看到，沒有試過正式版在 1 MB 下會不會當。
+- **打開設定頁會讓程式當掉**：主執行緒印出 `has overflowed its stack`。Windows 的主執行緒預設只有 1 MB 堆疊，設定頁的元件疊太多層。現在 `crates/flowptt/build.rs` 把堆疊設成 8 MB，截圖測試會打開設定頁，再發生就會紅。只在 dev 版看到，沒有試過正式版在 1 MB 下會不會當。
 - **字型名稱是中文的**：`all_font_names` 回「細明體」「等距更紗黑體 TC」，不是 `MingLiU`、`Sarasa Mono TC`。原本內附的字型會列兩次，設定檔寫 `MingLiU` 會被當成沒安裝。現在兩種名稱都認得。
 - GPUI 的 headless 平台在 Windows 上沒有字型，列出來是空的。只影響測試的寫法。
 - 虛擬機裝了 91 個字型，對得上格子的有 12 個（細明體、標楷體、MS Gothic、SimSun 等），第一次列要 0.26 秒。
@@ -247,7 +247,7 @@ Windows 11 的 Parallels 虛擬機（dev profile）：`scripts/windows-vm.sh` �
 | --- | --- |
 | ![設定頁](../validation/v08-settings-page-windows-100.png) | ![細明體](../validation/v08-mingliu-campbell-windows-100.png) |
 
-**自動測試**：`crates/bbs-app/tests/settings_page/main.rs` 在藏起來的視窗用滑鼠和鍵盤操作設定頁，檢查**格子畫面**有跟著變、重開後還在、打的字不會跑到**站台**、關掉後焦點回來、新的位址要重新連線才用；`crates/bbs-app/tests/settings_file.rs` 檢查設定檔壞掉、不存在、有密碼、有一筆**站台**不能用時怎麼辦；`crates/bbs-app/tests/font_choices.rs` 檢查字型。測試都用暫存資料夾，只有 `main.rs` 會去找 `%APPDATA%`，所以真的寫進 `%APPDATA%` 這一段沒有自動測試。
+**自動測試**：`crates/flowptt/tests/settings_page/main.rs` 在藏起來的視窗用滑鼠和鍵盤操作設定頁，檢查**格子畫面**有跟著變、重開後還在、打的字不會跑到**站台**、關掉後焦點回來、新的位址要重新連線才用；`crates/flowptt/tests/settings_file.rs` 檢查設定檔壞掉、不存在、有密碼、有一筆**站台**不能用時怎麼辦；`crates/flowptt/tests/font_choices.rs` 檢查字型。測試都用暫存資料夾，只有 `main.rs` 會去找 `%APPDATA%`，所以真的寫進 `%APPDATA%` 這一段沒有自動測試。
 
 ### 站台清單和密碼（2026-12-17，#20）
 
@@ -303,7 +303,7 @@ Windows 11 的 Parallels 虛擬機：
 | --- | --- |
 | ![站台清單](../validation/v08-site-list-windows-100.png) | ![編輯站台](../validation/v08-site-form-windows-100.png) |
 
-**自動測試**：`crates/bbs-app/tests/settings_page/sites.rs` 操作清單和表單，包括改位址、密碼讀不到、刪不掉、存不進去、沒有認證管理員的時候；`crates/bbs-app/tests/session/saved_password.rs` 對假**站台**檢查按了才送、每次連線只送一次、貼上結束時按鈕不會跑到「停止貼上」的位置、只送給存的那個**站台**、貼上途中不送、錄製檔裡沒有；`crates/bbs-app/tests/log_file.rs` 檢查 log 裡沒有；`crates/bbs-app/tests/passwords.rs` 檢查存密碼的地方。
+**自動測試**：`crates/flowptt/tests/settings_page/sites.rs` 操作清單和表單，包括改位址、密碼讀不到、刪不掉、存不進去、沒有認證管理員的時候；`crates/flowptt/tests/session/saved_password.rs` 對假**站台**檢查按了才送、每次連線只送一次、貼上結束時按鈕不會跑到「停止貼上」的位置、只送給存的那個**站台**、貼上途中不送、錄製檔裡沒有；`crates/flowptt/tests/log_file.rs` 檢查 log 裡沒有；`crates/flowptt/tests/passwords.rs` 檢查存密碼的地方。
 
 ### 要真人試的
 
@@ -313,11 +313,11 @@ Windows 11 的 Parallels 虛擬機：
 
 ```powershell
 cd $env:TEMP
-$run = gh run list -R crytropy/ptt-gpui --branch main --event push --workflow ci.yml --status success -L 1 --json databaseId -q '.[0].databaseId'
+$run = gh run list -R crytropy/FlowPTT --branch main --event push --workflow ci.yml --status success -L 1 --json databaseId -q '.[0].databaseId'
 $folder = "ptt-gpui-v08-$run"
-if (-not (Test-Path "$folder\bbs-app.exe")) { gh run download $run -R crytropy/ptt-gpui -n bbs-app-windows -D $folder }
-gh run view $run -R crytropy/ptt-gpui --json headSha -q '.headSha'
-& ".\$folder\bbs-app.exe" --fake-page --try-typing
+if (-not (Test-Path "$folder\flowptt.exe")) { gh run download $run -R crytropy/FlowPTT -n flowptt-windows -D $folder }
+gh run view $run -R crytropy/FlowPTT --json headSha -q '.headSha'
+& ".\$folder\flowptt.exe" --fake-page --try-typing
 ```
 
 成功的樣子：印出 40 個字的 commit，跳出視窗，右下角有「站台」和「設定」。
@@ -341,7 +341,7 @@ gh run view $run -R crytropy/ptt-gpui --json headSha -q '.headSha'
    ```powershell
    cd $env:TEMP
    $folder = (Get-ChildItem -Directory 'ptt-gpui-v08-*' | Sort-Object LastWriteTime | Select-Object -Last 1).Name
-   & ".\$folder\bbs-app.exe"
+   & ".\$folder\flowptt.exe"
    ```
 
    按「站台」，編輯 PTT，存自己的密碼，按 Esc 關掉設定頁。打好帳號按 Enter，看到要密碼時按狀態列左邊的「送出密碼」，再按 Enter。成功：按之前什麼都沒送；按了以後「送出密碼」消失，登入成功；按「重新連線」它又出現。不想留著密碼，就編輯 PTT、取消勾「存密碼」、按「儲存」。
@@ -372,7 +372,7 @@ gh run view $run -R crytropy/ptt-gpui --json headSha -q '.headSha'
 
 #### 做法與安全取捨
 
-**單一執行個體**（`crates/bbs-app/src/single_instance/named_pipe.rs`）：
+**單一執行個體**（`crates/flowptt/src/single_instance/named_pipe.rs`）：
 
 - GPUI 0.3.0 和 gpui-kit 1.0.0 都沒有單一執行個體的功能，直接呼叫 Win32：具名 mutex 加具名管道，沒有用現成 crate。
 - 第一次開：建 mutex（`Local\<名字>-<使用者 SID>`），再開一個管道（`\\.\pipe\<名字>-<使用者 SID>-session-<工作階段>`）等人來按門鈴。

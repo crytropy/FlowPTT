@@ -102,11 +102,11 @@
 
 **模組**
 
-- 四個 crate，GPUI 只出現在 `bbs-app`。
+- 四個 crate，GPUI 只出現在 `flowptt`。
   - `bbs-net`：WebSocket 與 SSH 連線、telnet 協商。跑在自己的 tokio 執行緒，只透過收、送兩條 channel 跟外面交換位元組。
   - `bbs-codec`：位元組和字的互轉、控制序列解析。記住上一個封包沒解完的尾巴。輸出結構化事件。
   - `bbs-screen`：**畫面模型**。不知道編碼和網路，只吃結構化事件。
-  - `bbs-app`：**格子畫面**、輸入處理、外殼。不做解析。
+  - `flowptt`：**格子畫面**、輸入處理、外殼。不做解析。
 - 解碼和**畫面模型**在 GPUI 主執行緒更新，模型放在一個 Entity，更新後通知重畫。閃爍用 GPUI 的計時器。
 
 **解析與編碼（見 ADR 0001）**
@@ -212,7 +212,7 @@ V-01、V-02、V-03 是生死題：任何一題三**輪**後仍「不行」，就
 
 CI：`cargo fmt`、`clippy`、單元測試跑在 Windows runner。
 
-加測試前先看既有的：位元組進、快照出在 `crates/bbs-codec/tests/bytes_to_snapshot.rs`，編碼方向在同一個資料夾的 `text_to_bytes.rs`，按鍵對應在 `crates/bbs-app/tests/keys.rs`，重播錄製檔在 `crates/bbs-net/tests/replay.rs`，**格子畫面**截圖在 `crates/bbs-app/tests/screenshot.rs`。
+加測試前先看既有的：位元組進、快照出在 `crates/bbs-codec/tests/bytes_to_snapshot.rs`，編碼方向在同一個資料夾的 `text_to_bytes.rs`，按鍵對應在 `crates/flowptt/tests/keys.rs`，重播錄製檔在 `crates/bbs-net/tests/replay.rs`，**格子畫面**截圖在 `crates/flowptt/tests/screenshot.rs`。
 
 ## Out of Scope
 

@@ -1,4 +1,4 @@
-# ptt-gpui
+# FlowPTT
 
 ## Platforms
 
@@ -11,13 +11,13 @@ Development happens on a Mac, where agents may run in a Linux Docker container; 
 - When a change could behave differently on Windows, push the branch and run `scripts/windows-test.sh`. It runs the tests on FS024, a Windows 11 computer next to the Mac kept for tests; pass a PowerShell command to run that instead. The output comes at the end. Runs from different sessions share one clone there and queue by themselves. It is real x64 Windows with a slow processor and Intel UHD Graphics: say so with every performance number. How it is set up and what must not change: `~/dev/index-home/docs/agents/windows-test-machine.md`.
 - To look at a picture drawn on Windows, push the branch and run `scripts/windows-screenshot.sh OUT.png`, followed by any options of `ptt-screenshot` (`docs/recording.md`, 「重播成 PNG」).
 - Inside the Docker container `windows-test.sh` and `windows-screenshot.sh` cannot run: only the Mac may connect to FS024. Push the branch and have an agent on the Mac run them.
-- When a change affects how something is drawn, run CI on the branch before writing up the result: only the CI `screenshots` job compares the pictures with `bbs-app.exe` on a desktop at several display scales.
+- When a change affects how something is drawn, run CI on the branch before writing up the result: only the CI `screenshots` job compares the pictures with `flowptt.exe` on a desktop at several display scales.
 - Before merging a change to keys or the input method, run `scripts/windows-test.sh`: the CI runner cannot open Microsoft Bopomofo, so CI stays green with those tests skipped.
 - To run CI on a branch that has no PR: `gh workflow run ci.yml --ref <branch>`.
-- To try a build on Windows, download the `bbs-app-windows` artifact from the CI run: `gh run download <run-id> -n bbs-app-windows`.
+- To try a build on Windows, download the `flowptt-windows` artifact from the CI run: `gh run download <run-id> -n flowptt-windows`.
 - Before adding a keyboard shortcut, pick a key from the reserved-key list in `docs/reserved-keys.md` and update that list.
-- Only a person may connect to the real PTT. Start `bbs-app` as `bbs-app --fake-page`; `bbs_net::connect` refuses other machines when `CLAUDECODE`, `AI_AGENT` or `CI` is set.
-  - A test may start `bbs-app` without `--fake-page` when it sets `CI=1` and points `APPDATA` at a temporary folder whose settings list only a site on `127.0.0.1`, as `crates/bbs-app/tests/starting_twice_on_windows.rs` does.
+- Only a person may connect to the real PTT. Start `flowptt` as `flowptt --fake-page`; `bbs_net::connect` refuses other machines when `CLAUDECODE`, `AI_AGENT` or `CI` is set.
+  - A test may start `flowptt` without `--fake-page` when it sets `CI=1` and points `APPDATA` at a temporary folder whose settings list only a site on `127.0.0.1`, as `crates/flowptt/tests/starting_twice_on_windows.rs` does.
 
 ## Working folders
 
@@ -31,9 +31,9 @@ This repo skips `~/dev/CLAUDE.md` and `index-home` (`.claude/settings.json`); th
 
 `main` has required checks and no merge queue.
 
-- Door is two-way: once the PR is open, run `gh pr merge <n> --repo crytropy/ptt-gpui --squash --auto`. GitHub merges it when the checks pass and deletes the branch.
+- Door is two-way: once the PR is open, run `gh pr merge <n> --repo crytropy/FlowPTT --squash --auto`. GitHub merges it when the checks pass and deletes the branch.
 - Door is one-way or unclear: leave `--auto` off and ask the user.
-- After `--auto`, run `bash ~/dev/index-home/tools/watch-pr.sh crytropy/ptt-gpui <n>` in the background, as the whole command: with anything before or after it, it stays in the Mac sandbox and only ever prints `還沒結果`. The work is finished when it prints `MERGED`.
+- After `--auto`, run `bash ~/dev/index-home/tools/watch-pr.sh crytropy/FlowPTT <n>` in the background, as the whole command: with anything before or after it, it stays in the Mac sandbox and only ever prints `還沒結果`. The work is finished when it prints `MERGED`.
   - `紅了：<check>`: fix it, push, run the script again.
   - `CONFLICTING`: merge `origin/main`, resolve, run `scripts/check.sh`, push, run the script again.
   - `CLOSED`: stop and ask the user.
@@ -47,7 +47,7 @@ The user merges Dependabot PRs by hand. Before that, report on each: who publish
 
 ### Issue tracker
 
-Issues are tracked in GitHub Issues for crytropy/ptt-gpui, via the `gh` CLI. See `docs/agents/issue-tracker.md`.
+Issues are tracked in GitHub Issues for crytropy/FlowPTT, via the `gh` CLI. See `docs/agents/issue-tracker.md`.
 
 ### Triage labels
 
