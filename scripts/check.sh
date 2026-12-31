@@ -58,6 +58,9 @@ git ls-files -z --cached --others --exclude-standard -- '*.ps1' | while IFS= rea
   ' || fail "$file does not parse"
 done
 
+step 'Release scripts check the tag and package the program'
+scripts/test-release-scripts.sh
+
 step 'Dependencies come only from crates.io'
 if grep -n 'source = "git+' Cargo.lock; then
   fail 'Cargo.lock has git dependencies; record the reason in docs/validation-report/05-dev-and-ai-experience.md (V-07)'

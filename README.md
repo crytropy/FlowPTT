@@ -67,6 +67,7 @@ cargo build --locked --release -p flowptt
 - 專案規格：[`docs/spec.md`](docs/spec.md)
 - GPUI 驗證報告與數據：[`docs/validation-report.md`](docs/validation-report.md)
 - 架構決策紀錄（ADR）：[`docs/adr/`](docs/adr/)
+- 發版步驟：[`docs/releasing.md`](docs/releasing.md)
 
 ## 字型與授權
 
