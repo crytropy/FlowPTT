@@ -159,7 +159,7 @@ fn main() -> ExitCode {
     };
     let mut swap = swap_of_the_only_connected_window(launch, doorbell.as_ref());
     if let Some(swap) = &mut swap
-        && swap.before_a_window_opens().is_break()
+        && swap.before_a_window_opens(|| ()).is_break()
     {
         return ExitCode::SUCCESS;
     }
@@ -169,7 +169,7 @@ fn main() -> ExitCode {
         Some(swap) if to_reopen.is_some_and(|to_reopen| to_reopen.get()) => {
             reopen(swap, log.as_deref())
         }
-        Some(swap) => {
+        Some(mut swap) => {
             swap.when_the_program_ends();
             ExitCode::SUCCESS
         }
@@ -178,7 +178,7 @@ fn main() -> ExitCode {
 }
 
 fn reopen(mut swap: ExeSwap, log: Option<&Path>) -> ExitCode {
-    if swap.swap_and_start_again() {
+    if swap.swap_and_start_again(|| ()) {
         return ExitCode::SUCCESS;
     }
     tracing::error!("the update did not happen, so this version opens again");

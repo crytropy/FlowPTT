@@ -16,6 +16,9 @@ use crate::{app_data, this_build};
 const RECORD_FILE: &str = "waiting-exe.toml";
 const WAITING: &str = ".waiting.exe";
 const UNFINISHED: &str = ".waiting.exe.part";
+const OLD: &str = "old";
+const EXE: &str = ".exe";
+const MOST_OLD_ONES: u32 = 99;
 
 const LONGEST_WAIT_FOR_A_FILE_IN_USE: Duration = Duration::from_secs(5);
 const PAUSE_BETWEEN_TRIES: Duration = Duration::from_millis(50);
@@ -24,7 +27,20 @@ pub struct ExeSwap {
     exe: PathBuf,
     version: Version,
     record: PathBuf,
-    did_not_start: Option<Version>,
+    not_swapped: Option<NotSwapped>,
+    out_of_place: Option<PathBuf>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum WhyNotSwapped {
+    NotRenamed,
+    DidNotStart,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct NotSwapped {
+    pub version: Version,
+    pub why: WhyNotSwapped,
 }
 
 pub type Licences = BTreeMap<String, String>;
@@ -37,9 +53,15 @@ struct Record {
     licences: Licences,
 }
 
+struct Waiting {
+    version: Version,
+    licences: Licences,
+}
+
 struct Swapped {
     version: Version,
     licences: Licences,
+    old: PathBuf,
 }
 
 impl ExeSwap {
@@ -65,12 +87,24 @@ impl ExeSwap {
             exe,
             version,
             record,
-            did_not_start: None,
+            not_swapped: None,
+            out_of_place: None,
         }
+    }
+
+    pub fn not_swapped(&self) -> Option<&NotSwapped> {
+        self.not_swapped.as_ref()
     }
 
     pub fn is_waiting(&self, version: &Version) -> bool {
         self.matching_the_record(vec![version.clone()]).is_ok()
+    }
+
+    pub fn is_in_place(&self, version: &Version) -> bool {
+        self.read_record().is_ok_and(|record| {
+            record.version == version.to_string()
+                && sha256_of(&self.exe).is_ok_and(|sha256| sha256 == record.sha256)
+        })
     }
 
     pub fn make_room_for(&self, version: &Version) -> io::Result<()> {
@@ -89,36 +123,28 @@ impl ExeSwap {
         exe: impl Read,
     ) -> io::Result<()> {
         let unfinished = self.unfinished(version);
-        let kept = write_and_hash(exe, &unfinished).and_then(|sha256| {
-            self.record_and_rename(Record {
-                version: version.to_string(),
-                sha256,
-                licences,
-            })
+        let taken = write_and_hash(exe, &unfinished).and_then(|sha256| {
+            keep_trying(|| rename(&unfinished, self.waiting(version)))?;
+            Ok(sha256)
         });
-        if kept.is_err()
-            && let Err(error) = delete(&unfinished)
-        {
-            tracing::warn!("could not delete the unfinished {version}: {error}");
-        }
-        kept
-    }
-
-    fn record_and_rename(&self, record: Record) -> io::Result<()> {
-        let version = record.version.parse().map_err(io::Error::other)?;
-        let before = self.read_record().ok();
-        self.write_record(&record)?;
-        let renamed = keep_trying(|| rename(self.unfinished(&version), self.waiting(&version)));
-        if renamed.is_ok() {
-            self.delete_those_replaced_by(&version, before);
-        } else if let Some(before) = before {
-            if let Err(error) = self.write_record(&before) {
-                tracing::warn!("could not put the earlier record back: {error}");
+        let sha256 = taken.inspect_err(|_| {
+            if let Err(error) = delete(&unfinished) {
+                tracing::warn!("could not delete the unfinished {version}: {error}");
             }
-        } else {
-            self.forget_the_record();
-        }
-        renamed
+        })?;
+        let before = self.read_record().ok();
+        self.write_record(&Record {
+            version: version.to_string(),
+            sha256,
+            licences,
+        })
+        .inspect_err(|_| {
+            if let Err(error) = delete(&self.waiting(version)) {
+                tracing::warn!("could not delete the unrecorded {version}: {error}");
+            }
+        })?;
+        self.delete_those_replaced_by(version, before);
+        Ok(())
     }
 
     fn delete_those_replaced_by(&self, version: &Version, before: Option<Record>) {
@@ -134,51 +160,58 @@ impl ExeSwap {
         }
     }
 
-    pub fn before_a_window_opens(&mut self) -> ControlFlow<()> {
-        let old_is_in_use = delete(&self.old()).is_err();
+    pub fn before_a_window_opens(&mut self, let_go: impl FnOnce()) -> ControlFlow<()> {
+        let old_ones_in_use: Vec<_> = self
+            .old_ones()
+            .into_iter()
+            .filter(|old| delete(old).is_err())
+            .collect();
         let waiting = self.waiting_versions();
         for version in waiting.iter().filter(|waiting| **waiting <= self.version) {
             if let Err(error) = delete(&self.waiting(version)) {
                 tracing::warn!("could not delete the waiting {version}: {error}");
             }
         }
-        if waiting.iter().any(|waiting| *waiting <= self.version) {
-            self.forget_a_record_no_longer_needed();
-        }
-        if waiting.iter().any(|waiting| *waiting > self.version) && self.swap_and_start_again() {
+        self.forget_a_record_no_longer_needed();
+        if waiting.iter().any(|waiting| *waiting > self.version)
+            && self.swap_and_start_again(let_go)
+        {
             return ControlFlow::Break(());
         }
-        if old_is_in_use {
-            self.delete_the_old_one_once_it_ends();
+        if !old_ones_in_use.is_empty() {
+            delete_once_they_end(old_ones_in_use);
         }
         ControlFlow::Continue(())
     }
 
-    pub fn when_the_program_ends(&self) {
+    pub fn when_the_program_ends(&mut self) {
+        self.put_back_if_out_of_place();
         if let Some(swapped) = self.swap() {
             self.finish(&swapped);
         }
     }
 
-    pub fn swap_and_start_again(&mut self) -> bool {
+    pub fn swap_and_start_again(&mut self, let_go: impl FnOnce()) -> bool {
         let Some(swapped) = self.swap() else {
             return false;
         };
+        let_go();
         let Err(error) = start(&self.exe) else {
             self.finish(&swapped);
             return true;
         };
         let version = swapped.version;
         tracing::error!("could not start {version}, so this version stays: {error}");
-        if let Err(error) = rename(&self.exe, self.waiting(&version)).and_then(|()| self.put_back())
-        {
-            tracing::error!("could not put this version back: {error}");
+        if let Err(error) = rename(&self.exe, self.waiting(&version)) {
+            tracing::warn!("could not keep {version} waiting: {error}");
         }
-        self.did_not_start = Some(version);
+        self.put_back(swapped.old);
+        self.this_version_stays(version, WhyNotSwapped::DidNotStart);
         false
     }
 
-    pub fn start_this_version_again(&self) -> io::Result<()> {
+    pub fn start_this_version_again(&mut self) -> io::Result<()> {
+        self.put_back_if_out_of_place();
         start(&self.exe)
     }
 
@@ -188,49 +221,66 @@ impl ExeSwap {
                 tracing::warn!("could not replace {name}: {error}");
             }
         }
-        self.forget_the_record();
     }
 
-    fn swap(&self) -> Option<Swapped> {
+    fn swap(&mut self) -> Option<Swapped> {
         let newer: Vec<_> = self
             .waiting_versions()
             .into_iter()
             .filter(|waiting| *waiting > self.version)
-            .filter(|waiting| Some(waiting) != self.did_not_start.as_ref())
+            .filter(|waiting| !self.did_not_start(waiting))
             .collect();
-        if newer.is_empty() {
+        if newer.is_empty() || self.out_of_place.is_some() {
             return None;
         }
-        let swapped = self
+        let Waiting { version, licences } = self
             .matching_the_record(newer)
             .inspect_err(|error| {
                 tracing::warn!("a newer version waits but this version stays: {error}")
             })
             .ok()?;
-        let recorded = &swapped.version;
-        if let Err(error) = rename(&self.exe, self.old()) {
-            tracing::error!("could not make room for {recorded}, so this version stays: {error}");
+        let Some(old) = self.free_name_for_the_old_one() else {
+            tracing::error!("every name for the old version is taken, so this version stays");
+            self.this_version_stays(version, WhyNotSwapped::NotRenamed);
+            return None;
+        };
+        if let Err(error) = rename(&self.exe, &old) {
+            tracing::error!("could not make room for {version}, so this version stays: {error}");
+            self.this_version_stays(version, WhyNotSwapped::NotRenamed);
             return None;
         }
-        if let Err(error) = rename(self.waiting(recorded), &self.exe) {
-            tracing::error!("could not put {recorded} in place, so this version stays: {error}");
-            if let Err(error) = self.put_back() {
-                tracing::error!("could not put this version back: {error}");
-            }
+        if let Err(error) = rename(self.waiting(&version), &self.exe) {
+            tracing::error!("could not put {version} in place, so this version stays: {error}");
+            self.put_back(old);
+            self.this_version_stays(version, WhyNotSwapped::NotRenamed);
             return None;
         }
-        tracing::info!("replaced {} by {recorded}", self.version);
-        Some(swapped)
+        tracing::info!("replaced {} by {version}", self.version);
+        Some(Swapped {
+            version,
+            licences,
+            old,
+        })
     }
 
-    fn matching_the_record(&self, waiting: Vec<Version>) -> io::Result<Swapped> {
+    fn did_not_start(&self, version: &Version) -> bool {
+        self.not_swapped.as_ref().is_some_and(|not_swapped| {
+            not_swapped.version == *version && not_swapped.why == WhyNotSwapped::DidNotStart
+        })
+    }
+
+    fn this_version_stays(&mut self, version: Version, why: WhyNotSwapped) {
+        self.not_swapped = Some(NotSwapped { version, why });
+    }
+
+    fn matching_the_record(&self, waiting: Vec<Version>) -> io::Result<Waiting> {
         let record = self.read_record()?;
         let version = waiting
             .into_iter()
             .find(|version| version.to_string() == record.version)
             .ok_or_else(|| io::Error::other("the record is for another version"))?;
         if sha256_of(&self.waiting(&version))? == record.sha256 {
-            Ok(Swapped {
+            Ok(Waiting {
                 version,
                 licences: record.licences,
             })
@@ -268,21 +318,16 @@ impl ExeSwap {
         }
     }
 
-    fn put_back(&self) -> io::Result<()> {
-        keep_trying(|| rename(self.old(), &self.exe))
+    fn put_back_if_out_of_place(&mut self) {
+        if let Some(old) = self.out_of_place.take() {
+            self.put_back(old);
+        }
     }
 
-    fn delete_the_old_one_once_it_ends(&self) {
-        let old = self.old();
-        let waiting = std::thread::Builder::new()
-            .name("old exe".to_owned())
-            .spawn(move || {
-                if let Err(error) = keep_trying(|| delete(&old)) {
-                    tracing::warn!("could not delete the old version: {error}");
-                }
-            });
-        if let Err(error) = waiting {
-            tracing::warn!("could not wait to delete the old version: {error}");
+    fn put_back(&mut self, old: PathBuf) {
+        if let Err(error) = keep_trying(|| rename(&old, &self.exe)) {
+            tracing::error!("could not put this version back: {error}");
+            self.out_of_place = Some(old);
         }
     }
 
@@ -324,8 +369,25 @@ impl ExeSwap {
         self.beside(&format!("{version}{UNFINISHED}"))
     }
 
-    fn old(&self) -> PathBuf {
-        self.beside("old.exe")
+    fn free_name_for_the_old_one(&self) -> Option<PathBuf> {
+        let mut names = (1..=MOST_OLD_ONES).map(|turn| match turn {
+            1 => self.beside(&format!("{OLD}{EXE}")),
+            turn => self.beside(&format!("{OLD}.{turn}{EXE}")),
+        });
+        names.find(|name| delete(name).is_ok())
+    }
+
+    fn old_ones(&self) -> Vec<PathBuf> {
+        let name = self.exe.file_name().unwrap_or_default();
+        let name = name.to_string_lossy().to_ascii_lowercase();
+        let beside = self.names_beside().unwrap_or_default().into_iter();
+        beside
+            .filter(|other| {
+                let other = other.to_ascii_lowercase();
+                other != name && name_before_a_swap(&other) == name
+            })
+            .map(|old| self.exe.with_file_name(old))
+            .collect()
     }
 
     fn beside(&self, kind: &str) -> PathBuf {
@@ -334,9 +396,34 @@ impl ExeSwap {
 }
 
 pub fn name_before_a_swap(exe: &str) -> String {
-    match exe.strip_suffix(".old.exe") {
-        Some(name) => format!("{name}.exe"),
-        None => exe.to_owned(),
+    name_of_an_old_one(exe).map_or_else(|| exe.to_owned(), |name| format!("{name}{EXE}"))
+}
+
+fn name_of_an_old_one(exe: &str) -> Option<&str> {
+    let name = exe.strip_suffix(EXE)?;
+    let without_the_turn = name
+        .rsplit_once('.')
+        .filter(|(_, turn)| turn.parse::<u32>().is_ok())
+        .map_or(name, |(name, _)| name);
+    without_the_turn.strip_suffix(OLD)?.strip_suffix('.')
+}
+
+fn delete_once_they_end(old_ones: Vec<PathBuf>) {
+    let waiting = std::thread::Builder::new()
+        .name("old exe".to_owned())
+        .spawn(move || {
+            let all = || {
+                old_ones
+                    .iter()
+                    .map(|old| delete(old))
+                    .fold(Ok(()), Result::and)
+            };
+            if let Err(error) = keep_trying(all) {
+                tracing::warn!("could not delete the old version: {error}");
+            }
+        });
+    if let Err(error) = waiting {
+        tracing::warn!("could not wait to delete the old version: {error}");
     }
 }
 
