@@ -74,6 +74,10 @@ impl Client<'_> {
         assert!(self.is_live());
     }
 
+    pub(crate) fn leave_room_for_one_page_of_comments(&mut self) {
+        self.resize_the_window(1000.0, 518.0);
+    }
+
     pub(crate) fn resize_the_window(&mut self, width: f32, height: f32) {
         self.cx.simulate_resize(size(px(width), px(height)));
         self.cx.run_until_parked();
@@ -83,6 +87,12 @@ impl Client<'_> {
         let bounds = self.cx.debug_bounds(COMMENT_LIST).unwrap();
         let scale_factor = self.cx.update(|window, _| window.scale_factor());
         GridPlacement::filling(LiveSettings::default().font_size, bounds, scale_factor).0
+    }
+
+    pub(crate) fn line_height_of_the_list(&mut self) -> f32 {
+        let placement = self.list_placement();
+        let scale_factor = self.cx.update(|window, _| window.scale_factor());
+        placement.metrics.line_height as f32 / scale_factor
     }
 
     pub(crate) fn turn_the_wheel_over_the_list(&mut self, lines: f32) {
@@ -239,11 +249,7 @@ fn no_key_of_the_person_reaches_the_site_before_enter(cx: &mut TestAppContext) {
 fn keys_and_the_wheel_scroll_the_list(cx: &mut TestAppContext) {
     let site = Site::with(long_thread());
     let mut client = live(&site, cx);
-    let line_height = {
-        let placement = client.list_placement();
-        let scale_factor = client.cx.update(|window, _| window.scale_factor());
-        placement.metrics.line_height as f32 / scale_factor
-    };
+    let line_height = client.line_height_of_the_list();
     let around_the_list = {
         let bounds = client.cx.debug_bounds(COMMENT_LIST).unwrap();
         let window = client.cx.update(|window, _| window.viewport_size());
@@ -307,9 +313,11 @@ fn an_address_in_a_comment_opens_on_a_click(cx: &mut TestAppContext) {
         .position(|row| row.contains("a.example"))
         .unwrap();
     let placement = client.list_placement();
+    let space_above = px(client.space_above_the_comments());
     for (column, opened) in [(5, None), (45, None), (22, Some("https://a.example/b"))] {
         let place = placement.cell_bounds(bbs_screen::Position { row, column });
-        client.cx.simulate_click(place.center(), Modifiers::none());
+        let place = place.center() + point(px(0.0), space_above);
+        client.cx.simulate_click(place, Modifiers::none());
         client.cx.run_until_parked();
         assert_eq!(client.cx.opened_url().as_deref(), opened, "{column}");
     }

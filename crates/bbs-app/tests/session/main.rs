@@ -6,6 +6,7 @@ mod closing;
 mod comment_prompts;
 mod comments_in_doubt;
 mod composing_a_comment;
+mod filling_the_window;
 mod input_method;
 mod keyboard;
 mod links;

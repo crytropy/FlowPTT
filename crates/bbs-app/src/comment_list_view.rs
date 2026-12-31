@@ -1,8 +1,8 @@
 use bbs_screen::DEFAULT_BACKGROUND;
 use gpui::{
-    App, Bounds, Context, CursorStyle, Div, Entity, Hitbox, HitboxBehavior, InteractiveElement,
-    IntoElement, Keystroke, MouseButton, MouseDownEvent, MouseUpEvent, ParentElement, Pixels,
-    Render, SharedString, Styled, Subscription, Window, canvas, div,
+    App, Bounds, Context, CursorStyle, Div, Entity, EventEmitter, Hitbox, HitboxBehavior,
+    InteractiveElement, IntoElement, Keystroke, MouseButton, MouseDownEvent, MouseUpEvent,
+    ParentElement, Pixels, Render, SharedString, Styled, Subscription, Window, canvas, div,
 };
 use gpui_kit::component::{
     Sizable,
@@ -38,6 +38,10 @@ pub struct CommentListView {
     pressed_link: Option<String>,
     _follows_the_grid: Subscription,
 }
+
+pub struct HasRoomForOlder;
+
+impl EventEmitter<HasRoomForOlder> for CommentListView {}
 
 struct Prepared {
     part: Part,
@@ -101,6 +105,24 @@ impl CommentListView {
         new_comments
     }
 
+    pub fn wants_older(&self) -> bool {
+        self.room.columns > 0 && self.blank_rows() > 0.0 && self.list.may_have_older()
+    }
+
+    pub fn add_older(&mut self, article: &LongPage, cx: &mut Context<Self>) {
+        let older = self.list.add_older(article);
+        self.fold_below(older);
+        cx.notify();
+    }
+
+    pub fn has_nothing_older(&mut self) {
+        self.list.has_nothing_older();
+    }
+
+    fn blank_rows(&self) -> f64 {
+        (self.room.rows - self.rows.len() as f64).max(0.0)
+    }
+
     fn has_room_for(&mut self, room: Room) {
         let folds_differently = self.room.columns != room.columns;
         self.room = room;
@@ -112,8 +134,15 @@ impl CommentListView {
     }
 
     fn fold(&mut self) {
+        self.fold_below(0);
+    }
+
+    fn fold_below(&mut self, lines_added_above: usize) {
         let place = |row: &FoldedRow| (row.line, row.columns.start);
-        let kept = self.rows.get(self.top as usize).map(place);
+        let kept = self
+            .rows
+            .get(self.top as usize)
+            .map(|row| (row.line + lines_added_above, row.columns.start));
         self.rows = self.list.folded(self.room.columns);
         let row = kept.map_or(0, |kept| {
             self.rows
@@ -202,11 +231,16 @@ impl CommentListView {
     ) -> Prepared {
         let font_size = view.read(cx).grid.read(cx).live_settings().font_size;
         let (placement, room) = GridPlacement::filling(font_size, bounds, window.scale_factor());
-        view.update(cx, |view, _| view.has_room_for(room));
+        view.update(cx, |view, cx| {
+            view.has_room_for(room);
+            if view.wants_older() {
+                cx.emit(HasRoomForOlder);
+            }
+        });
         let view = view.read(cx);
         let metrics = placement.metrics;
         let top = view.shown_top(cx);
-        let hidden = (top.fract() * f64::from(metrics.line_height)).round();
+        let hidden = ((top.fract() - view.blank_rows()) * f64::from(metrics.line_height)).round();
         let placement = placement.moved_up(hidden as i32);
         let rows = || {
             view.rows_in_sight(cx)

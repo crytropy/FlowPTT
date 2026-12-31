@@ -9,15 +9,17 @@ use gpui_kit::component::{ActiveTheme, Disableable, Sizable, button::Button, dia
 
 use crate::{
     article_header::ArticleHeader,
+    article_page::{PageRead, read_page},
     article_reader::LastPage,
     bundled_font,
     comment_box::{CommentBox, EnterPressed, Unsent},
-    comment_list_view::{CommentListView, over_the_comments},
+    comment_list_view::{CommentListView, HasRoomForOlder, over_the_comments},
     comment_sending::{Draft, LONGEST_NAME, Refusal, most_columns_with_a_name_of},
     comment_update::{CommentUpdate, Next, Stopped, Whereabouts},
     grid_view::{GridView, PATIENCE},
-    keys::bytes_for_key,
+    keys::{PAGE_UP, bytes_for_key},
     leave_out_prompt::{SENDING_A_COMMENT, ask_to_leave_out},
+    long_page::LongPage,
     session::Session,
     status_bar::status_bar,
 };
@@ -78,7 +80,7 @@ pub struct LiveMode {
     is_in_sight: bool,
     newest_comment_at: Instant,
     timer: Option<Task<()>>,
-    _follows: [Subscription; 6],
+    _follows: [Subscription; 7],
 }
 
 impl EventEmitter<Stopped> for LiveMode {}
@@ -114,9 +116,13 @@ impl LiveMode {
             }
             comment_box
         });
+        let comments = cx.new(|cx| CommentListView::new(grid.clone(), cx));
         let this = cx.weak_entity();
         Self {
             _follows: [
+                cx.subscribe(&comments, |this, _, _: &HasRoomForOlder, cx| {
+                    this.fill_the_window(cx);
+                }),
                 cx.observe(&grid, |this, _, cx| {
                     this.take_over_at_the_last_page(cx);
                     cx.notify();
@@ -148,7 +154,7 @@ impl LiveMode {
             question: None,
             leaves_after_the_comment: false,
             comment_may_have_been_sent: false,
-            comments: cx.new(|cx| CommentListView::new(grid.clone(), cx)),
+            comments,
             session,
             grid,
             header: None,
@@ -289,7 +295,7 @@ impl LiveMode {
         }
     }
 
-    pub fn end(&mut self) -> Option<&'static [u8]> {
+    pub fn end(&mut self, cx: &App) -> Option<&'static [u8]> {
         self.forget_a_confirmed_comment();
         self.timer = None;
         match std::mem::replace(&mut self.phase, Phase::Over) {
@@ -298,8 +304,19 @@ impl LiveMode {
                 unfinished: Some(update),
                 ..
             } => update.unanswered_key(),
+            Phase::Resting {
+                may_still_get_an_answer: false,
+                ..
+            } if self.site_is_above_the_last_page(cx) => Some(PAGE_UP),
             _ => None,
         }
+    }
+
+    fn site_is_above_the_last_page(&self, cx: &App) -> bool {
+        matches!(
+            read_page(self.session.read(cx).model().read(cx)),
+            PageRead::Article(page) if !page.is_the_end
+        )
     }
 
     fn stop(&mut self, why: Stopped, cx: &mut Context<Self>) {
@@ -376,6 +393,54 @@ impl LiveMode {
             }
             Err(why) => self.stop(why, cx),
         }
+    }
+
+    fn fill_the_window(&mut self, cx: &mut Context<Self>) {
+        let is_at_rest = matches!(
+            self.phase,
+            Phase::Resting {
+                unfinished: None,
+                may_still_get_an_answer: false,
+            }
+        );
+        if !is_at_rest || self.is_held() || !self.comments.read(cx).wants_older() {
+            return;
+        }
+        let page = self.session.read(cx).model().read(cx);
+        if let Some(header) = &self.header
+            && let Some((update, key)) = CommentUpdate::fill_the_window(page, header)
+        {
+            self.phase = Phase::Updating {
+                update,
+                was_paused: false,
+            };
+            self.send(key, cx);
+            cx.notify();
+        }
+    }
+
+    fn add_older(&mut self, article: &LongPage, cx: &mut Context<Self>) {
+        let Phase::Updating { update, was_paused } = &mut self.phase else {
+            return;
+        };
+        let was_paused = *was_paused;
+        let wants_more = self.comments.update(cx, |comments, cx| {
+            comments.add_older(article, cx);
+            comments.wants_older()
+        });
+        if !wants_more {
+            self.finish_the_update(was_paused, cx);
+        } else if let Some(key) = update.key_to_an_older_page() {
+            self.send(key, cx);
+        } else {
+            self.stop_filling_the_window(was_paused, cx);
+        }
+    }
+
+    fn stop_filling_the_window(&mut self, was_paused: bool, cx: &mut Context<Self>) {
+        self.comments
+            .update(cx, |comments, _| comments.has_nothing_older());
+        self.finish_the_update(was_paused, cx);
     }
 
     fn send(&mut self, key: &[u8], cx: &mut Context<Self>) {
@@ -510,6 +575,8 @@ impl LiveMode {
                 }
                 self.finish_the_update(was_paused, cx);
             }
+            Next::HasReadOlder(article) => self.add_older(&article, cx),
+            Next::HasNothingOlder => self.stop_filling_the_window(was_paused, cx),
             Next::GivesUp => self.finish_the_update(was_paused, cx),
             Next::Stops(why) => self.stop(why, cx),
         }

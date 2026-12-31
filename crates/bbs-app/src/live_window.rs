@@ -240,7 +240,7 @@ impl LiveWindow {
         }
         let is_connected = self.session.read(cx).status() == ConnectionStatus::Connected;
         let unanswered_key = live
-            .update(cx, |live, _| live.end())
+            .update(cx, |live, cx| live.end(cx))
             .filter(|_| is_connected);
         let was_composing = live.read(cx).comment_box().read(cx).is_composing(cx);
         self.grid.update(cx, |grid, cx| {
@@ -375,7 +375,7 @@ impl LiveWindow {
 
     fn start_over(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(live) = &self.live_mode {
-            live.update(cx, |live, _| live.end());
+            live.update(cx, |live, cx| live.end(cx));
         }
         self.leave_live_mode(window, cx);
         self.live_mode_ended = None;
