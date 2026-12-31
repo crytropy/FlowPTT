@@ -432,7 +432,7 @@ fn reconnecting_from_live_mode_gives_no_reason_for_leaving_it(cx: &mut TestAppCo
 }
 
 impl Client<'_> {
-    fn whole_list(&mut self) -> Vec<String> {
+    pub(crate) fn whole_list(&mut self) -> Vec<String> {
         self.cx.run_until_parked();
         let comments = self
             .live

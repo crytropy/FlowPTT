@@ -329,3 +329,31 @@ fn times_are_shown_when_asked_for() {
     list.set_shows_times(false);
     assert_eq!(texts(&list, WIDE_ENOUGH)[0], "推 somebody: 一");
 }
+
+#[test]
+fn older_comments_go_above_and_complete_a_line_cut_at_the_top() {
+    let (start, end) = (format!("{:-<77}\x1b[0;1;37m\\\x1b[m", "作者"), "的回覆");
+    let one = comment("一");
+    let whole = last_page(30, 32, &[one.clone(), start, end.to_owned(), one.clone()]);
+    let mut cut = whole.as_page();
+    cut.rows.drain(..2);
+    let mut list = CommentList::on_the_last_page_of(&LongPage::starting_with(cut));
+    assert_eq!(texts(&list, WIDE_ENOUGH), ["的回覆", "推 somebody: 一"]);
+    assert_eq!(list.add_older(&whole), 1);
+    let joined = format!("{:-<77}的回覆", "作者");
+    assert_eq!(
+        texts(&list, 200),
+        ["推 somebody: 一", &joined, "推 somebody: 一"]
+    );
+    assert_eq!(list.add_older(&whole), 0);
+    assert!(list.may_have_older());
+}
+
+#[test]
+fn comments_that_all_say_the_same_are_placed_by_their_numbers() {
+    let mut list = CommentList::on_the_last_page_of(&thread(50, &["一", "一"]));
+    assert_eq!(list.add_older(&thread(47, &["一"; 5])), 3);
+    assert_eq!(contents(&list).len(), 5);
+    assert_eq!(list.add_older(&thread(20, &["二"; 5])), 0);
+    assert_eq!(contents(&list).len(), 5);
+}

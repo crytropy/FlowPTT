@@ -186,6 +186,7 @@ fn text_not_sent_comes_back_only_on_the_same_site(cx: &mut TestAppContext) {
         };
         let mut client = Client::open_at(at(&first), cx);
         client.wait_for_page_with("a title");
+        client.leave_room_for_one_page_of_comments();
         client.key(TOGGLE);
         client.wait_for_page_with("(100%)");
         client.settle();

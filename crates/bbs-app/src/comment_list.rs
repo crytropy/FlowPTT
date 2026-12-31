@@ -3,7 +3,7 @@ use std::ops::Range;
 use bbs_screen::{Cell, Color, Glyph, Style};
 
 use crate::{
-    article_page::{PlacedRow, text_of, without_a_wrap_mark},
+    article_page::{PlacedRow, ROWS_OF_TEXT, text_of, without_a_wrap_mark},
     comment::{Comment, read_comment},
     long_page::LongPage,
     web_address::{RowOfALine, WebLink, links_in_a_line},
@@ -25,6 +25,8 @@ pub struct CommentList {
     shows_times: bool,
     lines_read: Vec<ArticleLine>,
     last_line_read: usize,
+    oldest_lines: Vec<ArticleLine>,
+    may_have_older: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -52,9 +54,16 @@ impl ShownLine {
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct ArticleLine {
     number: usize,
+    is_whole: bool,
     text: String,
     is_comment: bool,
     shown: ShownLine,
+}
+
+impl ArticleLine {
+    fn is_the_whole_of(&self, part: &Self) -> bool {
+        self.text == part.text || (!part.is_whole && self.text.ends_with(&part.text))
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -83,8 +92,56 @@ impl CommentList {
         let lines = article_lines(article.rows_of_comments_on_the_last_page());
         let mut list = Self::default();
         list.add(&lines);
+        list.remember_the_oldest(&lines, article);
         list.remember(lines, article);
         list
+    }
+
+    pub fn may_have_older(&self) -> bool {
+        self.may_have_older
+    }
+
+    pub fn has_nothing_older(&mut self) {
+        self.may_have_older = false;
+    }
+
+    pub fn add_older(&mut self, article: &LongPage) -> usize {
+        let lines = article_lines(article.rows_of_comments());
+        let Some(older) = self.lines_older_than_the_list(&lines) else {
+            self.may_have_older &= !article.has_every_comment();
+            return 0;
+        };
+        self.lines
+            .splice(..1, lines[..=older].iter().map(|line| line.shown.clone()));
+        self.remember_the_oldest(&lines, article);
+        older
+    }
+
+    fn lines_older_than_the_list(&self, lines: &[ArticleLine]) -> Option<usize> {
+        let first = self.oldest_lines.first()?;
+        let mut places = lines
+            .windows(self.oldest_lines.len())
+            .enumerate()
+            .filter(|(_, lines)| {
+                lines
+                    .iter()
+                    .zip(&self.oldest_lines)
+                    .all(|(line, oldest)| line.is_the_whole_of(oldest))
+            })
+            .map(|(place, _)| place);
+        let place = places.next()?;
+        match places.next() {
+            None => Some(place),
+            Some(another) => [place, another]
+                .into_iter()
+                .chain(places)
+                .find(|place| lines[*place].number == first.number),
+        }
+    }
+
+    fn remember_the_oldest(&mut self, lines: &[ArticleLine], article: &LongPage) {
+        self.oldest_lines = lines.iter().take(ROWS_OF_TEXT).cloned().collect();
+        self.may_have_older = !article.has_every_comment();
     }
 
     pub fn has_read_nothing(&self) -> bool {
@@ -247,6 +304,7 @@ fn article_lines<'a>(rows: impl Iterator<Item = &'a PlacedRow>) -> Vec<ArticleLi
             };
             ArticleLine {
                 number: parts[0].place.line,
+                is_whole: parts[0].place.part == 0,
                 text: parts.iter().map(|part| text_of(&part.cells)).collect(),
                 is_comment: comment.is_some(),
                 shown: comment

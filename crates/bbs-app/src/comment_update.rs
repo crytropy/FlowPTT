@@ -59,6 +59,8 @@ pub enum Next {
         article: LongPage,
         gap: Option<Gap>,
     },
+    HasReadOlder(LongPage),
+    HasNothingOlder,
     GivesUp,
     Stops(Stopped),
 }
@@ -69,6 +71,7 @@ enum Step {
     EnteringTheArticle,
     GoingToTheEnd,
     ReadingBack(Box<PagesReadBack>),
+    FillingTheWindow(Box<PagesReadBack>),
 }
 
 struct PagesReadBack {
@@ -107,6 +110,35 @@ impl CommentUpdate {
         Ok((update, key))
     }
 
+    pub fn fill_the_window(
+        page: &ScreenModel,
+        header: &ArticleHeader,
+    ) -> Option<(Self, &'static [u8])> {
+        let PageRead::Article(page) = read_page(page) else {
+            return None;
+        };
+        page.is_the_end.then(|| {
+            let update = Self {
+                header: header.clone(),
+                comment: None,
+                is_for_a_comment: false,
+                has_sent_the_comment: false,
+                step: Step::FillingTheWindow(Box::new(PagesReadBack::from_the_last(page))),
+            };
+            (update, PAGE_UP)
+        })
+    }
+
+    pub fn key_to_an_older_page(&mut self) -> Option<&'static [u8]> {
+        match &mut self.step {
+            Step::FillingTheWindow(back) if back.pages < MOST_PAGES_READ_BACK => {
+                back.pages += 1;
+                Some(back.key())
+            }
+            _ => None,
+        }
+    }
+
     pub fn is_for_a_comment(&self) -> bool {
         self.is_for_a_comment
     }
@@ -132,7 +164,7 @@ impl CommentUpdate {
             Step::SendingTheComment(_) => None,
             Step::EnteringTheArticle => Some(RIGHT),
             Step::GoingToTheEnd => Some(END),
-            Step::ReadingBack(back) => Some(back.key()),
+            Step::ReadingBack(back) | Step::FillingTheWindow(back) => Some(back.key()),
         }
     }
 
@@ -194,6 +226,11 @@ impl CommentUpdate {
                 PageRead::ArticleThatCannotBePlaced => Next::Stops(Stopped::UnknownPage),
                 PageRead::SomethingElse => Next::Waits,
             },
+            Step::FillingTheWindow(back) => match read_page(page) {
+                PageRead::Article(article) => back.take_older(&article),
+                PageRead::ArticleThatCannotBePlaced => Next::Stops(Stopped::UnknownPage),
+                PageRead::SomethingElse => Next::Waits,
+            },
         }
     }
 
@@ -230,28 +267,40 @@ impl CommentUpdate {
     }
 
     fn read_the_last_page(&mut self, page: ArticlePage, list: &CommentList) -> Next {
-        let top_of_the_site = page.rows[0].place;
-        let last_page = LongPage::starting_with(page);
-        let gap = list.gap_before(&last_page);
+        let back = PagesReadBack::from_the_last(page);
+        let last_page = &back.last_page;
+        let gap = list.gap_before(last_page);
         let is_too_large = matches!(gap, Some(Gap::Lines(lines)) if lines > MOST_LINES_READ_BACK);
         if gap.is_none() || is_too_large || last_page.has_every_comment() {
             return Next::HasRead {
-                article: last_page,
+                article: back.last_page,
                 gap,
             };
         }
-        self.step = Step::ReadingBack(Box::new(PagesReadBack {
+        self.step = Step::ReadingBack(Box::new(back));
+        Next::Sends(PAGE_UP.into())
+    }
+}
+
+enum Arrival {
+    NotYet,
+    Fits,
+    FitsNowhere,
+}
+
+impl PagesReadBack {
+    fn from_the_last(page: ArticlePage) -> Self {
+        let top_of_the_site = page.rows[0].place;
+        let last_page = LongPage::starting_with(page);
+        Self {
             read: last_page.clone(),
             last_page,
             piece_above: None,
             top_of_the_site,
             pages: 1,
-        }));
-        Next::Sends(PAGE_UP.into())
+        }
     }
-}
 
-impl PagesReadBack {
     fn key(&self) -> &'static [u8] {
         match self.piece_above {
             Some(_) => PAGE_DOWN,
@@ -259,19 +308,37 @@ impl PagesReadBack {
         }
     }
 
-    fn take(&mut self, page: &ArticlePage, list: &CommentList) -> Next {
+    fn arrive(&mut self, page: &ArticlePage) -> Arrival {
         let top = page.rows[0].place;
         let has_arrived = match self.piece_above {
             Some(_) => top > self.top_of_the_site,
             None => top < self.top_of_the_site,
         };
         if !has_arrived {
-            return Next::Waits;
+            return Arrival::NotYet;
         }
         self.top_of_the_site = top;
-        if !self.join(page) {
+        if self.join(page) {
+            Arrival::Fits
+        } else {
             tracing::warn!("a page read back does not fit the ones below it");
-            return Next::GivesUp;
+            Arrival::FitsNowhere
+        }
+    }
+
+    fn take_older(&mut self, page: &ArticlePage) -> Next {
+        match self.arrive(page) {
+            Arrival::NotYet => Next::Waits,
+            Arrival::Fits => Next::HasReadOlder(self.read.clone()),
+            Arrival::FitsNowhere => Next::HasNothingOlder,
+        }
+    }
+
+    fn take(&mut self, page: &ArticlePage, list: &CommentList) -> Next {
+        match self.arrive(page) {
+            Arrival::NotYet => return Next::Waits,
+            Arrival::Fits => {}
+            Arrival::FitsNowhere => return Next::GivesUp,
         }
         let gap = list.gap_before(&self.read);
         if self.piece_above.is_none() && gap.is_none() {

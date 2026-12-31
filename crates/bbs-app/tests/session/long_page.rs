@@ -266,6 +266,7 @@ impl Site {
     pub(crate) fn reader_of<'a>(&self, text: &str, cx: &'a mut TestAppContext) -> Client<'a> {
         let mut client = Client::open(ConnectOptions::new(self.server.endpoint()), cx);
         client.wait_for_page_with(text);
+        client.leave_room_for_one_page_of_comments();
         client
     }
 

@@ -116,7 +116,7 @@ fn enter_sends_what_was_typed_and_lists_it(cx: &mut TestAppContext) {
     assert_eq!(client.typed(), "");
     assert_eq!(site.sent_since_entering(), one_comment(b"1", "first"));
     let own = "推 somebody: first".to_owned();
-    assert_eq!(client.listed(), [numbered(38..=60), vec![own]].concat());
+    assert_eq!(client.whole_list(), [numbered(38..=60), vec![own]].concat());
     client.send_a_comment("second");
     assert_eq!(client.last_listed(), "推 somebody: second");
 }
@@ -174,7 +174,7 @@ fn a_refusal_is_shown_and_the_text_stays_while_updates_go_on(cx: &mut TestAppCon
         client.finish_sending();
         assert!(client.shows(SAYS_BANNED), "{when:?}");
         assert_eq!(client.typed(), "a word");
-        assert_eq!(client.listed(), numbered(38..=60));
+        assert_eq!(client.whole_list(), numbered(38..=60));
         let sent = [LEFT, before, ENTER, RIGHT, END].concat();
         assert_eq!(site.sent_since_entering(), sent, "{when:?}");
         site.gets_comments(61..=61);
@@ -371,7 +371,7 @@ fn a_question_that_comes_after_enter_is_left_without_a_comment(cx: &mut TestAppC
     client.gets_the_answer_to_and_the_rest(ENTER, &site);
     client.finish_sending();
     assert_eq!(client.typed(), "a word");
-    assert_eq!(client.listed(), numbered(38..=60));
+    assert_eq!(client.whole_list(), numbered(38..=60));
     let sent = [LEFT, b"X", ENTER, ENTER, RIGHT, END].concat();
     assert_eq!(site.sent_since_entering(), sent);
 }
@@ -747,6 +747,7 @@ fn the_account_of_the_site_tells_how_much_fits_at_first(cx: &mut TestAppContext)
     };
     let mut client = Client::open_at(destination, cx);
     client.wait_for_page_with("a title");
+    client.leave_room_for_one_page_of_comments();
     client.key(TOGGLE);
     client.wait_for_page_with("(100%)");
     assert!(client.shows("剩 52 欄"));

@@ -903,7 +903,7 @@ fn comments_are_folded_at_the_width_of_the_window_in_their_own_colors() {
     let recording = live_page();
     let [white, red, name, text, dim] =
         ['W', 'R', 'Y', 'y', 'K'].map(|letter| pcman_color(letter, false));
-    let rows: [(ColorsFrom, &str); 11] = [
+    let rows: [(ColorsFrom, &str); 10] = [
         (
             &[(0, white), (3, name), (13, text)],
             "推 somebody: 石頭 總之先自拍",
@@ -926,14 +926,21 @@ fn comments_are_folded_at_the_width_of_the_window_in_their_own_colors() {
             &[(0, white), (3, name), (13, text)],
             "推 somebody: 最後一則",
         ),
-        (&[], ""),
     ];
     for window in LIVE_WINDOWS {
         let page = take_screenshot(&window, &["--live", "--replay", &recording]);
         let (width, height) = (window.cell_width, window.line_height);
+        let above = page.image.height() - rows.len() as u32 * height;
+        assert!(
+            (0..above)
+                .flat_map(|y| (0..page.image.width()).map(move |x| (x, y)))
+                .all(|(x, y)| page.image.get_pixel(x, y).0 == BLACK),
+            "something is above the comments in {}",
+            page.request_name
+        );
         let pixels = |row: u32, columns: Range<u32>| {
             let image = &page.image;
-            (row * height..(row + 1) * height).flat_map(move |y| {
+            (above + row * height..above + (row + 1) * height).flat_map(move |y| {
                 (columns.start * width..columns.end * width).map(move |x| image.get_pixel(x, y).0)
             })
         };
@@ -1015,12 +1022,22 @@ fn the_box_for_a_comment_is_drawn_under_the_comments() {
         );
         let name = &both.request_name;
         let (width, height) = both.image.dimensions();
-        let rows_of_text = 0..10 * window.line_height;
+        let top_of_the_comments = |image: &RgbaImage| {
+            let (_, y, _) = image
+                .enumerate_pixels()
+                .find(|(_, _, pixel)| pixel.0 != BLACK)
+                .expect("there are comments");
+            y
+        };
+        let rows_of_text = 0..9 * window.line_height;
+        let [alone, over_the_box] = [&list, &both].map(|shot| top_of_the_comments(&shot.image));
+        assert!(over_the_box < alone, "the box covers comments in {name}");
         assert!(
             rows_of_text
                 .flat_map(|y| (0..width).map(move |x| (x, y)))
-                .all(|(x, y)| both.image.get_pixel(x, y) == list.image.get_pixel(x, y)),
-            "the comments moved in {name}"
+                .all(|(x, y)| both.image.get_pixel(x, over_the_box + y)
+                    == list.image.get_pixel(x, alone + y)),
+            "the comments changed in {name}"
         );
         let top_of_the_box = height - 2 * window.line_height;
         let changed = (top_of_the_box..height)
@@ -1040,9 +1057,10 @@ fn the_box_for_a_comment_is_drawn_under_the_comments() {
             ],
         );
         let red_under_the_comments = |image: &RgbaImage| {
+            let end = top_of_the_comments(image) + 10 * window.line_height;
             image
                 .enumerate_pixels()
-                .filter(|(_, y, _)| *y >= 10 * window.line_height)
+                .filter(|(_, y, _)| *y >= end)
                 .filter(|(_, _, pixel)| {
                     let [red, green, blue, _] = pixel.0;
                     red > green.saturating_add(80) && red > blue.saturating_add(80)
