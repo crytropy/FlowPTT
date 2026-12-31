@@ -38,7 +38,7 @@ impl ExeSwap {
         match std::env::current_exe() {
             Ok(exe) => Some(Self::new(
                 exe,
-                this_build::VERSION.parse().ok()?,
+                this_build::version(),
                 app_data::file(RECORD_FILE)?,
             )),
             Err(error) => {

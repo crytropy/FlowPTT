@@ -9,13 +9,13 @@ use gpui::{AppContext, Context, Task, http_client::http::header::USER_AGENT};
 use crate::{
     link_mark::LinkMark,
     picture_download::{NotOpened, Progress, download_an_answer},
+    this_build,
     x_post::{PostId, XPost},
 };
 
 pub const MOST_BYTES: u64 = 256 * 1024;
 const LONGEST: Duration = Duration::from_secs(15);
 const MOST_AT_ONCE: usize = 4;
-const NAME_OF_THIS_PROGRAM: &str = "flowptt";
 
 enum State {
     Waiting,
@@ -74,7 +74,7 @@ impl XPostStore {
             let task = cx.spawn(async move |this, cx| {
                 let post = cx
                     .background_spawn(async move {
-                        let headers = [(USER_AGENT, NAME_OF_THIS_PROGRAM)];
+                        let headers = [(USER_AGENT, this_build::NAME)];
                         let address = asked_for.address();
                         let answer =
                             download_an_answer(client, address, &headers, MOST_BYTES, LONGEST)

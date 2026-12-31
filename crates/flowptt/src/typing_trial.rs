@@ -8,7 +8,8 @@ use gpui_kit::component::input::{Input, InputState};
 
 use crate::{
     fake_page::fake_page, grid_view::GridView, lost_keyboard, passwords::Passwords,
-    settings_page::SettingsAccess, settings_store::SettingsStore, status_bar::status_bar,
+    program_update::ProgramUpdate, settings_page::SettingsAccess, settings_store::SettingsStore,
+    status_bar::status_bar,
 };
 
 const EMPTY_ROW_OF_THE_FAKE_PAGE: usize = 22;
@@ -57,10 +58,12 @@ impl TypingTrial {
         mut self,
         store: Entity<SettingsStore>,
         passwords: Entity<Passwords>,
+        update: Entity<ProgramUpdate>,
     ) -> Self {
         self.settings = Some(SettingsAccess {
             store,
             passwords,
+            update,
             connect_to: None,
         });
         self

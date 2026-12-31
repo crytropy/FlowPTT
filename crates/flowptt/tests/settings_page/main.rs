@@ -1,3 +1,4 @@
+mod program_update;
 mod sites;
 
 use std::fs;
@@ -16,6 +17,7 @@ use flowptt::{
     passwords::Passwords,
     passwords_in_memory::PasswordsInMemory,
     picture_size::PictureSize,
+    program_update::ProgramUpdate,
     session::Session,
     settings::{LiveSettings, PictureSettings, Settings},
     settings_page::{PROBLEM, SETTINGS_BUTTON, SITES_BUTTON},
@@ -46,12 +48,31 @@ impl<'a> Program<'a> {
     fn start_with(contents: Option<&str>, may_blink: bool, cx: &'a mut TestAppContext) -> Self {
         let kept = PasswordsInMemory::default();
         let passwords = Passwords::kept_in(kept.clone());
-        Self::start_keeping(kept, passwords, contents, may_blink, cx)
+        let update = cx.update(|cx| ProgramUpdate::of_this_build(cx));
+        Self::start_using(kept, passwords, update, contents, may_blink, cx)
     }
 
     fn start_keeping(
         kept: PasswordsInMemory,
         passwords: Passwords,
+        contents: Option<&str>,
+        may_blink: bool,
+        cx: &'a mut TestAppContext,
+    ) -> Self {
+        let update = ProgramUpdate::default();
+        Self::start_using(kept, passwords, update, contents, may_blink, cx)
+    }
+
+    fn start_updating(update: ProgramUpdate, cx: &'a mut TestAppContext) -> Self {
+        let kept = PasswordsInMemory::default();
+        let passwords = Passwords::kept_in(kept.clone());
+        Self::start_using(kept, passwords, update, None, true, cx)
+    }
+
+    fn start_using(
+        kept: PasswordsInMemory,
+        passwords: Passwords,
+        update: ProgramUpdate,
         contents: Option<&str>,
         may_blink: bool,
         cx: &'a mut TestAppContext,
@@ -64,10 +85,12 @@ impl<'a> Program<'a> {
         cx.update(gpui_kit::init);
         let store = cx.new(|_| SettingsStore::open(Some(path.clone())));
         let passwords = cx.new(|_| passwords);
+        let update = cx.new(|_| update);
         let mut trial = None;
         let (_, cx) = cx.add_window_view(|window, cx| {
-            let opened =
-                cx.new(|cx| TypingTrial::new(window, cx).with_settings(store.clone(), passwords));
+            let opened = cx.new(|cx| {
+                TypingTrial::new(window, cx).with_settings(store.clone(), passwords, update)
+            });
             grid_follows(&opened.read(cx).grid().clone(), &store, may_blink, cx);
             trial = Some(opened.clone());
             Root::new(opened, window, cx)

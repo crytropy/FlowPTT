@@ -10,6 +10,7 @@ use flowptt::live_window::{
 use flowptt::palette::Palette;
 use flowptt::passwords::{Password, PasswordStore, Passwords};
 use flowptt::passwords_in_memory::PasswordsInMemory;
+use flowptt::program_update::ProgramUpdate;
 use flowptt::settings_store::SettingsStore;
 use flowptt::upstream::PAUSE_BETWEEN_PIECES;
 use gpui::ClipboardItem;
@@ -108,9 +109,10 @@ impl<'a> Started<'a> {
         let store = cx.new(|_| SettingsStore::open(Some(path)));
         let site = store.read_with(cx, |store, _| store.settings().site());
         let passwords = cx.new(|_| Passwords::kept_in(kept.clone()));
+        let update = cx.new(|_| ProgramUpdate::default());
         let given = store.clone();
         let prepare = |live: &mut LiveWindow, cx: &mut Context<LiveWindow>| {
-            live.give_settings(given, passwords, cx);
+            live.give_settings(given, passwords, update, cx);
             live.log_in_once(cx);
         };
         let client = Client::open_prepared(Destination { options, site }, prepare, cx);

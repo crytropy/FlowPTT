@@ -3,6 +3,7 @@ use flowptt::live_window::{PASSWORD_NOTICE, SEND_PASSWORD_BUTTON, STOP_PASTING_B
 use flowptt::passwords::{Password, PasswordStore, Passwords};
 use flowptt::passwords_in_memory::PasswordsInMemory;
 use flowptt::pasted_text::BYTES_PER_PIECE;
+use flowptt::program_update::ProgramUpdate;
 use flowptt::settings::Settings;
 use flowptt::settings_page::SITES_BUTTON;
 use flowptt::settings_store::SettingsStore;
@@ -59,8 +60,9 @@ impl<'a> Client<'a> {
                 ..Settings::default()
             })
         });
+        let update = client.cx.new(|_| ProgramUpdate::default());
         client.live.update(client.cx, |live, cx| {
-            live.give_settings(store.clone(), passwords, cx);
+            live.give_settings(store.clone(), passwords, update, cx);
             cx.notify();
         });
         (client, store)

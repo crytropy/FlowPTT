@@ -14,6 +14,7 @@ use flowptt::{
     live_window::LiveWindow,
     log_file, mouse_selection,
     passwords::Passwords,
+    program_update::ProgramUpdate,
     session::Session,
     settings_store::SettingsStore,
     single_instance::{self, Claim, Doorbell},
@@ -167,11 +168,14 @@ fn run(launch: Launch, doorbell: Option<Doorbell>, log: Option<PathBuf>) {
         mouse_selection::bind_keys(cx);
         match WebClient::start() {
             Ok(client) => cx.set_http_client(client),
-            Err(error) => tracing::error!("pictures cannot be opened: {error}"),
+            Err(error) => {
+                tracing::error!("pictures and new versions cannot be downloaded: {error}")
+            }
         }
         quit_when_last_window_closes(cx);
         let settings = cx.new(|_| SettingsStore::open(app_data::file("settings.toml")));
         let passwords = cx.new(|_| Passwords::of_this_computer());
+        let update = cx.new(|cx| ProgramUpdate::of_this_build(cx));
         let opening = match launch.mode {
             LaunchMode::FakePage => open_window(cx, move |_, cx| {
                 let model = cx.new(|_| fake_page());
@@ -181,7 +185,7 @@ fn run(launch: Launch, doorbell: Option<Doorbell>, log: Option<PathBuf>) {
             }),
             LaunchMode::TypingTrial => open_window(cx, move |window, cx| {
                 let trial = cx.new(|cx| {
-                    TypingTrial::new(window, cx).with_settings(settings.clone(), passwords.clone())
+                    TypingTrial::new(window, cx).with_settings(settings.clone(), passwords, update)
                 });
                 let grid = trial.read(cx).grid().clone();
                 grid_follows(&grid, &settings, launch.cursor_blinks, cx);
@@ -193,7 +197,7 @@ fn run(launch: Launch, doorbell: Option<Doorbell>, log: Option<PathBuf>) {
                 next_connection_follows(&session, &settings, cx);
                 let live = cx.new(|cx| {
                     let mut live = LiveWindow::new(session, window, cx);
-                    live.give_settings(settings.clone(), passwords, cx);
+                    live.give_settings(settings.clone(), passwords, update, cx);
                     live.log_in_once(cx);
                     live
                 });
