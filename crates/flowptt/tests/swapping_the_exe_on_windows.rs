@@ -18,6 +18,7 @@ use windows::core::PWSTR;
 
 use flowptt::exe_swap::{ExeSwap, Licences};
 use semver::Version;
+use sha2::{Digest, Sha256};
 use tempfile::TempDir;
 
 use flowptt_on_the_desktop::{
@@ -30,7 +31,7 @@ use flowptt_on_the_desktop::{
 const MOST_PROCESSES: usize = 16_384;
 const LONGEST_PATH: usize = 32_768;
 const MILLISECONDS_TO_END: u32 = 10_000;
-const ENOUGH_TO_TELL_FILES_APART: u64 = 16;
+const LONGEST_MARK_OF_A_VERSION: u64 = 16;
 const OLD_VERSION: &[u8] = b"replaced before";
 const OLDER: &[u8] = b"an older one";
 const NEWER: &[u8] = b"a newer one";
@@ -88,17 +89,18 @@ impl ProgramFolder {
     }
 
     fn start(&self) -> Running {
-        start_connecting(&self.file("flowptt.exe"), self.app_data.path())
+        start_connecting(&self.file("flowptt.exe"), self.app_data.path(), &[])
     }
 
-    fn endings_of_the_files(&self) -> BTreeMap<String, Vec<u8>> {
+    fn sha256_of_each_file(&self) -> BTreeMap<String, String> {
         fs::read_dir(self.programs.path())
             .unwrap()
             .map(|entry| {
                 let entry = entry.unwrap();
+                let sha256 = Sha256::digest(fs::read(entry.path()).unwrap());
                 (
                     entry.file_name().into_string().unwrap(),
-                    ending_of(&entry.path()),
+                    sha256.iter().map(|byte| format!("{byte:02x}")).collect(),
                 )
             })
             .collect()
@@ -173,7 +175,7 @@ fn ending_of(path: &Path) -> Vec<u8> {
     let mut file = File::open(path).unwrap();
     let length = file.metadata().unwrap().len();
     file.seek(SeekFrom::Start(
-        length.saturating_sub(ENOUGH_TO_TELL_FILES_APART),
+        length.saturating_sub(LONGEST_MARK_OF_A_VERSION),
     ))
     .unwrap();
     let mut ending = Vec::new();
@@ -188,7 +190,7 @@ fn a_development_build_swaps_and_deletes_nothing() {
     assert_nobody_is_using_the_connected_program();
     let folder = ProgramFolder::new();
     folder.put_one_of_each();
-    let before = folder.endings_of_the_files();
+    let before = folder.sha256_of_each_file();
 
     let program = folder.start();
     let window = window_of(&program);
@@ -200,7 +202,7 @@ fn a_development_build_swaps_and_deletes_nothing() {
     wait_until("every program ending", LONG_ENOUGH_TO_START, || {
         folder.processes().is_empty()
     });
-    assert_eq!(folder.endings_of_the_files(), before);
+    assert_eq!(folder.sha256_of_each_file(), before);
 }
 
 #[cfg(feature = "published-build")]
@@ -255,7 +257,7 @@ mod a_published_build {
         }
 
         fn names(&self) -> Vec<String> {
-            self.endings_of_the_files().into_keys().collect()
+            self.sha256_of_each_file().into_keys().collect()
         }
 
         fn assert_the_newer_one_is_in_place(&self) {
@@ -291,15 +293,10 @@ mod a_published_build {
         }
 
         fn start_with_the_update_button(&self) -> Running {
-            Running(
-                Command::new(self.file("flowptt.exe"))
-                    .arg("--steady-cursor")
-                    .env("APPDATA", self.app_data.path())
-                    .env("LOCALAPPDATA", self.app_data.path())
-                    .env("CI", "1")
-                    .env(DOWNLOADED_VERSION, "99.0.0")
-                    .spawn()
-                    .unwrap(),
+            start_connecting(
+                &self.file("flowptt.exe"),
+                self.app_data.path(),
+                &[(DOWNLOADED_VERSION, "99.0.0")],
             )
         }
 
@@ -499,14 +496,14 @@ mod a_published_build {
         let first = folder.start_with_the_update_button();
         let window = window_of(&first);
         folder.keep_waiting(NEWER);
-        let before = folder.endings_of_the_files();
+        let before = folder.sha256_of_each_file();
 
         click_along_the_status_bar_until_the_window_closes(window);
         assert_ends_by_itself(first);
 
         let (process, _) = folder.wait_for_the_only_program();
         assert!(command_line_of(process).ends_with(" --steady-cursor"));
-        assert_eq!(folder.endings_of_the_files(), before);
+        assert_eq!(folder.sha256_of_each_file(), before);
         assert!(folder.log().contains("this version opens again"));
     }
 
@@ -661,12 +658,12 @@ mod a_published_build {
         let first = folder.start();
         let window = window_of(&first);
         folder.put_a_newer_program();
-        let before = folder.endings_of_the_files();
+        let before = folder.sha256_of_each_file();
 
         assert_starting_again_brings_forward(window, first.0.id(), || folder.start());
 
         assert_eq!(folder.windows(), [(first.0.id(), window)]);
-        assert_eq!(folder.endings_of_the_files(), before);
+        assert_eq!(folder.sha256_of_each_file(), before);
     }
 
     #[test]
@@ -678,7 +675,7 @@ mod a_published_build {
             File::create(folder.file("flowptt.99.0.0.waiting.exe")).unwrap();
         io::copy(&mut newer_program(), &mut saved_by_a_browser).unwrap();
         drop(saved_by_a_browser);
-        let before = folder.endings_of_the_files();
+        let before = folder.sha256_of_each_file();
 
         let program = folder.start();
 
@@ -686,7 +683,7 @@ mod a_published_build {
         assert_eq!(folder.windows(), [(program.0.id(), window)]);
         close(window);
         assert_ends_by_itself(program);
-        assert_eq!(folder.endings_of_the_files(), before);
+        assert_eq!(folder.sha256_of_each_file(), before);
         assert!(folder.log().contains("no record"));
     }
 
@@ -696,7 +693,7 @@ mod a_published_build {
         assert_nobody_is_using_the_connected_program();
         let folder = ProgramFolder::new();
         folder.put_a_newer_program();
-        let before = folder.endings_of_the_files();
+        let before = folder.sha256_of_each_file();
         let _read_only = ReadOnly::until_dropped(&folder);
         let room = folder.swap().make_room_for(&Version::new(99, 1, 0));
         assert!(room.is_err());
@@ -705,10 +702,10 @@ mod a_published_build {
 
         let window = window_of(&program);
         assert_eq!(folder.windows(), [(program.0.id(), window)]);
-        assert_eq!(folder.endings_of_the_files(), before);
+        assert_eq!(folder.sha256_of_each_file(), before);
         close(window);
         assert_ends_by_itself(program);
-        assert_eq!(folder.endings_of_the_files(), before);
+        assert_eq!(folder.sha256_of_each_file(), before);
     }
 
     #[test]
@@ -719,7 +716,7 @@ mod a_published_build {
         let program = folder.start();
         let window = window_of(&program);
         folder.put_a_newer_program();
-        let before = folder.endings_of_the_files();
+        let before = folder.sha256_of_each_file();
         let _held = File::options()
             .read(true)
             .share_mode(FILE_SHARE_READ.0)
@@ -729,7 +726,7 @@ mod a_published_build {
         close(window);
         assert_ends_by_itself(program);
 
-        assert_eq!(folder.endings_of_the_files(), before);
+        assert_eq!(folder.sha256_of_each_file(), before);
         assert!(folder.log().contains("could not put 99.0.0 in place"));
     }
 
@@ -739,13 +736,13 @@ mod a_published_build {
         assert_nobody_is_using_the_connected_program();
         let folder = ProgramFolder::new();
         folder.keep_waiting(NEWER);
-        let before = folder.endings_of_the_files();
+        let before = folder.sha256_of_each_file();
 
         let program = folder.start();
 
         close(window_of(&program));
         assert_ends_by_itself(program);
-        assert_eq!(folder.endings_of_the_files(), before);
+        assert_eq!(folder.sha256_of_each_file(), before);
     }
 
     #[test]
@@ -753,14 +750,14 @@ mod a_published_build {
         let _desktop = one_at_a_time();
         let folder = ProgramFolder::new();
         folder.put_one_of_each();
-        let before = folder.endings_of_the_files();
+        let before = folder.sha256_of_each_file();
 
         for arguments in [&["--fake-page"][..], &["--fake-page", "--try-typing"]] {
             let program = folder.start_without_connecting(arguments);
             close(window_of(&program));
             assert_ends_by_itself(program);
             folder.wait_until_nothing_runs();
-            assert_eq!(folder.endings_of_the_files(), before);
+            assert_eq!(folder.sha256_of_each_file(), before);
         }
     }
 }

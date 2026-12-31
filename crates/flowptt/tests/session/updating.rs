@@ -132,6 +132,28 @@ fn a_downloaded_version_is_offered_without_a_dialog_or_the_keyboard(cx: &mut Tes
 }
 
 #[gpui::test]
+fn a_window_without_room_for_the_offer_keeps_every_other_button_in_sight(cx: &mut TestAppContext) {
+    let site = site_sending(&[(0, b"hello")]);
+    let mut updating = Updating::with_a_newer_version(&site, cx);
+    let mut shown_at = Vec::new();
+    for width in (400..=900).rev().step_by(20) {
+        updating.client.resize_the_window(width as f32, 640.0);
+        let settings = updating.client.cx.debug_bounds(SETTINGS_BUTTON).unwrap();
+        let space_after_it = width as f32 - f32::from(settings.right());
+        assert!((0.0..=16.0).contains(&space_after_it), "{width}");
+        if updating.client.shows(UPDATE_BUTTON) {
+            shown_at.push(width);
+        }
+    }
+    assert!(shown_at.contains(&900));
+    assert!(!shown_at.contains(&400));
+    let narrowest = *shown_at.last().unwrap();
+    assert_eq!(shown_at.len(), (900 - narrowest) / 20 + 1);
+    updating.client.resize_the_window(900.0, 640.0);
+    assert!(updating.client.shows(UPDATE_BUTTON));
+}
+
+#[gpui::test]
 fn live_mode_hides_the_offer_until_it_ends(cx: &mut TestAppContext) {
     let site = Site::with(long_thread());
     let mut updating = Updating::with_a_newer_version(&site.server, cx);

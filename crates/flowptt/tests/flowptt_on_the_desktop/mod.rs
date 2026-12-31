@@ -56,13 +56,14 @@ pub fn folder_listing_only_an_unreachable_site() -> TempDir {
     folder
 }
 
-pub fn start_connecting(program: &Path, app_data: &Path) -> Running {
+pub fn start_connecting(program: &Path, app_data: &Path, also: &[(&str, &str)]) -> Running {
     Running(
         Command::new(program)
             .arg("--steady-cursor")
             .env("APPDATA", app_data)
             .env("LOCALAPPDATA", app_data)
             .env("CI", "1")
+            .envs(also.iter().copied())
             .spawn()
             .unwrap(),
     )

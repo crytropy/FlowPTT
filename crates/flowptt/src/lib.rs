@@ -27,6 +27,7 @@ pub mod download;
 pub mod exe_swap;
 pub mod failure_notice;
 pub mod fake_page;
+mod first_that_fits;
 pub mod floating_window;
 pub mod following_settings;
 pub mod font_choices;

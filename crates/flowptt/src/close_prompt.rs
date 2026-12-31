@@ -40,9 +40,11 @@ impl Question {
     }
 }
 
-fn named(text: SharedString) -> Div {
-    let name = text.clone();
-    div().debug_selector(move || name.to_string()).child(text)
+fn found_by_its_text(text: SharedString) -> Div {
+    let selector = text.clone();
+    div()
+        .debug_selector(move || selector.to_string())
+        .child(text)
 }
 
 pub fn ask_to_close(
@@ -60,11 +62,11 @@ pub fn ask_to_close(
         let on_answered = on_answered.clone();
         let before_closing = before_closing.clone();
         dialog
-            .title(named(question.title.into()))
+            .title(found_by_its_text(question.title.into()))
             .child(
                 div()
                     .debug_selector(|| PROMPT.to_owned())
-                    .child(named(question.text.clone())),
+                    .child(found_by_its_text(question.text.clone())),
             )
             .footer(
                 div().key_context(KEY_CONTEXT).child(

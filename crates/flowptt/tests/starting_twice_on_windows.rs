@@ -34,6 +34,7 @@ fn start_connecting(app_data: &TempDir) -> Running {
     flowptt_on_the_desktop::start_connecting(
         Path::new(env!("CARGO_BIN_EXE_flowptt")),
         app_data.path(),
+        &[],
     )
 }
 

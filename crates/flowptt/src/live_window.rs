@@ -17,6 +17,7 @@ use crate::{
     comment_list_view::CommentListView,
     comment_prompt::CommentPrompt,
     comment_update::Stopped,
+    first_that_fits::first_that_fits,
     floating_window::FloatingWindow,
     grid_view::GridView,
     keys::TextToSend,
@@ -33,7 +34,7 @@ use crate::{
     settings_page::SettingsAccess,
     settings_store::{Problem, SettingsStore},
     site::Site,
-    status_bar::status_bar,
+    status_bar::{HEIGHT, status_bar},
     titled_window::{self, TITLE},
 };
 
@@ -706,7 +707,22 @@ impl LiveWindow {
         }
     }
 
-    fn status_bar(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+    fn status_bar_with_what_fits(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let offer = self
+            .settings
+            .as_ref()
+            .filter(|_| self.live_mode.is_none())
+            .and_then(|settings| settings.update_button(UPDATE_BUTTON, cx));
+        let with_the_offer = offer.map(|offer| self.status_bar(Some(offer), cx).into_any_element());
+        let without_it = self.status_bar(None, cx).into_any_element();
+        first_that_fits(HEIGHT, with_the_offer.into_iter().chain([without_it]))
+    }
+
+    fn status_bar(
+        &self,
+        offer: Option<Button>,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement + use<> {
         let session = self.session.read(cx);
         let (status, is_pasting) = (session.status(), session.is_pasting());
         let grid = self.grid.read(cx);
@@ -798,13 +814,7 @@ impl LiveWindow {
                         })),
                 )
             })
-            .when_some(
-                self.settings
-                    .as_ref()
-                    .filter(|_| !is_live)
-                    .and_then(|settings| settings.update_button(UPDATE_BUTTON, cx)),
-                |bar, button| bar.right(button),
-            )
+            .when_some(offer, |bar, offer| bar.right(offer))
             .right(
                 Button::new(LIVE_MODE_BUTTON)
                     .small()
@@ -849,7 +859,7 @@ impl Render for LiveWindow {
                         None => area.child(self.grid.clone()),
                     }),
             )
-            .child(self.status_bar(cx))
+            .child(self.status_bar_with_what_fits(cx))
     }
 }
 
