@@ -65,6 +65,7 @@ impl TypingTrial {
             passwords,
             update,
             connect_to: None,
+            reopen: None,
         });
         self
     }

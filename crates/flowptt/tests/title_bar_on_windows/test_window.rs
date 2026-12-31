@@ -4,7 +4,7 @@ use std::time::{Duration, Instant};
 
 use bbs_net::ConnectOptions;
 use bbs_net::test_support::FakeServer;
-use flowptt::close_prompt::ask_to_close;
+use flowptt::close_prompt::{Question, ask_to_close};
 use flowptt::destination::Destination;
 use flowptt::fake_page::fake_page;
 use flowptt::grid_view::GridView;
@@ -67,6 +67,7 @@ impl Dialog {
             passwords: cx.new(|_| Passwords::default()),
             update: cx.new(|_| ProgramUpdate::default()),
             connect_to: None,
+            reopen: None,
         };
         match self {
             Self::Settings => access.open(FirstShown::Sites, window, cx),
@@ -89,7 +90,7 @@ impl Dialog {
                 ask_to_leave_out(&['한'], &PASTING, focus, |_, _| {}, window, cx);
             }
             Self::ClosePrompt => {
-                ask_to_close(|_| {}, |_, _| {}, window, cx);
+                ask_to_close(Question::to_close(), |_| {}, |_, _| {}, window, cx);
             }
         }
     }

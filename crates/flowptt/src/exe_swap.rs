@@ -178,6 +178,10 @@ impl ExeSwap {
         false
     }
 
+    pub fn start_this_version_again(&self) -> io::Result<()> {
+        start(&self.exe)
+    }
+
     fn finish(&self, swapped: &Swapped) {
         for (name, text) in &swapped.licences {
             if let Err(error) = replace_file(&self.exe.with_file_name(name), text) {

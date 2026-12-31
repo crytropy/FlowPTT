@@ -5,7 +5,7 @@ use std::sync::{
 
 use flowptt::{
     program_update::{CheckFailed, DownloadFailed, NoAnswer, ProgramUpdate},
-    settings_page::{CHECK_FOR_UPDATES_BUTTON, RELEASES_LINK},
+    settings_page::{CHECK_FOR_UPDATES_BUTTON, RELEASE_NOTES_LINK, RELEASES_LINK, UPDATE_BUTTON},
     updates_without_a_network::{UpdatesWithoutANetwork, made_up_release},
 };
 use gpui::{TestAppContext, http_client::FakeHttpClient};
@@ -119,7 +119,7 @@ fn a_newer_version_is_downloaded_at_once_and_the_line_tells_how_far_it_is(cx: &m
     program.assert_says("正在下載 v100.2.3（41%）");
     assert!(!program.can_check());
     source.download_ends(Ok(()));
-    program.assert_says("已下載 v100.2.3，結束程式時換上");
+    program.assert_says("已下載 v100.2.3，下次開啟連線的 FlowPTT 時換上");
     assert!(program.can_check());
     assert!(!program.shows_the_releases_link());
 }
@@ -212,4 +212,27 @@ fn a_build_that_may_not_check_says_so_and_sends_nothing(cx: &mut TestAppContext)
         program.assert_says(told);
         assert!(!was_asked.load(Ordering::SeqCst));
     }
+}
+
+#[gpui::test]
+fn a_page_that_never_swaps_says_when_the_downloaded_version_is_used_and_offers_no_button(
+    cx: &mut TestAppContext,
+) {
+    let source = UpdatesWithoutANetwork::default();
+    let update = ProgramUpdate::found_through(source.clone());
+    let mut program = Program::start_updating(update, cx);
+    program.open_program_update();
+    program.click_on(CHECK_FOR_UPDATES_BUTTON);
+    source.answer(Ok(Some(made_up_release(Version::new(100, 2, 3)))));
+    source.download_ends(Ok(()));
+
+    program.assert_says("已下載 v100.2.3，下次開啟連線的 FlowPTT 時換上");
+    let (offers_to_update, links_to_the_notes) = program.cx.update(|window, _| {
+        (
+            window.try_find(UPDATE_BUTTON).is_some(),
+            window.try_find(RELEASE_NOTES_LINK).is_some(),
+        )
+    });
+    assert!(!offers_to_update);
+    assert!(links_to_the_notes);
 }

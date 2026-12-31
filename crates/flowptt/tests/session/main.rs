@@ -23,6 +23,7 @@ mod scrolling;
 mod selecting;
 mod sending_comments;
 mod typing_trial;
+mod updating;
 mod x_posts;
 
 use std::cell::Cell;

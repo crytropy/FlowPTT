@@ -1,3 +1,5 @@
+use std::rc::Rc;
+
 use gpui::{
     App, AppContext, Context, Entity, InteractiveElement, IntoElement, ParentElement, Render,
     SharedString, Styled, Subscription, TextSystem, Window, div, prelude::FluentBuilder, px,
@@ -13,6 +15,8 @@ use gpui_kit::component::{
     },
     status_bar::StatusBar,
 };
+
+use semver::Version;
 
 use crate::{
     bundled_font,
@@ -34,6 +38,8 @@ pub const SETTINGS_BUTTON: &str = "settings";
 pub const SITES_BUTTON: &str = "sites";
 pub const CHECK_FOR_UPDATES_BUTTON: &str = "check-for-updates";
 pub const RELEASES_LINK: &str = "releases";
+pub const UPDATE_BUTTON: &str = "update-and-reopen-from-settings";
+pub const RELEASE_NOTES_LINK: &str = "release-notes";
 pub const PROBLEM: &str = "settings-problem";
 
 const RELEASES: &str = "https://github.com/crytropy/FlowPTT/releases";
@@ -51,12 +57,15 @@ pub enum FirstShown {
     ProgramUpdate = 4,
 }
 
+pub type Reopen = Rc<dyn Fn(&mut Window, &mut App)>;
+
 #[derive(Clone)]
 pub struct SettingsAccess {
     pub store: Entity<SettingsStore>,
     pub passwords: Entity<Passwords>,
     pub update: Entity<ProgramUpdate>,
     pub connect_to: Option<ConnectTo>,
+    pub reopen: Option<Reopen>,
 }
 
 impl SettingsAccess {
@@ -72,6 +81,18 @@ impl SettingsAccess {
             .label(label)
             .debug_selector(|| id.to_owned())
             .on_click(move |_, window, cx| access.open(first_shown, window, cx))
+    }
+
+    pub(crate) fn update_button(&self, id: &'static str, cx: &App) -> Option<Button> {
+        let reopen = self.reopen.clone()?;
+        let version = self.update.read(cx).waiting()?;
+        Some(
+            Button::new(id)
+                .small()
+                .label(format!("更新至 v{version}"))
+                .debug_selector(|| id.to_owned())
+                .on_click(move |_, window, cx| reopen(window, cx)),
+        )
     }
 
     pub fn open(&self, first_shown: FirstShown, window: &mut Window, cx: &mut App) {
@@ -95,6 +116,7 @@ struct SettingsPage {
     font_families: Vec<String>,
     sites: Entity<SiteList>,
     update: Entity<ProgramUpdate>,
+    access: SettingsAccess,
     first_shown: FirstShown,
     _follows_the_settings: Subscription,
     _follows_the_update: Subscription,
@@ -107,6 +129,7 @@ impl SettingsPage {
             passwords,
             update,
             connect_to,
+            ..
         } = access.clone();
         let text_system = cx.text_system().clone();
         cx.spawn(async move |this, cx| {
@@ -129,6 +152,7 @@ impl SettingsPage {
             _follows_the_settings: cx.observe(&store, |_, _, cx| cx.notify()),
             _follows_the_update: cx.observe(&update, |_, _, cx| cx.notify()),
             update,
+            access: access.clone(),
             store,
             installed_fonts: None,
             font_families: Vec::new(),
@@ -353,9 +377,13 @@ impl SettingsPage {
                 .disabled(!can_check)
                 .on_click(move |_, _, cx| checked.update(cx, |update, cx| update.check(cx)))
         });
-        let mut newer = SettingGroup::new()
-            .title("新版")
-            .item(SettingItem::new(update_status(update), button));
+        let mut newer = SettingGroup::new().title("新版").item(SettingItem::new(
+            update_status(update, self.access.reopen.is_some()),
+            button,
+        ));
+        if let Some(version) = update.waiting() {
+            newer = self.offer(version, newer);
+        }
         if let UpdateStatus::CheckFailed(_) | UpdateStatus::DownloadFailed(..) = update.status() {
             newer = newer.item(SettingItem::new(
                 "可以自己下載新版",
@@ -369,6 +397,33 @@ impl SettingsPage {
             ));
         }
         SettingPage::new("程式更新").group(version).group(newer)
+    }
+
+    fn offer(&self, version: &Version, mut newer: SettingGroup) -> SettingGroup {
+        if self.access.reopen.is_some() {
+            let access = self.access.clone();
+            newer = newer.item(
+                SettingItem::new(
+                    "現在就換上新版",
+                    SettingField::render(move |_, _, cx| {
+                        div().children(access.update_button(UPDATE_BUTTON, cx))
+                    }),
+                )
+                .description("會關掉程式再重新開啟"),
+            );
+        }
+        let notes = SharedString::from(format!("{RELEASES}/tag/v{version}"));
+        newer.item(SettingItem::new(
+            "這一版改了什麼",
+            SettingField::render(move |_, _, _| {
+                let notes = notes.clone();
+                Button::new(RELEASE_NOTES_LINK)
+                    .small()
+                    .link()
+                    .label("更新說明")
+                    .on_click(move |_, _, cx| cx.open_url(&notes))
+            }),
+        ))
     }
 
     fn seconds_between_updates(&self) -> SettingField<f64> {
@@ -484,7 +539,7 @@ fn problem_text(problem: Problem) -> String {
     }
 }
 
-fn update_status(update: &ProgramUpdate) -> String {
+fn update_status(update: &ProgramUpdate, swaps_when_it_ends: bool) -> String {
     match update.unsupported() {
         Some(Unsupported::DevelopmentBuild) => return "開發版本不支援檢查更新".to_owned(),
         Some(Unsupported::StartedByAgentOrCi) => {
@@ -507,7 +562,12 @@ fn update_status(update: &ProgramUpdate) -> String {
             version,
             percent: None,
         } => format!("正在下載 v{version}…"),
-        UpdateStatus::Downloaded(version) => format!("已下載 v{version}，結束程式時換上"),
+        UpdateStatus::Downloaded(version) if swaps_when_it_ends => {
+            format!("已下載 v{version}，結束程式時換上")
+        }
+        UpdateStatus::Downloaded(version) => {
+            format!("已下載 v{version}，下次開啟連線的 FlowPTT 時換上")
+        }
         UpdateStatus::CheckFailed(why) => format!("檢查失敗：{}", why_the_check_failed(*why)),
         UpdateStatus::DownloadFailed(version, why) => {
             format!("下載 v{version} 失敗：{}", why_the_download_failed(*why))

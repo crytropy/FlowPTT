@@ -15,21 +15,26 @@ use crate::{
     following_settings::grid_follows,
     grid_view::{GridView, INITIAL_HEIGHT, INITIAL_WIDTH},
     live_mode::{pause_button, told, under_the_comments},
+    live_window::LiveWindow,
     long_page::LongPage,
     paint_plan::Visible,
     passwords::{Password, Passwords},
     passwords_in_memory::PasswordsInMemory,
     pictures_without_a_network::PicturesWithoutANetwork,
     program_update::{ProgramUpdate, UpdateStatus},
+    session::Session,
     settings::Settings,
     settings_page::{FirstShown, SettingsAccess},
     settings_store::SettingsStore,
+    site::Site,
     site_form, site_removal, start_up,
     titled_window::{self, TITLE_BAR_HEIGHT},
-    updates_without_a_network::{UpdatesWithoutANetwork, made_up_release},
+    updates_without_a_network::update_at,
 };
 
 const TIME_TO_LIST_FONTS: Duration = Duration::from_secs(2);
+const TIME_TO_GIVE_UP_CONNECTING: Duration = Duration::from_secs(4);
+const NOBODY_LISTENS_HERE: &str = "wss://127.0.0.1:1/bbs";
 
 #[cfg(windows)]
 mod hidden_window;
@@ -58,6 +63,7 @@ pub struct Shot {
     pub update: Option<UpdateStatus>,
     pub site_dialog: Option<SiteDialog>,
     pub title_bar: bool,
+    pub status_bar: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -92,8 +98,27 @@ fn window_content(
     cx: &mut App,
 ) -> Entity<Root> {
     let mut pages = shot.pages_before.into_iter().chain([shot.model]);
-    let model = cx.new(|_| pages.next().expect("there is a page to draw"));
-    let grid = cx.new(|cx| GridView::new(model.clone(), cx).still(shot.visible));
+    let first_page = pages.next().expect("there is a page to draw");
+    let store = cx.new(|_| SettingsStore::unsaved(shot.settings));
+    let live = shot
+        .status_bar
+        .then(|| window_of_an_unreachable_site(&store, shot.update.clone(), window, cx));
+    let (model, grid) = match &live {
+        Some((session, live)) => (
+            session.read(cx).model().clone(),
+            live.read(cx).grid().clone(),
+        ),
+        None => {
+            let model = cx.new(|_| ScreenModel::new());
+            let grid = cx.new(|cx| GridView::new(model.clone(), cx));
+            (model, grid)
+        }
+    };
+    model.update(cx, |model, _| *model = first_page);
+    grid.update(cx, |grid, cx| {
+        grid.hold_still(shot.visible);
+        grid.follow_the_site(cx);
+    });
     let scrolls_the_comments = shot.in_live_mode && shot.rows_to_scroll != 0.0;
     while !(scrolls_the_comments && matches!(grid.read(cx).last_page(), LastPage::Read(_)))
         && let Some(page) = pages.next()
@@ -107,7 +132,6 @@ fn window_content(
     if let Some(selection) = shot.selection {
         grid.update(cx, |grid, cx| grid.select_in_sight(selection, cx));
     }
-    let store = cx.new(|_| SettingsStore::unsaved(shot.settings));
     grid_follows(&grid, &store, true, cx);
     if let Some(first_shown) = shot.settings_page {
         window.defer(cx, move |window, cx| {
@@ -154,9 +178,34 @@ fn window_content(
         } else {
             root(comments, shot.title_bar, window, cx)
         }
+    } else if let Some((_, live)) = live {
+        root(live, shot.title_bar, window, cx)
     } else {
         root(grid, shot.title_bar, window, cx)
     }
+}
+
+fn window_of_an_unreachable_site(
+    store: &Entity<SettingsStore>,
+    update: Option<UpdateStatus>,
+    window: &mut Window,
+    cx: &mut App,
+) -> (Entity<Session>, Entity<LiveWindow>) {
+    let site = Site::websocket(NOBODY_LISTENS_HERE).expect("an address of this computer");
+    let session = cx.new(|cx| Session::start(&site, cx));
+    let passwords = cx.new(|_| Passwords::kept_in(PasswordsInMemory::default()));
+    let update = cx.new(|cx| update_or_none(update, cx));
+    let live = cx.new(|cx| {
+        let mut live = LiveWindow::new(session.clone(), window, cx);
+        live.give_settings(store.clone(), passwords, update, cx);
+        live.reopen_through(|| {}, cx);
+        live
+    });
+    (session, live)
+}
+
+fn update_or_none(update: Option<UpdateStatus>, cx: &mut Context<ProgramUpdate>) -> ProgramUpdate {
+    update.map_or_else(ProgramUpdate::default, |status| update_at(status, cx))
 }
 
 struct CommentsAndTheBox {
@@ -213,9 +262,9 @@ fn open_dialogs(
     let access = SettingsAccess {
         store: store.clone(),
         passwords: cx.new(|_| passwords),
-        update: cx
-            .new(|cx| update.map_or_else(ProgramUpdate::default, |status| update_at(status, cx))),
+        update: cx.new(|cx| update_or_none(update, cx)),
         connect_to: Some(Rc::new(|_, _, _| {})),
+        reopen: Some(Rc::new(|_, _| {})),
     };
     access.open(first_shown, window, cx);
     match site_dialog {
@@ -227,35 +276,6 @@ fn open_dialogs(
         }
         Some(SiteDialog::List) | None => {}
     }
-}
-
-fn update_at(status: UpdateStatus, cx: &mut Context<ProgramUpdate>) -> ProgramUpdate {
-    let source = UpdatesWithoutANetwork::default();
-    let mut update = ProgramUpdate::found_through(source.clone());
-    if status != UpdateStatus::NotChecked {
-        update.check(cx);
-    }
-    let find = |version| source.answer(Ok(Some(made_up_release(version))));
-    match status {
-        UpdateStatus::NotChecked | UpdateStatus::Checking => {}
-        UpdateStatus::UpToDate => source.answer(Ok(None)),
-        UpdateStatus::CheckFailed(why) => source.answer(Err(why)),
-        UpdateStatus::Downloading { version, percent } => {
-            find(version);
-            if let Some(percent) = percent {
-                source.download_reaches(percent.into(), Some(100));
-            }
-        }
-        UpdateStatus::Downloaded(version) => {
-            find(version);
-            source.download_ends(Ok(()));
-        }
-        UpdateStatus::DownloadFailed(version, why) => {
-            find(version);
-            source.download_ends(Err(why));
-        }
-    }
-    update
 }
 
 pub fn first_window_size(scale_factor: f32, title_bar: bool) -> (u32, u32) {

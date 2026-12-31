@@ -137,6 +137,7 @@ cargo run -p flowptt --features screenshot --bin ptt-screenshot -- --scale 1.25 
 - `--scale <倍數>`：縮放比例，不給就是 1。
 - `--size <寬>x<高>`：圖的大小，單位是裝置像素，例如 `640x400`。不給就跟 `flowptt` 剛打開的視窗一樣大。
 - `--title-bar`：連標題列一起畫，圖就是整個視窗。不給就只有標題列下面的部分。
+- `--status-bar`：**格子畫面**下面多畫狀態列，是連不上**站台**時的樣子（連的是本機一個沒有人聽的埠）。加上 `--update downloaded` 就有「更新至 vX.Y.Z」。
 - `--blinked-out`：畫閃爍「暗掉」的那一刻，游標和會閃的字都不見。不給就是亮的那一刻。圖裡的閃爍是停住的，同樣的參數每次拍都一樣。
 - 不給 `--replay` 就畫假**頁面**。
 

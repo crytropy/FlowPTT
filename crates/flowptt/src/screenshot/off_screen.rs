@@ -4,7 +4,10 @@ use anyhow::Result;
 use gpui::{HeadlessAppContext, px, size};
 use image::RgbaImage;
 
-use super::{OnceLaidOut, Shot, TIME_TO_LIST_FONTS, act_once_laid_out, prepare, window_content};
+use super::{
+    OnceLaidOut, Shot, TIME_TO_GIVE_UP_CONNECTING, TIME_TO_LIST_FONTS, act_once_laid_out, prepare,
+    window_content,
+};
 
 pub fn capture(shot: Shot) -> Result<RgbaImage> {
     let text_system = gpui_platform::current_platform(true).text_system();
@@ -17,6 +20,7 @@ pub fn capture(shot: Shot) -> Result<RgbaImage> {
     let scale_factor = shot.scale_factor;
     let (width, height) = shot.size;
     let with_settings_page = shot.settings_page.is_some();
+    let with_status_bar = shot.status_bar;
     let has_pictures = shot.picture.is_some();
     let logical = |device: u32| px(device as f32 / scale_factor);
     let once_laid_out = OnceLaidOut::default();
@@ -34,6 +38,12 @@ pub fn capture(shot: Shot) -> Result<RgbaImage> {
             cx.update_window(window.into(), |_, window, cx| window.draw(cx).clear(cx))?;
             cx.run_until_parked();
         }
+    }
+    if with_status_bar {
+        cx.allow_parking();
+        std::thread::sleep(TIME_TO_GIVE_UP_CONNECTING);
+        cx.run_until_parked();
+        cx.update_window(window.into(), |_, window, cx| window.draw(cx).clear(cx))?;
     }
     if with_settings_page {
         std::thread::sleep(TIME_TO_LIST_FONTS);

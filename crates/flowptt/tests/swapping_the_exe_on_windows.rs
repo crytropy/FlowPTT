@@ -204,20 +204,34 @@ mod a_published_build {
     use std::io;
     use std::os::windows::fs::OpenOptionsExt;
     use std::process::{Command, Stdio};
+    use std::time::{Duration, Instant};
 
-    use windows::Win32::Foundation::LUID;
+    use windows::Win32::Foundation::{LPARAM, LUID, RECT, WPARAM};
     use windows::Win32::Security::{
         AdjustTokenPrivileges, LUID_AND_ATTRIBUTES, LookupPrivilegeValueW, SE_RESTORE_NAME,
         TOKEN_ADJUST_PRIVILEGES, TOKEN_PRIVILEGES, TOKEN_PRIVILEGES_ATTRIBUTES,
     };
     use windows::Win32::Storage::FileSystem::FILE_SHARE_READ;
     use windows::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken};
+    use windows::Win32::UI::HiDpi::{
+        DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, GetDpiForWindow, SetThreadDpiAwarenessContext,
+    };
+    use windows::Win32::UI::Input::KeyboardAndMouse::VK_ESCAPE;
+    use windows::Win32::UI::WindowsAndMessaging::{
+        GetClientRect, IsWindowVisible, PostMessageW, USER_DEFAULT_SCREEN_DPI, WM_KEYDOWN,
+        WM_KEYUP, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE,
+    };
 
     use super::*;
+    use flowptt::updates_without_a_network::DOWNLOADED_VERSION;
     use flowptt_on_the_desktop::assert_ends_without_a_window;
 
     const EVERYONE_MAY_NOT_ADD_OR_REMOVE_FILES: &str = "*S-1-1-0:(WD,AD,DC)";
     const EVERYONE: &str = "*S-1-1-0";
+    const FROM_THE_BOTTOM_TO_THE_STATUS_BAR: i32 = 16;
+    const NARROWER_THAN_A_BUTTON: usize = 24;
+    const LONG_ENOUGH_TO_ANSWER_A_CLICK: Duration = Duration::from_millis(100);
+    const LONG_ENOUGH_TO_FIND_THE_BUTTON: Duration = Duration::from_secs(60);
 
     impl ProgramFolder {
         fn put_a_newer_program(&self) {
@@ -269,6 +283,30 @@ mod a_published_build {
             wait_until("every program ending", LONG_ENOUGH_TO_START, || {
                 self.processes().is_empty()
             });
+        }
+
+        fn start_with_the_update_button(&self) -> Running {
+            Running(
+                Command::new(self.file("flowptt.exe"))
+                    .arg("--steady-cursor")
+                    .env("APPDATA", self.app_data.path())
+                    .env("LOCALAPPDATA", self.app_data.path())
+                    .env("CI", "1")
+                    .env(DOWNLOADED_VERSION, "99.0.0")
+                    .spawn()
+                    .unwrap(),
+            )
+        }
+
+        fn wait_for_the_only_program(&self) -> (u32, HWND) {
+            let mut only = None;
+            wait_until("one program with one window", LONG_ENOUGH_TO_START, || {
+                let windows = self.windows();
+                assert!(windows.len() <= 1, "{} windows are open", windows.len());
+                only = windows.first().copied();
+                only.is_some() && self.processes().len() == 1
+            });
+            only.unwrap()
         }
 
         fn log(&self) -> String {
@@ -357,6 +395,130 @@ mod a_published_build {
         let mut said = String::new();
         asking.stdout.unwrap().read_to_string(&mut said).unwrap();
         said.trim().to_owned()
+    }
+
+    fn post(window: HWND, message: u32, wparam: usize, lparam: i32) {
+        let _ = unsafe {
+            PostMessageW(
+                Some(window),
+                message,
+                WPARAM(wparam),
+                LPARAM(lparam as isize),
+            )
+        };
+    }
+
+    fn click(window: HWND, x: i32, y: i32) {
+        const LEFT_BUTTON_IS_DOWN: usize = 1;
+        let place = (y << 16) | x;
+        post(window, WM_MOUSEMOVE, 0, place);
+        post(window, WM_LBUTTONDOWN, LEFT_BUTTON_IS_DOWN, place);
+        post(window, WM_LBUTTONUP, 0, place);
+    }
+
+    fn close_any_dialog(window: HWND) {
+        post(window, WM_KEYDOWN, VK_ESCAPE.0.into(), 1);
+        post(window, WM_KEYUP, VK_ESCAPE.0.into(), 1);
+        std::thread::sleep(Duration::from_millis(500));
+    }
+
+    fn click_along_the_status_bar_until_the_window_closes(window: HWND) {
+        unsafe { SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2) };
+        let is_open = || unsafe { IsWindowVisible(window) }.as_bool();
+        let deadline = Instant::now() + LONG_ENOUGH_TO_FIND_THE_BUTTON;
+        while is_open() {
+            close_any_dialog(window);
+            let mut inside = RECT::default();
+            if unsafe { GetClientRect(window, &mut inside) }.is_err() {
+                continue;
+            }
+            let scaled = |length: i32| {
+                length * unsafe { GetDpiForWindow(window) } as i32 / USER_DEFAULT_SCREEN_DPI as i32
+            };
+            let y = inside.bottom - scaled(FROM_THE_BOTTOM_TO_THE_STATUS_BAR);
+            for x in (inside.right / 3..inside.right).step_by(NARROWER_THAN_A_BUTTON) {
+                assert!(Instant::now() < deadline, "no click closed the window");
+                click(window, x, y);
+                std::thread::sleep(LONG_ENOUGH_TO_ANSWER_A_CLICK);
+                if !is_open() {
+                    return;
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn the_update_button_opens_the_newer_one_in_a_single_window_with_the_same_arguments() {
+        let _desktop = one_at_a_time();
+        assert_nobody_is_using_the_connected_program();
+        let folder = ProgramFolder::new();
+        let first = folder.start_with_the_update_button();
+        let window = window_of(&first);
+        folder.put_a_newer_program();
+
+        click_along_the_status_bar_until_the_window_closes(window);
+        assert_ends_by_itself(first);
+
+        let (process, window) = folder.wait_for_the_only_program();
+        folder.assert_the_newer_one_is_in_place();
+        assert!(command_line_of(process).ends_with(" --steady-cursor"));
+        folder.wait_until_the_old_one_is_deleted();
+        assert_starting_again_brings_forward(window, process, || folder.start());
+        assert_eq!(folder.windows(), [(process, window)]);
+    }
+
+    #[test]
+    fn starting_again_while_the_newer_one_opens_still_ends_in_a_single_window() {
+        let _desktop = one_at_a_time();
+        assert_nobody_is_using_the_connected_program();
+        let folder = ProgramFolder::new();
+        let first = folder.start_with_the_update_button();
+        let window = window_of(&first);
+        folder.put_a_newer_program();
+
+        click_along_the_status_bar_until_the_window_closes(window);
+        let _started_by_the_person = folder.start();
+        assert_ends_by_itself(first);
+
+        let (process, window) = folder.wait_for_the_only_program();
+        folder.assert_the_newer_one_is_in_place();
+        assert_starting_again_brings_forward(window, process, || folder.start());
+        assert_eq!(folder.windows(), [(process, window)]);
+    }
+
+    #[test]
+    fn the_update_button_opens_this_version_again_when_the_newer_one_does_not_start() {
+        let _desktop = one_at_a_time();
+        assert_nobody_is_using_the_connected_program();
+        let folder = ProgramFolder::new();
+        let first = folder.start_with_the_update_button();
+        let window = window_of(&first);
+        folder.keep_waiting(NEWER);
+        let before = folder.endings_of_the_files();
+
+        click_along_the_status_bar_until_the_window_closes(window);
+        assert_ends_by_itself(first);
+
+        let (process, _) = folder.wait_for_the_only_program();
+        assert!(command_line_of(process).ends_with(" --steady-cursor"));
+        assert_eq!(folder.endings_of_the_files(), before);
+        assert!(folder.log().contains("this version opens again"));
+    }
+
+    #[test]
+    fn the_update_button_opens_this_version_again_when_the_newer_one_is_gone() {
+        let _desktop = one_at_a_time();
+        assert_nobody_is_using_the_connected_program();
+        let folder = ProgramFolder::new();
+        let first = folder.start_with_the_update_button();
+        let window = window_of(&first);
+
+        click_along_the_status_bar_until_the_window_closes(window);
+        assert_ends_by_itself(first);
+
+        let (process, _) = folder.wait_for_the_only_program();
+        assert!(command_line_of(process).ends_with(" --steady-cursor"));
+        folder.assert_only_the_first_one_is_left();
     }
 
     #[test]

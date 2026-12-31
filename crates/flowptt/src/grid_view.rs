@@ -145,8 +145,12 @@ impl GridView {
     }
 
     pub fn still(mut self, visible: Visible) -> Self {
-        self.blinking = Blinking::still(visible);
+        self.hold_still(visible);
         self
+    }
+
+    pub fn hold_still(&mut self, visible: Visible) {
+        self.blinking = Blinking::still(visible);
     }
 
     pub fn set_cursor_blinks(&mut self, blinks: bool, cx: &mut Context<Self>) {

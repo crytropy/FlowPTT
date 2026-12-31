@@ -5,13 +5,18 @@ use std::sync::{
 
 use async_channel::{Receiver, Sender};
 use futures::{FutureExt, future::BoxFuture};
+use gpui::Context;
 use semver::Version;
 
 use crate::{
     github_address::GitHubAddress,
     picture_download::Progress,
-    program_update::{CheckFailed, DownloadFailed, NoAnswer, Release, UpdateSource},
+    program_update::{
+        CheckFailed, DownloadFailed, NoAnswer, ProgramUpdate, Release, UpdateSource, UpdateStatus,
+    },
 };
+
+pub const DOWNLOADED_VERSION: &str = "FLOWPTT_TEST_DOWNLOADED_VERSION";
 
 type Answer = Result<Option<Release>, CheckFailed>;
 type Ending = Result<(), DownloadFailed>;
@@ -98,6 +103,40 @@ impl UpdateSource for UpdatesWithoutANetwork {
         }
         .boxed()
     }
+}
+
+pub fn downloaded_for_a_test(cx: &mut Context<ProgramUpdate>) -> Option<ProgramUpdate> {
+    let version = std::env::var(DOWNLOADED_VERSION).ok()?.parse().ok()?;
+    Some(update_at(UpdateStatus::Downloaded(version), cx))
+}
+
+pub fn update_at(status: UpdateStatus, cx: &mut Context<ProgramUpdate>) -> ProgramUpdate {
+    let source = UpdatesWithoutANetwork::default();
+    let mut update = ProgramUpdate::found_through(source.clone());
+    if status != UpdateStatus::NotChecked {
+        update.check(cx);
+    }
+    let find = |version| source.answer(Ok(Some(made_up_release(version))));
+    match status {
+        UpdateStatus::NotChecked | UpdateStatus::Checking => {}
+        UpdateStatus::UpToDate => source.answer(Ok(None)),
+        UpdateStatus::CheckFailed(why) => source.answer(Err(why)),
+        UpdateStatus::Downloading { version, percent } => {
+            find(version);
+            if let Some(percent) = percent {
+                source.download_reaches(percent.into(), Some(100));
+            }
+        }
+        UpdateStatus::Downloaded(version) => {
+            find(version);
+            source.download_ends(Ok(()));
+        }
+        UpdateStatus::DownloadFailed(version, why) => {
+            find(version);
+            source.download_ends(Err(why));
+        }
+    }
+    update
 }
 
 pub fn made_up_release(version: Version) -> Release {

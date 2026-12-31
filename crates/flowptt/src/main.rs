@@ -1,6 +1,14 @@
 #![cfg_attr(not(test), windows_subsystem = "windows")]
 
-use std::{io, ops::ControlFlow, path::PathBuf, process::ExitCode, sync::mpsc};
+use std::{
+    cell::Cell,
+    io,
+    ops::ControlFlow,
+    path::{Path, PathBuf},
+    process::ExitCode,
+    rc::Rc,
+    sync::mpsc,
+};
 
 use flowptt::{
     app_data,
@@ -22,7 +30,7 @@ use flowptt::{
     typing_trial::TypingTrial,
     web_client::WebClient,
 };
-use gpui::{AnyWindowHandle, App, AppContext, AsyncApp, Entity, Render, Task, Window};
+use gpui::{AnyWindowHandle, App, AppContext, AsyncApp, Context, Entity, Render, Task, Window};
 
 fn quit_when_last_window_closes(cx: &mut App) {
     cx.on_window_closed(|cx, _window_id| {
@@ -147,11 +155,45 @@ fn main() -> ExitCode {
     {
         return ExitCode::SUCCESS;
     }
-    run(launch, doorbell, log);
-    if let Some(swap) = swap {
-        swap.when_the_program_ends();
+    let to_reopen = swap.is_some().then(Rc::<Cell<bool>>::default);
+    run(launch, doorbell, log.clone(), to_reopen.clone());
+    match swap {
+        Some(swap) if to_reopen.is_some_and(|to_reopen| to_reopen.get()) => {
+            reopen(swap, log.as_deref())
+        }
+        Some(swap) => {
+            swap.when_the_program_ends();
+            ExitCode::SUCCESS
+        }
+        None => ExitCode::SUCCESS,
     }
-    ExitCode::SUCCESS
+}
+
+fn reopen(mut swap: ExeSwap, log: Option<&Path>) -> ExitCode {
+    if swap.swap_and_start_again() {
+        return ExitCode::SUCCESS;
+    }
+    tracing::error!("the update did not happen, so this version opens again");
+    failure_notice::tell_the_person(Failure::DidNotUpdate, log);
+    match swap.start_this_version_again() {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(error) => {
+            tracing::error!("could not open this version again: {error}");
+            failure_notice::tell_the_person(Failure::DidNotReopen, log);
+            ExitCode::FAILURE
+        }
+    }
+}
+
+#[cfg(not(feature = "screenshot"))]
+fn program_update(cx: &mut Context<ProgramUpdate>) -> ProgramUpdate {
+    ProgramUpdate::of_this_build(cx)
+}
+
+#[cfg(feature = "screenshot")]
+fn program_update(cx: &mut Context<ProgramUpdate>) -> ProgramUpdate {
+    flowptt::updates_without_a_network::downloaded_for_a_test(cx)
+        .unwrap_or_else(|| ProgramUpdate::of_this_build(cx))
 }
 
 fn swap_of_the_only_connected_window(
@@ -162,7 +204,12 @@ fn swap_of_the_only_connected_window(
     ExeSwap::of_this_program()
 }
 
-fn run(launch: Launch, doorbell: Option<Doorbell>, log: Option<PathBuf>) {
+fn run(
+    launch: Launch,
+    doorbell: Option<Doorbell>,
+    log: Option<PathBuf>,
+    to_reopen: Option<Rc<Cell<bool>>>,
+) {
     gpui_kit::application().with_assets(Icons).run(move |cx| {
         start_up::set_up(cx).expect("the bundled font loads");
         mouse_selection::bind_keys(cx);
@@ -175,7 +222,7 @@ fn run(launch: Launch, doorbell: Option<Doorbell>, log: Option<PathBuf>) {
         quit_when_last_window_closes(cx);
         let settings = cx.new(|_| SettingsStore::open(app_data::file("settings.toml")));
         let passwords = cx.new(|_| Passwords::of_this_computer());
-        let update = cx.new(|cx| ProgramUpdate::of_this_build(cx));
+        let update = cx.new(program_update);
         let opening = match launch.mode {
             LaunchMode::FakePage => open_window(cx, move |_, cx| {
                 let model = cx.new(|_| fake_page());
@@ -198,6 +245,9 @@ fn run(launch: Launch, doorbell: Option<Doorbell>, log: Option<PathBuf>) {
                 let live = cx.new(|cx| {
                     let mut live = LiveWindow::new(session, window, cx);
                     live.give_settings(settings.clone(), passwords, update, cx);
+                    if let Some(to_reopen) = to_reopen {
+                        live.reopen_through(move || to_reopen.set(true), cx);
+                    }
                     live.log_in_once(cx);
                     live
                 });
