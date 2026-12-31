@@ -16,7 +16,7 @@ pub fn capture(shot: Shot) -> Result<RgbaImage> {
     cx.update(|cx| prepare(&shot, cx))?;
     let scale_factor = shot.scale_factor;
     let (width, height) = shot.size;
-    let with_settings_page = shot.with_settings_page;
+    let with_settings_page = shot.settings_page.is_some();
     let has_pictures = shot.picture.is_some();
     let logical = |device: u32| px(device as f32 / scale_factor);
     let once_laid_out = OnceLaidOut::default();

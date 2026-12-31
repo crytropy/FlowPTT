@@ -52,7 +52,7 @@ pub struct Shot {
     pub scale_factor: f32,
     pub size: (u32, u32),
     pub settings: Settings,
-    pub with_settings_page: bool,
+    pub settings_page: Option<FirstShown>,
     pub site_dialog: Option<SiteDialog>,
     pub title_bar: bool,
 }
@@ -106,9 +106,9 @@ fn window_content(
     }
     let store = cx.new(|_| SettingsStore::unsaved(shot.settings));
     grid_follows(&grid, &store, true, cx);
-    if shot.with_settings_page {
+    if let Some(first_shown) = shot.settings_page {
         window.defer(cx, move |window, cx| {
-            open_dialogs(&store, shot.site_dialog, window, cx);
+            open_dialogs(&store, first_shown, shot.site_dialog, window, cx);
         });
     }
     if shot.in_live_mode {
@@ -189,6 +189,7 @@ fn root<V: Render>(
 
 fn open_dialogs(
     store: &Entity<SettingsStore>,
+    first_shown: FirstShown,
     site_dialog: Option<SiteDialog>,
     window: &mut Window,
     cx: &mut App,
@@ -202,10 +203,6 @@ fn open_dialogs(
         store: store.clone(),
         passwords: cx.new(|_| passwords),
         connect_to: Some(Rc::new(|_, _, _| {})),
-    };
-    let first_shown = match site_dialog {
-        Some(_) => FirstShown::Sites,
-        None => FirstShown::Appearance,
     };
     access.open(first_shown, window, cx);
     match site_dialog {

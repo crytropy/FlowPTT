@@ -40,7 +40,7 @@ pub fn capture(shot: Shot) -> Result<RgbaImage> {
 async fn capture_hidden_window(shot: Shot, cx: &mut AsyncApp) -> Result<RgbaImage> {
     let scale_factor = shot.scale_factor;
     let (width, height) = shot.size;
-    let with_settings_page = shot.with_settings_page;
+    let with_settings_page = shot.settings_page.is_some();
     let has_pictures = shot.picture.is_some();
     cx.update(|cx| prepare(&shot, cx))?;
     let options = WindowOptions {
