@@ -1,0 +1,490 @@
+#![cfg(windows)]
+
+mod flowptt_on_the_desktop;
+
+use std::collections::BTreeMap;
+use std::fs::{self, File};
+use std::io::{Read, Seek, SeekFrom};
+use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
+use std::path::{Path, PathBuf};
+
+use windows::Win32::Foundation::{HANDLE, HWND};
+use windows::Win32::System::ProcessStatus::EnumProcesses;
+use windows::Win32::System::Threading::{
+    OpenProcess, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE,
+    PROCESS_TERMINATE, QueryFullProcessImageNameW, TerminateProcess, WaitForSingleObject,
+};
+use windows::core::PWSTR;
+
+use tempfile::TempDir;
+
+use flowptt_on_the_desktop::{
+    LONG_ENOUGH_TO_START, Running, assert_ends_by_itself,
+    assert_nobody_is_using_the_connected_program, assert_starting_again_brings_forward, close,
+    folder_listing_only_an_unreachable_site, one_at_a_time, start_connecting, visible_windows_of,
+    wait_until, window_of,
+};
+
+const MOST_PROCESSES: usize = 16_384;
+const LONGEST_PATH: usize = 32_768;
+const MILLISECONDS_TO_END: u32 = 10_000;
+const ENOUGH_TO_TELL_FILES_APART: u64 = 16;
+const OLD_VERSION: &[u8] = b"replaced before";
+const OLDER: &[u8] = b"an older one";
+const NEWER: &[u8] = b"a newer one";
+
+struct ProgramFolder {
+    programs: TempDir,
+    app_data: TempDir,
+}
+
+impl ProgramFolder {
+    fn new() -> Self {
+        let folder = Self {
+            programs: tempfile::tempdir().unwrap(),
+            app_data: folder_listing_only_an_unreachable_site(),
+        };
+        fs::copy(env!("CARGO_BIN_EXE_flowptt"), folder.file("flowptt.exe")).unwrap();
+        folder
+    }
+
+    fn file(&self, name: &str) -> PathBuf {
+        self.programs.path().join(name)
+    }
+
+    fn put(&self, name: &str, content: &[u8]) {
+        fs::write(self.file(name), content).unwrap();
+    }
+
+    fn put_one_of_each(&self) {
+        self.put("flowptt.old.exe", OLD_VERSION);
+        self.put("flowptt.0.0.1.waiting.exe", OLDER);
+        self.put("flowptt.99.0.0.waiting.exe", NEWER);
+    }
+
+    fn start(&self) -> Running {
+        start_connecting(&self.file("flowptt.exe"), self.app_data.path())
+    }
+
+    fn endings_of_the_files(&self) -> BTreeMap<String, Vec<u8>> {
+        fs::read_dir(self.programs.path())
+            .unwrap()
+            .map(|entry| {
+                let entry = entry.unwrap();
+                (
+                    entry.file_name().into_string().unwrap(),
+                    ending_of(&entry.path()),
+                )
+            })
+            .collect()
+    }
+
+    fn processes(&self) -> Vec<u32> {
+        let programs = fs::canonicalize(self.programs.path()).unwrap();
+        let mut processes = vec![0; MOST_PROCESSES];
+        let mut bytes = 0;
+        unsafe {
+            EnumProcesses(
+                processes.as_mut_ptr(),
+                size_of_val(&processes[..]) as u32,
+                &mut bytes,
+            )
+        }
+        .unwrap();
+        processes.truncate(bytes as usize / size_of::<u32>());
+        processes.retain(|process| {
+            program_of(*process)
+                .and_then(|program| fs::canonicalize(program.parent()?).ok())
+                .is_some_and(|folder| folder == programs)
+        });
+        processes
+    }
+
+    fn windows(&self) -> Vec<(u32, HWND)> {
+        self.processes()
+            .into_iter()
+            .flat_map(|process| {
+                visible_windows_of(process)
+                    .into_iter()
+                    .map(move |window| (process, window))
+            })
+            .collect()
+    }
+}
+
+impl Drop for ProgramFolder {
+    fn drop(&mut self) {
+        for process in self.processes() {
+            if let Ok(process) =
+                unsafe { OpenProcess(PROCESS_TERMINATE | PROCESS_SYNCHRONIZE, false, process) }
+            {
+                let process = unsafe { OwnedHandle::from_raw_handle(process.0) };
+                let process = HANDLE(process.as_raw_handle());
+                let _ = unsafe { TerminateProcess(process, 1) };
+                unsafe { WaitForSingleObject(process, MILLISECONDS_TO_END) };
+            }
+        }
+    }
+}
+
+fn program_of(process: u32) -> Option<PathBuf> {
+    let process = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, process) }.ok()?;
+    let process = unsafe { OwnedHandle::from_raw_handle(process.0) };
+    let mut path = vec![0u16; LONGEST_PATH];
+    let mut length = path.len() as u32;
+    unsafe {
+        QueryFullProcessImageNameW(
+            HANDLE(process.as_raw_handle()),
+            PROCESS_NAME_WIN32,
+            PWSTR(path.as_mut_ptr()),
+            &mut length,
+        )
+    }
+    .ok()?;
+    Some(String::from_utf16(&path[..length as usize]).ok()?.into())
+}
+
+fn ending_of(path: &Path) -> Vec<u8> {
+    let mut file = File::open(path).unwrap();
+    let length = file.metadata().unwrap().len();
+    file.seek(SeekFrom::Start(
+        length.saturating_sub(ENOUGH_TO_TELL_FILES_APART),
+    ))
+    .unwrap();
+    let mut ending = Vec::new();
+    file.read_to_end(&mut ending).unwrap();
+    ending
+}
+
+#[cfg(not(feature = "published-build"))]
+#[test]
+fn a_development_build_swaps_and_deletes_nothing() {
+    let _desktop = one_at_a_time();
+    assert_nobody_is_using_the_connected_program();
+    let folder = ProgramFolder::new();
+    folder.put_one_of_each();
+    let before = folder.endings_of_the_files();
+
+    let program = folder.start();
+    let window = window_of(&program);
+    assert_starting_again_brings_forward(window, program.0.id(), || folder.start());
+    assert_eq!(folder.windows(), [(program.0.id(), window)]);
+    close(window);
+    assert_ends_by_itself(program);
+
+    wait_until("every program ending", LONG_ENOUGH_TO_START, || {
+        folder.processes().is_empty()
+    });
+    assert_eq!(folder.endings_of_the_files(), before);
+}
+
+#[cfg(feature = "published-build")]
+mod a_published_build {
+    use std::io::Write;
+    use std::os::windows::fs::OpenOptionsExt;
+    use std::process::{Command, Stdio};
+
+    use windows::Win32::Storage::FileSystem::FILE_SHARE_READ;
+
+    use super::*;
+    use flowptt_on_the_desktop::assert_ends_without_a_window;
+
+    const EVERYONE_MAY_NOT_ADD_OR_REMOVE_FILES: &str = "*S-1-1-0:(WD,AD,DC)";
+    const EVERYONE: &str = "*S-1-1-0";
+
+    impl ProgramFolder {
+        fn put_a_newer_program(&self) {
+            let waiting = self.file("flowptt.99.0.0.waiting.exe");
+            let being_written = self.file("flowptt.99.0.0.waiting.exe.part");
+            fs::copy(env!("CARGO_BIN_EXE_flowptt"), &being_written).unwrap();
+            File::options()
+                .append(true)
+                .open(&being_written)
+                .unwrap()
+                .write_all(NEWER)
+                .unwrap();
+            fs::rename(being_written, waiting).unwrap();
+        }
+
+        fn start_without_connecting(&self, arguments: &[&str]) -> Running {
+            Running(
+                Command::new(self.file("flowptt.exe"))
+                    .args(arguments)
+                    .env("APPDATA", self.app_data.path())
+                    .env("LOCALAPPDATA", self.app_data.path())
+                    .spawn()
+                    .unwrap(),
+            )
+        }
+
+        fn names(&self) -> Vec<String> {
+            self.endings_of_the_files().into_keys().collect()
+        }
+
+        fn assert_the_newer_one_is_in_place(&self) {
+            assert!(ending_of(&self.file("flowptt.exe")).ends_with(NEWER));
+            assert!(!self.file("flowptt.99.0.0.waiting.exe").exists());
+        }
+
+        fn assert_only_the_first_one_is_left(&self) {
+            assert_eq!(self.names(), ["flowptt.exe"]);
+            assert!(!ending_of(&self.file("flowptt.exe")).ends_with(NEWER));
+        }
+
+        fn wait_until_the_old_one_is_deleted(&self) {
+            wait_until("deleting the old exe", LONG_ENOUGH_TO_START, || {
+                !self.file("flowptt.old.exe").exists()
+            });
+        }
+
+        fn wait_for_the_window(&self) -> (u32, HWND) {
+            let mut windows = Vec::new();
+            wait_until("the window", LONG_ENOUGH_TO_START, || {
+                windows = self.windows();
+                !windows.is_empty()
+            });
+            assert_eq!(windows.len(), 1);
+            windows[0]
+        }
+
+        fn wait_until_nothing_runs(&self) {
+            wait_until("every program ending", LONG_ENOUGH_TO_START, || {
+                self.processes().is_empty()
+            });
+        }
+
+        fn log(&self) -> String {
+            fs::read_to_string(self.app_data.path().join("ptt-gpui").join("flowptt.log")).unwrap()
+        }
+    }
+
+    struct ReadOnly<'a>(&'a ProgramFolder);
+
+    impl<'a> ReadOnly<'a> {
+        fn until_dropped(folder: &'a ProgramFolder) -> Self {
+            let read_only = Self(folder);
+            read_only.icacls(&["/deny", EVERYONE_MAY_NOT_ADD_OR_REMOVE_FILES]);
+            assert!(File::create(folder.file("new.txt")).is_err());
+            read_only
+        }
+
+        fn icacls(&self, change: &[&str]) {
+            let status = Command::new("icacls")
+                .arg(self.0.programs.path())
+                .args(change)
+                .stdout(Stdio::null())
+                .status()
+                .unwrap();
+            assert!(status.success());
+        }
+    }
+
+    impl Drop for ReadOnly<'_> {
+        fn drop(&mut self) {
+            self.icacls(&["/remove:d", EVERYONE]);
+        }
+    }
+
+    fn command_line_of(process: u32) -> String {
+        let mut asking = Command::new("powershell")
+            .args(["-NoProfile", "-NonInteractive", "-Command"])
+            .arg(format!(
+                "(Get-CimInstance Win32_Process -Filter 'ProcessId = {process}').CommandLine"
+            ))
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap();
+        wait_until("the command line", LONG_ENOUGH_TO_START, || {
+            asking.try_wait().unwrap().is_some()
+        });
+        let mut said = String::new();
+        asking.stdout.unwrap().read_to_string(&mut said).unwrap();
+        said.trim().to_owned()
+    }
+
+    #[test]
+    fn a_newer_one_waiting_at_start_up_opens_instead_in_a_single_window() {
+        let _desktop = one_at_a_time();
+        assert_nobody_is_using_the_connected_program();
+        let folder = ProgramFolder::new();
+        folder.put_a_newer_program();
+
+        assert_ends_without_a_window(folder.start());
+
+        let (process, window) = folder.wait_for_the_window();
+        folder.assert_the_newer_one_is_in_place();
+        assert!(command_line_of(process).ends_with(" --steady-cursor"));
+        folder.wait_until_the_old_one_is_deleted();
+        assert_starting_again_brings_forward(window, process, || folder.start());
+        assert_eq!(folder.windows(), [(process, window)]);
+    }
+
+    #[test]
+    fn a_newer_one_that_arrives_while_the_program_runs_is_in_place_once_it_ends() {
+        let _desktop = one_at_a_time();
+        assert_nobody_is_using_the_connected_program();
+        let folder = ProgramFolder::new();
+        let first = folder.start();
+        let window = window_of(&first);
+        folder.put_a_newer_program();
+
+        close(window);
+        assert_ends_by_itself(first);
+
+        folder.assert_the_newer_one_is_in_place();
+        assert!(folder.processes().is_empty());
+        let next = folder.start();
+        window_of(&next);
+        folder.wait_until_the_old_one_is_deleted();
+        assert_eq!(folder.names(), ["flowptt.exe"]);
+    }
+
+    #[test]
+    fn starting_right_after_the_window_closed_opens_one_window_that_later_starts_find() {
+        let _desktop = one_at_a_time();
+        assert_nobody_is_using_the_connected_program();
+        let folder = ProgramFolder::new();
+        let first = folder.start();
+        let window = window_of(&first);
+        folder.put_a_newer_program();
+        close(window);
+        wait_until("the swap", LONG_ENOUGH_TO_START, || {
+            folder.file("flowptt.old.exe").exists() && folder.file("flowptt.exe").exists()
+        });
+
+        let next = folder.start();
+
+        let window = window_of(&next);
+        assert_starting_again_brings_forward(window, next.0.id(), || folder.start());
+        assert_eq!(folder.windows(), [(next.0.id(), window)]);
+    }
+
+    #[test]
+    fn a_window_that_stays_open_during_a_swap_is_found_by_a_later_start() {
+        let _desktop = one_at_a_time();
+        let folder = ProgramFolder::new();
+        let first = folder.start_without_connecting(&["--fake-page"]);
+        let window = window_of(&first);
+        folder.put_a_newer_program();
+        fs::rename(folder.file("flowptt.exe"), folder.file("flowptt.old.exe")).unwrap();
+        fs::rename(
+            folder.file("flowptt.99.0.0.waiting.exe"),
+            folder.file("flowptt.exe"),
+        )
+        .unwrap();
+
+        assert_starting_again_brings_forward(window, first.0.id(), || {
+            folder.start_without_connecting(&["--fake-page"])
+        });
+        assert_eq!(folder.windows(), [(first.0.id(), window)]);
+    }
+
+    #[test]
+    fn one_waiting_that_is_not_newer_is_deleted() {
+        let _desktop = one_at_a_time();
+        assert_nobody_is_using_the_connected_program();
+        let folder = ProgramFolder::new();
+        folder.put("flowptt.0.0.1.waiting.exe", OLDER);
+        folder.put(
+            concat!("flowptt.", env!("CARGO_PKG_VERSION"), ".waiting.exe"),
+            OLDER,
+        );
+
+        let program = folder.start();
+
+        let window = window_of(&program);
+        assert_eq!(folder.windows(), [(program.0.id(), window)]);
+        folder.assert_only_the_first_one_is_left();
+        close(window);
+        assert_ends_by_itself(program);
+        folder.assert_only_the_first_one_is_left();
+    }
+
+    #[test]
+    fn starting_again_beside_a_newer_one_brings_the_first_window_forward_and_swaps_nothing() {
+        let _desktop = one_at_a_time();
+        assert_nobody_is_using_the_connected_program();
+        let folder = ProgramFolder::new();
+        let first = folder.start();
+        let window = window_of(&first);
+        folder.put_a_newer_program();
+        let before = folder.endings_of_the_files();
+
+        assert_starting_again_brings_forward(window, first.0.id(), || folder.start());
+
+        assert_eq!(folder.windows(), [(first.0.id(), window)]);
+        assert_eq!(folder.endings_of_the_files(), before);
+    }
+
+    #[test]
+    fn a_folder_that_cannot_be_written_keeps_the_version_it_has() {
+        let _desktop = one_at_a_time();
+        assert_nobody_is_using_the_connected_program();
+        let folder = ProgramFolder::new();
+        folder.put_a_newer_program();
+        let before = folder.endings_of_the_files();
+        let _read_only = ReadOnly::until_dropped(&folder);
+
+        let program = folder.start();
+
+        let window = window_of(&program);
+        assert_eq!(folder.windows(), [(program.0.id(), window)]);
+        assert_eq!(folder.endings_of_the_files(), before);
+        close(window);
+        assert_ends_by_itself(program);
+        assert_eq!(folder.endings_of_the_files(), before);
+    }
+
+    #[test]
+    fn a_newer_one_that_cannot_be_renamed_leaves_the_first_one_in_place() {
+        let _desktop = one_at_a_time();
+        assert_nobody_is_using_the_connected_program();
+        let folder = ProgramFolder::new();
+        let program = folder.start();
+        let window = window_of(&program);
+        folder.put_a_newer_program();
+        let before = folder.endings_of_the_files();
+        let _held = File::options()
+            .read(true)
+            .share_mode(FILE_SHARE_READ.0)
+            .open(folder.file("flowptt.99.0.0.waiting.exe"))
+            .unwrap();
+
+        close(window);
+        assert_ends_by_itself(program);
+
+        assert_eq!(folder.endings_of_the_files(), before);
+        assert!(folder.log().contains("could not put 99.0.0 in place"));
+    }
+
+    #[test]
+    fn a_newer_one_that_does_not_start_leaves_the_first_one_in_place() {
+        let _desktop = one_at_a_time();
+        assert_nobody_is_using_the_connected_program();
+        let folder = ProgramFolder::new();
+        folder.put("flowptt.99.0.0.waiting.exe", NEWER);
+        let before = folder.endings_of_the_files();
+
+        let program = folder.start();
+
+        close(window_of(&program));
+        assert_ends_by_itself(program);
+        assert_eq!(folder.endings_of_the_files(), before);
+    }
+
+    #[test]
+    fn programs_that_never_connect_swap_and_delete_nothing() {
+        let _desktop = one_at_a_time();
+        let folder = ProgramFolder::new();
+        folder.put_one_of_each();
+        let before = folder.endings_of_the_files();
+
+        for arguments in [&["--fake-page"][..], &["--fake-page", "--try-typing"]] {
+            let program = folder.start_without_connecting(arguments);
+            close(window_of(&program));
+            assert_ends_by_itself(program);
+            folder.wait_until_nothing_runs();
+            assert_eq!(folder.endings_of_the_files(), before);
+        }
+    }
+}

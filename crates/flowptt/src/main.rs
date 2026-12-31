@@ -4,6 +4,7 @@ use std::{io, ops::ControlFlow, path::PathBuf, process::ExitCode, sync::mpsc};
 
 use flowptt::{
     app_data,
+    exe_swap::ExeSwap,
     failure_notice::{self, Failure},
     fake_page::fake_page,
     following_settings::{grid_follows, next_connection_follows},
@@ -136,10 +137,28 @@ fn main() -> ExitCode {
     };
     let log = log_file::start();
     failure_notice::tell_the_person_about_panics(log.clone());
-    if let ControlFlow::Continue(doorbell) = claim_the_only_window(launch) {
-        run(launch, doorbell, log);
+    let ControlFlow::Continue(doorbell) = claim_the_only_window(launch) else {
+        return ExitCode::SUCCESS;
+    };
+    let mut swap = swap_of_the_only_connected_window(launch, doorbell.as_ref());
+    if let Some(swap) = &mut swap
+        && swap.before_a_window_opens().is_break()
+    {
+        return ExitCode::SUCCESS;
+    }
+    run(launch, doorbell, log);
+    if let Some(swap) = swap {
+        swap.when_the_program_ends();
     }
     ExitCode::SUCCESS
+}
+
+fn swap_of_the_only_connected_window(
+    launch: Launch,
+    doorbell: Option<&Doorbell>,
+) -> Option<ExeSwap> {
+    doorbell.filter(|_| launch.mode == LaunchMode::Connected)?;
+    ExeSwap::of_this_program()
 }
 
 fn run(launch: Launch, doorbell: Option<Doorbell>, log: Option<PathBuf>) {
