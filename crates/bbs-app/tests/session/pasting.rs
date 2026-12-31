@@ -1,7 +1,7 @@
 use std::time::Duration;
 
+use bbs_app::leave_out_prompt::{CANCEL_BUTTON, LEAVE_OUT_BUTTON, PROMPT};
 use bbs_app::live_window::{PASTE_NOTICE, STOP_PASTING_BUTTON};
-use bbs_app::paste_prompt::{CANCEL_BUTTON, PASTE_THE_REST_BUTTON, PROMPT};
 use bbs_app::pasted_text::BYTES_PER_PIECE;
 use bbs_app::session::ConnectionStatus;
 use bbs_app::upstream::PAUSE_BETWEEN_PIECES;
@@ -18,7 +18,7 @@ const LONG_ENOUGH_FOR_UNWANTED_BYTES: Duration = Duration::from_millis(200);
 const LONG_ENOUGH_TO_SEND_EVERYTHING: Duration = Duration::from_secs(60);
 
 impl Client<'_> {
-    fn paste(&mut self, text: &str) {
+    pub(crate) fn paste(&mut self, text: &str) {
         self.cx
             .write_to_clipboard(ClipboardItem::new_string(text.to_owned()));
         self.cx.simulate_keystrokes("ctrl-shift-v");
@@ -247,7 +247,7 @@ fn nothing_is_sent_until_the_person_agrees_to_leave_characters_out(cx: &mut Test
     client.cx.simulate_input("abc");
     client.send_everything();
     assert_site_has(&site, b"");
-    client.click_and_wait(PASTE_THE_REST_BUTTON);
+    client.click_and_wait(LEAVE_OUT_BUTTON);
     assert!(!client.shows(PROMPT));
     client.cx.simulate_input("x");
     client.send_everything();

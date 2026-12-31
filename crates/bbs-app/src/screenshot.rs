@@ -1,15 +1,20 @@
 use std::{cell::RefCell, rc::Rc, time::Duration};
 
 use bbs_screen::{ScreenModel, Selection};
-use gpui::{App, AppContext, Entity, Render, Window};
+use gpui::{
+    App, AppContext, Context, Entity, IntoElement, ParentElement, Render, Styled, Window, div,
+};
 use gpui_kit::base::{ReduceMotionPreference, Root, set_reduce_motion_preference};
 
 use crate::{
     article_page::{PageRead, read_page},
     article_reader::LastPage,
+    comment_box::CommentBox,
     comment_list_view::CommentListView,
+    comment_sending::Refusal,
     following_settings::grid_follows,
     grid_view::{GridView, INITIAL_HEIGHT, INITIAL_WIDTH},
+    live_mode::{pause_button, told, under_the_comments},
     long_page::LongPage,
     paint_plan::Visible,
     passwords::{Password, Passwords},
@@ -39,6 +44,8 @@ pub struct Shot {
     pub model: ScreenModel,
     pub rows_to_scroll: f64,
     pub in_live_mode: bool,
+    pub with_comment_box: bool,
+    pub refusal: Option<String>,
     pub picture: Option<Vec<u8>>,
     pub visible: Visible,
     pub selection: Option<Selection>,
@@ -126,9 +133,44 @@ fn window_content(
                 });
             })));
         }
-        root(comments, shot.title_bar, window, cx)
+        if shot.with_comment_box {
+            let comment_box = cx.new(|cx| CommentBox::new(window, cx));
+            let both = cx.new(|_| CommentsAndTheBox {
+                comments,
+                comment_box,
+                refusal: shot.refusal.map(|why| Refusal::BySite { why: Some(why) }),
+            });
+            root(both, shot.title_bar, window, cx)
+        } else {
+            root(comments, shot.title_bar, window, cx)
+        }
     } else {
         root(grid, shot.title_bar, window, cx)
+    }
+}
+
+struct CommentsAndTheBox {
+    comments: Entity<CommentListView>,
+    comment_box: Entity<CommentBox>,
+    refusal: Option<Refusal>,
+}
+
+impl Render for CommentsAndTheBox {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let most_columns = self.comment_box.read(cx).most_columns();
+        let refusal = self.refusal.as_ref();
+        div()
+            .size_full()
+            .flex()
+            .flex_col()
+            .child(div().flex_1().min_h_0().child(self.comments.clone()))
+            .child(under_the_comments(
+                refusal.map(|refusal| told(refusal, most_columns)),
+                &self.comment_box,
+                None,
+                pause_button(false),
+                cx,
+            ))
     }
 }
 

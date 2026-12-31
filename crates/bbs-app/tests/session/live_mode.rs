@@ -203,16 +203,15 @@ fn live_mode_does_not_start_while_a_comment_is_written(cx: &mut TestAppContext) 
 }
 
 #[gpui::test]
-fn no_key_of_the_person_reaches_the_site(cx: &mut TestAppContext) {
+fn no_key_of_the_person_reaches_the_site_before_enter(cx: &mut TestAppContext) {
     let site = Site::with(long_thread());
     let mut client = live(&site, cx);
     client.cx.simulate_input("Xqy% ");
     client
         .cx
-        .write_to_clipboard(gpui::ClipboardItem::new_string("pasted".to_owned()));
+        .write_to_clipboard(gpui::ClipboardItem::new_string("pasted\n".to_owned()));
     for key in [
         "escape",
-        "enter",
         "left",
         "right",
         "up",

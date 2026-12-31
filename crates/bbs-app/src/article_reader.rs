@@ -7,11 +7,11 @@ use crate::{
     article_page::{
         ArticlePage, PageRead, Place, ROWS_OF_TEXT, has_an_article_status, read_page, text_of,
     },
+    comment_prompt::comment_to_confirm,
     keys::{END, ENTER, HOME, LEFT, PAGE_DOWN, PAGE_UP, RIGHT},
     long_page::{Expected, Joining, LongPage},
 };
 
-const ASKS_TO_CONFIRM_A_COMMENT: &str = "確定[y/N]";
 const FIRST_CHARACTER_OF_LISTS_AND_MENUS: char = '【';
 const ROWS_PER_PAGE_KEY: f64 = ROWS_OF_TEXT as f64 - 1.0;
 
@@ -102,10 +102,7 @@ struct Written {
 
 impl Written {
     fn read(&mut self, page: &ScreenModel) {
-        let asked = page.rows().iter().map(text_of).find_map(|row| {
-            let (comment, _) = row.split_once(ASKS_TO_CONFIRM_A_COMMENT)?;
-            Some(without_spaces(comment))
-        });
+        let asked = comment_to_confirm(page).map(|comment| without_spaces(&comment));
         self.asks_to_confirm = asked.is_some();
         if let Some(comment) = asked.filter(|comment| !comment.is_empty()) {
             self.comment = Some(comment);

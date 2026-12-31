@@ -1,16 +1,12 @@
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
-use bbs_net::recording::{Chunk, Recording};
 use bbs_net::test_support::FakeServer;
 use gpui::{AppContext, AsyncApp, Keystroke};
 use windows::Win32::UI::WindowsAndMessaging::{IsIconic, SW_MINIMIZE, SW_RESTORE, ShowWindow};
 
-use crate::big5::big5;
+use crate::article_on_a_site::{LEFT, RIGHT, site_showing};
 use crate::test_window::{TestWindow, wait_until};
 
-const LEFT: &[u8] = b"\x1b[D";
-const RIGHT: &[u8] = b"\x1b[C";
 const INTERVAL: Duration = Duration::from_secs(3);
 const LONG_ENOUGH_FOR_TWO_UPDATES: Duration = Duration::from_secs(7);
 
@@ -21,30 +17,9 @@ const ARTICLE: &str = "\x1b[H\x1b[2J 作者  somebody (Some Body)            看
     \x1b[2;1H 標題  a title\x1b[3;1H※ 發信站: 批踢踢實業坊(ptt.cc)\
     \x1b[4;1H\x1b[1;37m推 \x1b[33msomebody\x1b[m\x1b[33m: hello\x1b[m\x1b[68G12/30 16:36\
     \x1b[24;1H  瀏覽 第 1/1 頁 (100%)  目前顯示: 第 01~04 行\x1b[24;80H";
-const LIST: &str = "\x1b[H\x1b[2J【板主:somebody】 list of articles 看板《Test》\
-    \x1b[5;1H●12345 + 112/15 somebody     □ a title\x1b[5;2H";
 
-fn site() -> FakeServer {
-    let first_page = Recording {
-        chunks: vec![Chunk {
-            at: Duration::ZERO,
-            bytes: big5(ARTICLE),
-        }],
-    };
-    let is_on_the_list = AtomicBool::new(false);
-    FakeServer::start_answering(first_page, move |key| {
-        match (key, is_on_the_list.load(Ordering::SeqCst)) {
-            (LEFT, false) => {
-                is_on_the_list.store(true, Ordering::SeqCst);
-                big5(LIST)
-            }
-            (RIGHT, true) => {
-                is_on_the_list.store(false, Ordering::SeqCst);
-                big5(ARTICLE)
-            }
-            _ => Vec::new(),
-        }
-    })
+pub fn site() -> FakeServer {
+    site_showing(ARTICLE)
 }
 
 fn keys_of(updates: usize) -> Vec<u8> {

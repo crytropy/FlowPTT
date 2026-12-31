@@ -7,6 +7,7 @@ use bbs_app::{
     settings::{FontSettings, LiveSettings, PictureSettings, Settings},
     settings_store::{Problem, SettingsFile},
     site::{ConnectionKind, Encoding, Site, SiteError},
+    window_place::WindowPlace,
 };
 use bbs_net::{Endpoint, SshEndpoint, Target};
 use tempfile::TempDir;
@@ -28,6 +29,12 @@ animate = false
 seconds_between_updates = 10
 font_size = 20
 shows_times = true
+
+[live.window]
+x = -1200
+y = 80
+width = 400
+height = 700
 
 [[sites]]
 connection = "websocket"
@@ -53,6 +60,12 @@ fn everything_changed() -> Settings {
             seconds_between_updates: 10,
             font_size: 20,
             shows_times: true,
+            window: Some(WindowPlace {
+                left_in_pixels: -1200,
+                top_in_pixels: 80,
+                width_at_100_percent: 400,
+                height_at_100_percent: 700,
+            }),
         },
         sites: vec![Site::websocket("wss://example.invalid/bbs").unwrap()],
     }
@@ -255,7 +268,7 @@ fn a_site_that_cannot_be_used_stays_in_the_file() {
     let mut file = SettingsFile::at(folder.path.clone());
     file.load();
     let left = Some(Problem::UnusableSites {
-        first_line: 24,
+        first_line: 30,
         count: 4,
     });
     for _ in 0..2 {

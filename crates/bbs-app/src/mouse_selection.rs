@@ -128,6 +128,7 @@ pub fn follow_the_mouse(
                 grid.update(cx, |grid, cx| {
                     let cell = grid.cell_under(event.position, placement, cx);
                     grid.mouse_selection.press(event.position, cell);
+                    grid.listen_to_typing(cx);
                     cx.notify();
                 });
             }

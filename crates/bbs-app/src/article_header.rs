@@ -14,6 +14,7 @@ const COLUMN_OF_THE_CURSOR_ON_A_LIST: usize = 1;
 pub struct ArticleHeader {
     author: String,
     title: String,
+    full_title: String,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -32,15 +33,20 @@ impl ArticleHeader {
         }
         let (first, second) = (text_of(&first.cells), text_of(&second.cells));
         let author = first.trim_start().strip_prefix(AUTHOR)?;
-        let title = second.trim_start().strip_prefix(TITLE)?.trim();
+        let full_title = second.trim_start().strip_prefix(TITLE)?.trim();
         let title = PREFIXES_SHOWN_AS_A_MARK
             .iter()
-            .find_map(|prefix| title.strip_prefix(prefix))
-            .unwrap_or(title);
+            .find_map(|prefix| full_title.strip_prefix(prefix))
+            .unwrap_or(full_title);
         Some(Self {
             author: author.split_whitespace().next()?.to_owned(),
             title: title.trim().to_owned(),
+            full_title: full_title.to_owned(),
         })
+    }
+
+    pub fn full_title(&self) -> &str {
+        &self.full_title
     }
 
     pub fn is_listed_as(&self, listed: &ListedArticle) -> bool {

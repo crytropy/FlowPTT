@@ -7,11 +7,16 @@ pub mod blinking;
 pub mod bundled_font;
 pub mod close_prompt;
 pub mod comment;
+pub mod comment_box;
 pub mod comment_list;
 pub mod comment_list_view;
+pub mod comment_prompt;
+pub mod comment_sending;
 pub mod comment_update;
 #[cfg(windows)]
 mod composed_cell;
+#[cfg(windows)]
+mod composed_text;
 pub mod composition;
 #[cfg(windows)]
 pub mod credential_manager;
@@ -19,6 +24,7 @@ pub mod destination;
 mod dialog_buttons;
 pub mod failure_notice;
 pub mod fake_page;
+pub mod floating_window;
 pub mod following_settings;
 pub mod font_choices;
 pub mod glide;
@@ -27,6 +33,7 @@ pub mod grid_placement;
 pub mod grid_view;
 pub mod keys;
 pub mod launch;
+pub mod leave_out_prompt;
 pub mod live_mode;
 pub mod live_window;
 pub mod log_file;
@@ -40,7 +47,6 @@ pub mod palette;
 pub mod passwords;
 #[cfg(feature = "screenshot")]
 pub mod passwords_in_memory;
-pub mod paste_prompt;
 pub mod pasted_text;
 #[cfg(any(feature = "performance", feature = "screenshot"))]
 pub mod performance;
@@ -79,3 +85,4 @@ mod wheel;
 mod win32_handle;
 #[cfg(all(windows, any(feature = "performance", feature = "screenshot")))]
 pub mod win32_window;
+pub mod window_place;

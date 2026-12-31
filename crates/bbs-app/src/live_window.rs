@@ -15,22 +15,25 @@ use crate::{
     article_reader::LastPage,
     close_prompt::ask_to_close,
     comment_list_view::CommentListView,
+    comment_prompt::CommentPrompt,
     comment_update::Stopped,
+    floating_window::FloatingWindow,
     grid_view::GridView,
     keys::TextToSend,
-    live_mode::LiveMode,
+    leave_out_prompt::{PASTING, ask_to_leave_out},
+    live_mode::{LeftOver, LiveMode, ReadyToLeave},
     login::{
         AutomaticLogin, asks_for_the_account, asks_for_the_password, says_the_password_is_wrong,
     },
     lost_keyboard,
     passwords::{Password, Passwords, SavedPassword, StoreFailed},
-    paste_prompt::ask_to_leave_out,
     pasted_text::text_to_paste,
     session::{ConnectionStatus, Session},
     settings_page::SettingsAccess,
     settings_store::{Problem, SettingsStore},
     site::Site,
     status_bar::status_bar,
+    titled_window::{self, TITLE},
 };
 
 pub const RECONNECT_BUTTON: &str = "reconnect";
@@ -44,6 +47,7 @@ pub const SITE_NOT_SAVED_NOTICE: &str = "site-not-saved";
 pub const STOP_PASTING_BUTTON: &str = "stop-pasting";
 pub const LIVE_MODE_BUTTON: &str = "live-mode";
 pub const LIVE_MODE_ENDED_NOTICE: &str = "live-mode-ended";
+pub const TYPING_IS_IGNORED_NOTICE: &str = "typing-is-ignored";
 
 const LONGEST_HOST: f32 = 240.0;
 
@@ -58,13 +62,18 @@ enum RefusedLogin {
 struct EndOfLiveMode {
     why: Stopped,
     article_number: usize,
+    keeps_unsent_text: bool,
+    may_have_sent_the_comment: bool,
 }
 
 pub struct LiveWindow {
     session: Entity<Session>,
     grid: Entity<GridView>,
     live_mode: Option<Entity<LiveMode>>,
+    floating: Option<FloatingWindow>,
     live_mode_ended: Option<EndOfLiveMode>,
+    left_over: LeftOver,
+    is_confirming_by_hand: bool,
     settings: Option<SettingsAccess>,
     last_status: ConnectionStatus,
     saved_password: SavedPassword,
@@ -90,8 +99,11 @@ impl LiveWindow {
                 .unwrap_or(true)
         });
         let model = session.read(cx).model().clone();
-        cx.observe(&model, |this, _, cx| this.follow_the_login(cx))
-            .detach();
+        cx.observe(&model, |this, _, cx| {
+            this.follow_the_login(cx);
+            this.forget_a_comment_confirmed_by_hand(cx);
+        })
+        .detach();
         let grid = cx.new(|cx| {
             let typed_to = session.clone();
             let asked = session.clone();
@@ -112,7 +124,10 @@ impl LiveWindow {
             session,
             grid,
             live_mode: None,
+            floating: None,
             live_mode_ended: None,
+            left_over: LeftOver::default(),
+            is_confirming_by_hand: false,
             settings: None,
             saved_password: SavedPassword::Missing,
             password_notice: None,
@@ -163,6 +178,10 @@ impl LiveWindow {
         self.live_mode.as_ref().map(|live| live.read(cx).comments())
     }
 
+    pub fn live_mode(&self) -> Option<&Entity<LiveMode>> {
+        self.live_mode.as_ref()
+    }
+
     fn receiver_of_keys(&self, cx: &App) -> FocusHandle {
         match &self.live_mode {
             Some(live) => live.focus_handle(cx),
@@ -177,20 +196,36 @@ impl LiveWindow {
     }
 
     fn toggle_live_mode(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.live_mode.is_some() {
-            self.leave_live_mode(window, cx);
+        if let Some(live) = &self.live_mode {
+            live.update(cx, |live, cx| live.leave_once_the_comment_is_sent(cx));
         } else if self.can_enter_live_mode(cx) {
-            self.grid.update(cx, |grid, cx| grid.go_to_the_end(cx));
-            let live =
-                cx.new(|cx| LiveMode::new(self.session.clone(), self.grid.clone(), window, cx));
-            cx.subscribe_in(&live, window, |this, _, why, window, cx| {
+            self.grid.update(cx, |grid, cx| {
+                grid.listen_to_typing(cx);
+                grid.go_to_the_end(cx);
+            });
+            let left_over = std::mem::take(&mut self.left_over);
+            let live = cx.new(|cx| {
+                LiveMode::new(
+                    self.session.clone(),
+                    self.grid.clone(),
+                    left_over,
+                    window,
+                    cx,
+                )
+            });
+            cx.subscribe_in(&live, window, |this, _, why: &Stopped, window, cx| {
                 this.end_live_mode(*why, window, cx);
+            })
+            .detach();
+            cx.subscribe_in(&live, window, |this, _, _: &ReadyToLeave, window, cx| {
+                this.leave_live_mode(window, cx);
             })
             .detach();
             window.focus(&live.focus_handle(cx), cx);
             live.update(cx, |live, cx| live.take_over_at_the_last_page(cx));
             self.live_mode = Some(live);
             self.live_mode_ended = None;
+            self.float(window, cx);
             cx.notify();
         }
     }
@@ -199,26 +234,70 @@ impl LiveWindow {
         let Some(live) = self.live_mode.take() else {
             return;
         };
+        self.left_over = live.update(cx, |live, cx| live.take_what_is_left_over(cx));
+        if let Some(question) = live.update(cx, |live, _| live.take_the_question()) {
+            window.close_dialog_by_id(question, cx);
+        }
         let is_connected = self.session.read(cx).status() == ConnectionStatus::Connected;
         let unanswered_key = live
             .update(cx, |live, _| live.end())
             .filter(|_| is_connected);
+        let was_composing = live.read(cx).comment_box().read(cx).is_composing(cx);
         self.grid.update(cx, |grid, cx| {
+            if was_composing {
+                grid.reset_the_input_method(window, cx);
+            }
             grid.stay_unless_the_key_to_the_end_was_sent();
             grid.take_the_site_back(unanswered_key, cx);
         });
+        self.sink(window, cx);
         if !window.has_active_dialog(cx) {
             window.focus(&self.grid.focus_handle(cx), cx);
         }
         cx.notify();
     }
 
+    fn float(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let store = self.settings.as_ref().map(|settings| &settings.store);
+        let remembered = store.and_then(|store| store.read(cx).settings().live.window);
+        self.floating = Some(FloatingWindow::float(remembered, window, cx));
+        let title = self
+            .grid
+            .read(cx)
+            .article_title()
+            .unwrap_or(TITLE)
+            .to_owned();
+        titled_window::show_title(&title, window, cx);
+    }
+
+    fn sink(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.save_the_place(window, cx);
+        if let Some(floating) = self.floating.take() {
+            floating.sink(window, cx);
+            titled_window::show_title(TITLE, window, cx);
+        }
+    }
+
+    fn save_the_place(&self, window: &Window, cx: &mut Context<Self>) {
+        if let Some(settings) = &self.settings
+            && let Some(floating) = &self.floating
+            && let Some(place) = floating.place(window)
+        {
+            settings.store.update(cx, |store, cx| {
+                store.change(|settings| settings.live.window = Some(place), cx);
+            });
+        }
+    }
+
     fn end_live_mode(&mut self, why: Stopped, window: &mut Window, cx: &mut Context<Self>) {
         if self.live_mode.is_some() {
             self.leave_live_mode(window, cx);
+            self.grid.update(cx, |grid, cx| grid.ignore_typing(cx));
             self.live_mode_ended = Some(EndOfLiveMode {
                 why,
                 article_number: self.grid.read(cx).article_number(),
+                keeps_unsent_text: self.left_over.keeps_text(),
+                may_have_sent_the_comment: self.left_over.may_have_been_sent,
             });
         }
     }
@@ -229,14 +308,44 @@ impl LiveWindow {
         }
     }
 
-    fn why_live_mode_ended(&self, cx: &App) -> Option<&'static str> {
+    fn why_live_mode_ended(&self, cx: &App) -> Option<String> {
         let ended = self.live_mode_ended.as_ref()?;
-        (ended.article_number == self.grid.read(cx).article_number()).then_some(match ended.why {
-            Stopped::NoLastPage => "讀不到文章的最後一頁，已離開實況模式",
-            Stopped::NoHeader => "讀不到文章的作者和標題，沒辦法自動更新，已離開實況模式",
-            Stopped::UnknownPage => "PTT 換到認不出的頁面，已離開實況模式",
-            Stopped::AnotherArticle => "列表的游標不在這篇文章上，已離開實況模式",
-        })
+        let grid = self.grid.read(cx);
+        if !grid.ignores_typing() && ended.article_number != grid.article_number() {
+            return None;
+        }
+        let why = match ended.why {
+            Stopped::NoLastPage => "讀不到文章的最後一頁",
+            Stopped::NoHeader => "讀不到文章的作者和標題，沒辦法自動更新",
+            Stopped::UnknownPage => "PTT 換到認不出的頁面",
+            Stopped::AnotherArticle => "列表的游標不在這篇文章上",
+            Stopped::AnotherComment => "PTT 收到的推文跟打的不一樣",
+        };
+        let and_the_comment = if ended.may_have_sent_the_comment {
+            "，推文可能已經送出"
+        } else {
+            ""
+        };
+        let and_the_text = if ended.keeps_unsent_text {
+            "，沒送出的字留到下次"
+        } else {
+            ""
+        };
+        Some(format!(
+            "已離開實況模式：{why}{and_the_comment}{and_the_text}"
+        ))
+    }
+
+    fn forget_a_comment_confirmed_by_hand(&mut self, cx: &App) {
+        let Some(comment) = &self.left_over.not_confirmed else {
+            return;
+        };
+        let prompt = CommentPrompt::on(self.session.read(cx).model().read(cx));
+        if let Some(CommentPrompt::ToConfirm { content, says_yes }) = prompt {
+            self.is_confirming_by_hand = says_yes && comment.starts_like(&content);
+        } else if std::mem::take(&mut self.is_confirming_by_hand) {
+            self.left_over.not_confirmed = None;
+        }
     }
 
     pub fn connect_to(&mut self, site: &Site, window: &mut Window, cx: &mut Context<Self>) {
@@ -254,6 +363,11 @@ impl LiveWindow {
         }
         window.close_all_dialogs(cx);
         self.start_over(window, cx);
+        if self.session.read(cx).site().password_name() == site.password_name() {
+            self.left_over.most_columns = None;
+        } else {
+            self.left_over = LeftOver::default();
+        }
         self.session
             .update(cx, |session, cx| session.connect_to(site, cx));
         window.focus(&self.grid.focus_handle(cx), cx);
@@ -279,9 +393,13 @@ impl LiveWindow {
         }
         if self.close_prompt.is_none() {
             let this = cx.weak_entity();
+            let closing = this.clone();
             self.close_prompt = Some(ask_to_close(
                 move |cx| {
                     let _ = this.update(cx, |this, _| this.close_prompt = None);
+                },
+                move |window, cx| {
+                    let _ = closing.update(cx, |this, cx| this.save_the_place(window, cx));
                 },
                 window,
                 cx,
@@ -488,7 +606,7 @@ impl LiveWindow {
     }
 
     fn paste(&mut self, _: &Paste, window: &mut Window, cx: &mut Context<Self>) {
-        if !self.can_send(cx) {
+        if !self.can_send(cx) || self.grid.read(cx).ignores_typing() {
             return;
         }
         let Some(text) = cx.read_from_clipboard().and_then(|item| item.text()) else {
@@ -500,18 +618,25 @@ impl LiveWindow {
         } = text_to_paste(&text, self.session.read(cx).site().encoding());
         let session = self.session.clone();
         let grid = self.grid.clone();
-        let paste = move |cx: &mut App| {
+        let paste = move |_: &mut Window, cx: &mut App| {
             grid.update(cx, |grid, cx| grid.site_gets(&bytes, cx));
             session.update(cx, |session, cx| session.paste(&bytes, cx));
         };
         if without_code.is_empty() {
-            paste(cx);
+            paste(window, cx);
         } else {
             if !matches!(self.login, AutomaticLogin::WatchingForARefusal) {
                 self.login = AutomaticLogin::Over;
             }
             let grid = self.grid.focus_handle(cx);
-            self.paste_prompt = Some(ask_to_leave_out(&without_code, grid, paste, window, cx));
+            self.paste_prompt = Some(ask_to_leave_out(
+                &without_code,
+                &PASTING,
+                grid,
+                paste,
+                window,
+                cx,
+            ));
         }
     }
 
@@ -534,8 +659,10 @@ impl LiveWindow {
         let (notice, is_composing) = (grid.not_sent_notice(), grid.is_composing());
         let host = session.site().host().to_owned();
         let is_live = self.live_mode.is_some();
-        status_bar(named(status_text(status)))
-            .left(named(host).max_w(px(LONGEST_HOST)).truncate())
+        status_bar(named(status_text(status)).flex_shrink_0())
+            .when(!is_live, |bar| {
+                bar.left(named(host).max_w(px(LONGEST_HOST)).truncate())
+            })
             .when(self.offers_the_password(cx), |bar| {
                 bar.left(
                     Button::new(SEND_PASSWORD_BUTTON)
@@ -583,10 +710,20 @@ impl LiveWindow {
                         .child(notice),
                 )
             })
+            .when(grid.ignores_typing(), |bar| {
+                bar.left(
+                    div()
+                        .debug_selector(|| TYPING_IS_IGNORED_NOTICE.to_owned())
+                        .flex_shrink_0()
+                        .child("現在打的字不會送出，按 Esc 或點畫面繼續。"),
+                )
+            })
             .when_some(self.why_live_mode_ended(cx), |bar, notice| {
                 bar.left(
                     div()
                         .debug_selector(|| LIVE_MODE_ENDED_NOTICE.to_owned())
+                        .min_w_0()
+                        .truncate()
                         .child(notice),
                 )
             })

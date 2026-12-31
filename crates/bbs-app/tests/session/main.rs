@@ -1,12 +1,17 @@
+mod after_live_mode_ends;
 #[path = "../big5/mod.rs"]
 mod big5;
 mod choosing_a_site;
 mod closing;
+mod comment_prompts;
+mod comments_in_doubt;
+mod composing_a_comment;
 mod input_method;
 mod keyboard;
 mod links;
 mod live_mode;
 mod live_updates;
+mod live_window_place;
 mod logging_in;
 mod long_page;
 mod over_ssh;
@@ -15,6 +20,7 @@ mod pictures;
 mod saved_password;
 mod scrolling;
 mod selecting;
+mod sending_comments;
 mod typing_trial;
 
 use std::cell::Cell;

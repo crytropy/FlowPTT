@@ -15,30 +15,47 @@ use crate::{
     pasted_text::names_of,
 };
 
-pub const PROMPT: &str = "paste-prompt";
-pub const PASTE_THE_REST_BUTTON: &str = "paste-the-rest";
-pub const CANCEL_BUTTON: &str = "cancel-paste";
+pub const PROMPT: &str = "leave-out-prompt";
+pub const LEAVE_OUT_BUTTON: &str = "leave-out";
+pub const CANCEL_BUTTON: &str = "leave-nothing-out";
 const TALLEST_LIST: f32 = 200.0;
+
+pub struct Wording {
+    title: &'static str,
+    question: &'static str,
+    agree: &'static str,
+}
+
+pub const PASTING: Wording = Wording {
+    title: "有些字貼不上去",
+    question: "Big5-UAO 沒有下面這些字。要去掉它們，只貼其他的字嗎？在你決定之前什麼都不會送出。",
+    agree: "去掉這些字再貼上",
+};
+
+pub const SENDING_A_COMMENT: Wording = Wording {
+    title: "有些字送不出去",
+    question: "Big5-UAO 沒有下面這些字。要去掉它們，只送出其他的字嗎？在你決定之前，這則推文不會送出。",
+    agree: "去掉這些字再送出",
+};
 
 pub fn ask_to_leave_out(
     without_code: &[char],
+    wording: &'static Wording,
     focus_afterwards: FocusHandle,
-    paste_the_rest: impl Fn(&mut App) + 'static,
+    go_on_with_the_rest: impl Fn(&mut Window, &mut App) + 'static,
     window: &mut Window,
     cx: &mut App,
 ) -> DialogId {
     let_enter_press_the_focused_one(cx);
     let names = names_of(without_code);
-    let paste_the_rest = Rc::new(paste_the_rest);
+    let go_on_with_the_rest = Rc::new(go_on_with_the_rest);
     window.open_alert_dialog(cx, move |dialog, _, _| {
         let (shown, names) = (names.clone(), names.clone());
-        let paste_the_rest = paste_the_rest.clone();
+        let go_on_with_the_rest = go_on_with_the_rest.clone();
         let focus_afterwards = focus_afterwards.clone();
         dialog
-            .title("有些字貼不上去")
-            .description(
-                "Big5-UAO 沒有下面這些字。要去掉它們，只貼其他的字嗎？在你決定之前什麼都不會送出。",
-            )
+            .title(wording.title)
+            .description(wording.question)
             .child(
                 div()
                     .id(PROMPT)
@@ -57,13 +74,13 @@ pub fn ask_to_leave_out(
                                 .on_click(|_, window, cx| window.close_dialog(cx)),
                         )
                         .child(
-                            Button::new(PASTE_THE_REST_BUTTON)
+                            Button::new(LEAVE_OUT_BUTTON)
                                 .primary()
-                                .label("去掉這些字再貼上")
-                                .debug_selector(|| PASTE_THE_REST_BUTTON.to_owned())
+                                .label(wording.agree)
+                                .debug_selector(|| LEAVE_OUT_BUTTON.to_owned())
                                 .on_click(move |_, window, cx| {
                                     window.close_dialog(cx);
-                                    paste_the_rest(cx);
+                                    go_on_with_the_rest(window, cx);
                                 }),
                         ),
                 ),

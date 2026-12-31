@@ -1,0 +1,209 @@
+# FS024 (real x64 Windows 11, slow processor, Intel UHD Graphics, display scale 150%), 2026-12-31, for #146.
+# Real Microsoft Bopomofo, keys from SendInput, the window of live mode with the comment box of gpui-kit.
+# The commits were on branches that are gone after the merge.
+
+## 1. Measuring: commit 9d225e0 (before the fix), 432f3c7 (with it), 85b7652 (with it and the window on top of #143)
+
+# "top" and "bottom" compared every pixel of the text here, so the shadow of the candidates counted as covering it: with the fix both are red though the pictures show the text whole.
+# "keys" expected 好 where Up had already picked another candidate. Both tests were corrected before the runs below.
+# VIRTUAL_KEY: 38 Up, 33 PgUp, 36 Home, 34 PgDn, 35 End, 37 Left, 39 Right, 40 Down, 9 Tab, 27 Esc.
+
+== without 9d225e0 Probe without the fix (#146)
+-- without top
+candidates at TheTopOfTheScreen changed 0.9691667 beside the comment and 0 of its text
+exit 0
+-- without bottom
+thread 'main' (6164) panicked at crates\bbs-app\tests\keyboard_on_windows\comment_box.rs:252:5:
+candidates cover 0.984127 of RECT { left: 336, top: 1936, right: 378, bottom: 1966 } at TheBottomOfTheScreen
+exit -1073740791 (the assertion above)
+-- without keys
+thread 'main' (12752) panicked at crates\bbs-app\tests\keyboard_on_windows\comment_box.rs:282:5:
+assertion `left == right` failed
+  left: "你恏"
+ right: "你好"
+exit -1073740791 (the assertion above)
+-- without leaving
+thread 'main' (3416) panicked at crates\bbs-app\tests\keyboard_on_windows\comment_box.rs:314:5:
+assertion `left == right` failed: only Enter reaches the site
+  left: "\\xa7A"
+ right: "\\r"
+exit -1073740791 (the assertion above)
+-- without pictures
+PROBE without TheTopOfTheScreen text RECT { left: 336, top: 448, right: 378, bottom: 478 } told 64 POINT { x: 25, y: 418 } RECT { left: 0, top: 0, right: 0, bottom: 0 }
+PROBE without TheTopOfTheScreen long "你好你好你好你好你好你好你好你好你好你好你好你好你好" told 64 POINT { x: 319, y: 418 } RECT { left: 0, top: 0, right: 0, bottom: 0 }
+PROBE without TheBottomOfTheScreen text RECT { left: 336, top: 1936, right: 378, bottom: 1966 } told 64 POINT { x: 25, y: 418 } RECT { left: 0, top: 0, right: 0, bottom: 0 }
+PROBE without TheBottomOfTheScreen long "你好你好你好你好你好你好你好你好你好你好你好你好你好" told 64 POINT { x: 319, y: 418 } RECT { left: 0, top: 0, right: 0, bottom: 0 }
+exit 0
+-- without press
+PROBE sounds only: "你ㄏㄠ" composing true
+PROBE sounds only: Esc 1 "你" composing false live true
+PROBE sounds only: Esc 2 "你" composing false live true
+PROBE sounds only: Esc 3 "你" composing false live true
+PROBE a character: "你好" composing true
+PROBE a character: Esc 1 "你" composing false live true
+PROBE a character: Esc 2 "你" composing false live true
+PROBE a character: Esc 3 "你" composing false live true
+PROBE candidates: "你好" composing true
+PROBE candidates: Esc 1 "你好" composing true live true
+PROBE candidates: Esc 2 "你" composing false live true
+PROBE candidates: Esc 3 "你" composing false live true
+PROBE list "推 somebody: comment 9"
+PROBE VIRTUAL_KEY(38) list "推 somebody: comment 9" "擬" composing true live true
+PROBE VIRTUAL_KEY(33) list "推 somebody: comment 9" "擬" composing true live true
+PROBE VIRTUAL_KEY(36) list "推 somebody: comment 9" "擬" composing true live true
+PROBE VIRTUAL_KEY(34) list "推 somebody: comment 9" "擬" composing true live true
+PROBE VIRTUAL_KEY(35) list "推 somebody: comment 9" "擬" composing true live true
+PROBE VIRTUAL_KEY(37) list "推 somebody: comment 9" "擬" composing true live true
+PROBE VIRTUAL_KEY(39) list "推 somebody: comment 9" "擬" composing true live true
+PROBE VIRTUAL_KEY(40) list "推 somebody: comment 9" "擬" composing true live true
+PROBE VIRTUAL_KEY(38) list "推 somebody: comment 9" "擬" composing true live true
+PROBE VIRTUAL_KEY(33) list "推 somebody: comment 9" "擬" composing true live true
+PROBE VIRTUAL_KEY(36) list "推 somebody: comment 9" "擬" composing true live true
+PROBE VIRTUAL_KEY(9) list "推 somebody: comment 9" "擬" composing true live true
+PROBE VIRTUAL_KEY(27) list "推 somebody: comment 9" "擬" composing true live true
+PROBE Enter 1 "擬" composing false sent a comment false
+PROBE Enter 2 "" composing false sent a comment true
+PROBE Enter 3 "" composing false sent a comment true
+exit 0
+== fixed 432f3c7 Probe with the fix (#146)
+-- fixed top
+thread 'main' (4620) panicked at crates\bbs-app\tests\keyboard_on_windows\comment_box.rs:252:5:
+candidates cover 0.10714286 of RECT { left: 336, top: 448, right: 378, bottom: 478 } at TheTopOfTheScreen
+exit -1073740791 (the assertion above)
+-- fixed bottom
+thread 'main' (2356) panicked at crates\bbs-app\tests\keyboard_on_windows\comment_box.rs:252:5:
+candidates cover 0.834127 of RECT { left: 336, top: 1936, right: 378, bottom: 1966 } at TheBottomOfTheScreen
+exit -1073740791 (the assertion above)
+-- fixed keys
+thread 'main' (12292) panicked at crates\bbs-app\tests\keyboard_on_windows\comment_box.rs:282:5:
+assertion `left == right` failed
+  left: "你恏"
+ right: "你好"
+exit -1073740791 (the assertion above)
+-- fixed leaving
+leaving live mode took nothing Microsoft Bopomofo was composing along
+exit 0
+-- fixed pictures
+PROBE fixed TheTopOfTheScreen text RECT { left: 336, top: 448, right: 378, bottom: 478 } told 128 POINT { x: 25, y: 433 } RECT { left: 25, top: 403, right: 67, bottom: 433 }
+PROBE fixed TheTopOfTheScreen long "你好你好你好你好你好你好你好你好你好你好你好你好你好" told 128 POINT { x: 319, y: 433 } RECT { left: 319, top: 403, right: 403, bottom: 433 }
+PROBE fixed TheBottomOfTheScreen text RECT { left: 336, top: 1936, right: 378, bottom: 1966 } told 128 POINT { x: 25, y: 433 } RECT { left: 25, top: 403, right: 67, bottom: 433 }
+PROBE fixed TheBottomOfTheScreen long "你好你好你好你好你好你好你好你好你好你好你好你好你好" told 128 POINT { x: 319, y: 433 } RECT { left: 319, top: 403, right: 403, bottom: 433 }
+exit 0
+-- fixed press
+PROBE sounds only: "你ㄏㄠ" composing true
+PROBE sounds only: Esc 1 "你" composing false live true
+PROBE sounds only: Esc 2 "你" composing false live true
+PROBE sounds only: Esc 3 "你" composing false live true
+PROBE a character: "你好" composing true
+PROBE a character: Esc 1 "你" composing false live true
+PROBE a character: Esc 2 "你" composing false live true
+PROBE a character: Esc 3 "你" composing false live true
+PROBE candidates: "你好" composing true
+PROBE candidates: Esc 1 "你好" composing true live true
+PROBE candidates: Esc 2 "你" composing false live true
+PROBE candidates: Esc 3 "你" composing false live true
+PROBE list "推 somebody: comment 9"
+PROBE VIRTUAL_KEY(38) list "推 somebody: comment 9" "擬" composing true live true
+PROBE VIRTUAL_KEY(33) list "推 somebody: comment 9" "擬" composing true live true
+PROBE VIRTUAL_KEY(36) list "推 somebody: comment 9" "擬" composing true live true
+PROBE VIRTUAL_KEY(34) list "推 somebody: comment 9" "擬" composing true live true
+PROBE VIRTUAL_KEY(35) list "推 somebody: comment 9" "擬" composing true live true
+PROBE VIRTUAL_KEY(37) list "推 somebody: comment 9" "擬" composing true live true
+PROBE VIRTUAL_KEY(39) list "推 somebody: comment 9" "擬" composing true live true
+PROBE VIRTUAL_KEY(40) list "推 somebody: comment 9" "擬" composing true live true
+PROBE VIRTUAL_KEY(38) list "推 somebody: comment 9" "擬" composing true live true
+PROBE VIRTUAL_KEY(33) list "推 somebody: comment 9" "擬" composing true live true
+PROBE VIRTUAL_KEY(36) list "推 somebody: comment 9" "擬" composing true live true
+PROBE VIRTUAL_KEY(9) list "推 somebody: comment 9" "擬" composing true live true
+PROBE VIRTUAL_KEY(27) list "推 somebody: comment 9" "擬" composing true live true
+PROBE Enter 1 "擬" composing false sent a comment false
+PROBE Enter 2 "" composing false sent a comment true
+PROBE Enter 3 "" composing false sent a comment true
+exit 0
+== floating 85b7652 Probe with the floating window (#146)
+-- floating top
+thread 'main' (9680) panicked at crates\bbs-app\tests\keyboard_on_windows\comment_box.rs:252:5:
+candidates cover 0.10714286 of RECT { left: 336, top: 448, right: 378, bottom: 478 } at TheTopOfTheScreen
+exit -1073740791 (the assertion above)
+-- floating bottom
+thread 'main' (14136) panicked at crates\bbs-app\tests\keyboard_on_windows\comment_box.rs:252:5:
+candidates cover 0.834127 of RECT { left: 336, top: 1936, right: 378, bottom: 1966 } at TheBottomOfTheScreen
+exit -1073740791 (the assertion above)
+-- floating keys
+thread 'main' (8292) panicked at crates\bbs-app\tests\keyboard_on_windows\comment_box.rs:282:5:
+assertion `left == right` failed
+  left: "你恏"
+ right: "你好"
+exit -1073740791 (the assertion above)
+-- floating leaving
+leaving live mode took nothing Microsoft Bopomofo was composing along
+exit 0
+-- floating pictures
+PROBE floating TheTopOfTheScreen text RECT { left: 336, top: 448, right: 378, bottom: 478 } told 128 POINT { x: 25, y: 433 } RECT { left: 25, top: 403, right: 67, bottom: 433 }
+PROBE floating TheTopOfTheScreen long "你好你好你好你好你好你好你好你好你好你好你好你好你好" told 128 POINT { x: 319, y: 433 } RECT { left: 319, top: 403, right: 403, bottom: 433 }
+PROBE floating TheBottomOfTheScreen text RECT { left: 336, top: 1936, right: 378, bottom: 1966 } told 128 POINT { x: 25, y: 433 } RECT { left: 25, top: 403, right: 67, bottom: 433 }
+PROBE floating TheBottomOfTheScreen long "你好你好你好你好你好你好你好你好你好你好你好你好你好" told 128 POINT { x: 319, y: 433 } RECT { left: 319, top: 403, right: 403, bottom: 433 }
+exit 0
+
+## 2. commit 7a4fadd (the corrected tests, before the fix): red
+
+== without the fix 7a4fadd The Bopomofo tests without the fix (#146)
+     Running tests\keyboard_on_windows\main.rs (target\debug\build\bbs-app/3fc6b6f517e05099\out\keyboard_on_windows-3fc6b6f517e05099.exe)
+173 keys sent the right bytes
+both paste shortcuts paste
+both copy shortcuts copy
+338 reserved keys sent nothing
+AltGr and dead keys sent the right bytes
+the interceptor tells dead keys and AltGr from plain characters
+candidates keep off RECT { left: 0, top: 24, right: 18, bottom: 65 } for the first cell and RECT { left: 1422, top: 967, right: 1440, bottom: 1008 } for the last with font size None
+candidates keep off RECT { left: 240, top: 192, right: 252, bottom: 219 } for the first cell and RECT { left: 1188, top: 813, right: 1200, bottom: 840 } for the last with font size Some(16)
+key message to bytes handed to the connection, a character, nothing to draw: median 269µs, 99% 4.1958ms, slowest 4.7236ms (key 257 of 300)
+key message to bytes handed to the connection, a character, a new page to draw: median 4.2711ms, 99% 8.5356ms, slowest 13.188ms (key 2 of 300)
+key message to bytes handed to the connection, an arrow key, nothing to draw: median 221.8µs, 99% 5.2623ms, slowest 6.1074ms (key 160 of 300)
+key message to bytes handed to the connection, an arrow key, a new page to draw: median 4.139ms, 99% 8.3915ms, slowest 10.1934ms (key 262 of 300)
+40 bursts of 14 keys kept their order on the plain US layout
+Alt+F4 asked before closing a connected window
+40 bursts of 14 keys kept their order in Microsoft Bopomofo
+Microsoft Bopomofo wrote Chinese on the grid
+reconnecting dropped what Microsoft Bopomofo was composing
+40 bursts of Chinese and keys kept their order
+Microsoft Bopomofo wrote Chinese in a gpui-kit field
+leaving the grid took nothing Microsoft Bopomofo was composing along
+opening the site form took nothing Microsoft Bopomofo was composing along
+candidates at TheTopOfTheScreen changed 0.9736842 beside the comment and cover 0 of it
+thread 'main' (3088) panicked at crates\bbs-app\tests\keyboard_on_windows\comment_box.rs:258:5:
+candidates cover 0.30057803 of what is written at RECT { left: 336, top: 1936, right: 374, bottom: 1966 }, TheBottomOfTheScreen
+
+## 3. commit c64ffb3 (with the fix, merged with #143 to #145), scripts/windows-test.sh: green, only keyboard_on_windows is kept
+
+Running tests\keyboard_on_windows\main.rs (target\debug\build\bbs-app/63d4b3f56e6eb295\out\keyboard_on_windows-63d4b3f56e6eb295.exe)
+173 keys sent the right bytes
+both paste shortcuts paste
+both copy shortcuts copy
+338 reserved keys sent nothing
+AltGr and dead keys sent the right bytes
+the interceptor tells dead keys and AltGr from plain characters
+candidates keep off RECT { left: 0, top: 24, right: 18, bottom: 65 } for the first cell and RECT { left: 1422, top: 967, right: 1440, bottom: 1008 } for the last with font size None
+candidates keep off RECT { left: 240, top: 192, right: 252, bottom: 219 } for the first cell and RECT { left: 1188, top: 813, right: 1200, bottom: 840 } for the last with font size Some(16)
+key message to bytes handed to the connection, a character, nothing to draw: median 280.9µs, 99% 4.7376ms, slowest 5.5858ms (key 225 of 300)
+key message to bytes handed to the connection, a character, a new page to draw: median 4.2828ms, 99% 8.8118ms, slowest 11.9065ms (key 2 of 300)
+key message to bytes handed to the connection, an arrow key, nothing to draw: median 233.1µs, 99% 5.0585ms, slowest 6.0414ms (key 288 of 300)
+key message to bytes handed to the connection, an arrow key, a new page to draw: median 4.1343ms, 99% 8.4792ms, slowest 8.7151ms (key 102 of 300)
+40 bursts of 14 keys kept their order on the plain US layout
+Alt+F4 asked before closing a connected window
+40 bursts of 14 keys kept their order in Microsoft Bopomofo
+Microsoft Bopomofo wrote Chinese on the grid
+reconnecting dropped what Microsoft Bopomofo was composing
+40 bursts of Chinese and keys kept their order
+Microsoft Bopomofo wrote Chinese in a gpui-kit field
+leaving the grid took nothing Microsoft Bopomofo was composing along
+opening the site form took nothing Microsoft Bopomofo was composing along
+candidates at TheTopOfTheScreen changed 0.9888158 beside the comment and cover 0 of it
+candidates at TheBottomOfTheScreen changed 0.9632895 beside the comment and cover 0 of it
+keys belonged to Microsoft Bopomofo while it composed a comment
+leaving live mode took nothing Microsoft Bopomofo was composing along
+
+## 4. commit 4f7a82b (nothing typed reaches the site after live mode ends by itself), scripts/windows-test.sh: keyboard_on_windows green, only its last two lines are kept
+
+leaving live mode took nothing Microsoft Bopomofo was composing along
+typing on when live mode ended by itself reached nobody until Esc

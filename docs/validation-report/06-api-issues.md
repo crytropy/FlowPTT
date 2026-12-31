@@ -5,7 +5,7 @@
 V-10 的一部分。整理自本報告、`docs/adr/` 與合併的 PR，僅列 GPUI 與 gpui-kit 本身的問題，不包含 Windows 與 PTT 的問題。
 
 > **版本快照**：`gpui` 0.3.0、`gpui-kit` 1.0.0、Windows 11  
-> **統計結果**：共 **32** 個問題——**27** 個已繞過、**5** 個沒繞（其中 **1** 個 app 改不到：`#5`；**4** 個未處理：`#10`、`#13`、`#17`、`#19`）。
+> **統計結果**：共 **33** 個問題——**28** 個已繞過、**5** 個沒繞（其中 **1** 個 app 改不到：`#5`；**4** 個未處理：`#10`、`#13`、`#17`、`#19`）。
 
 **「目前繞法」判定標準**：
 
@@ -13,7 +13,7 @@ V-10 的一部分。整理自本報告、`docs/adr/` 與合併的 PR，僅列 GP
 - **沒繞（app 改不到）**：問題在 GPUI 裡面，app 這邊沒有辦法換掉。
 - **沒繞（未處理）**：app 沒有處理，接受現況。只是減輕、問題還碰得到的，也算這一種。
 
-「上游」那一欄：2026-12-19 查了 [zed-industries/gpui](https://github.com/zed-industries/gpui)、[zed-industries/zed](https://github.com/zed-industries/zed)（GPUI 以前在這裡）、[longbridge/gpui-kit](https://github.com/longbridge/gpui-kit) 的 issue、PR、文件，也讀了兩邊 main 上的原始碼。那天 crates.io 上最新的還是 `gpui` 0.3.0、`gpui-kit` 1.0.0，所以「只在 main」的修正我們還用不到。寫法：
+「上游」那一欄：2026-12-19 查了 [zed-industries/gpui](https://github.com/zed-industries/gpui)、[zed-industries/zed](https://github.com/zed-industries/zed)（GPUI 以前在這裡）、[longbridge/gpui-kit](https://github.com/longbridge/gpui-kit) 的 issue、PR、文件，也讀了兩邊 main 上的原始碼。那天 crates.io 上最新的還是 `gpui` 0.3.0、`gpui-kit` 1.0.0，所以「只在 main」的修正我們還用不到。第 33 件是 2026-12-31 才加的，也是那天查的。寫法：
 
 - **已修（只在 main）**：上游合併了修正，還沒發版。
 - **有 issue**：上游有人回報或有 PR，還沒修好。
@@ -24,19 +24,19 @@ V-10 的一部分。整理自本報告、`docs/adr/` 與合併的 PR，僅列 GP
 
 | 分組 | 幾個 | 繞了 | 沒繞 |
 | --- | ---: | ---: | ---: |
-| [視窗、截圖與 Windows 平台](#視窗截圖與-windows-平台) | 10 | 9 | 1 |
+| [視窗、截圖與 Windows 平台](#視窗截圖與-windows-平台) | 11 | 10 | 1 |
 | [繪圖、字型與算圖](#繪圖字型與算圖) | 7 | 5 | 2 |
 | [輸入法與鍵盤事件](#輸入法與鍵盤事件) | 7 | 5 | 2 |
 | [`gpui-kit` 周邊元件](#gpui-kit-周邊元件) | 6 | 6 | 0 |
 | [其他 API 細節與建置相依](#其他-api-細節與建置相依) | 2 | 2 | 0 |
-| **合計** | **32** | **27** | **5** |
+| **合計** | **33** | **28** | **5** |
 
 ### 上游查到的
 
 | 上游 | 幾個 | 哪幾個 |
 | --- | --- | --- |
 | 已修（只在 main） | 4 | #1、#3、#25、#32 |
-| 有 issue | 6 | #5、#11、#12、#18、#19、#21 |
+| 有 issue | 7 | #5、#11、#12、#18、#19、#21、#33 |
 | 官方寫法 | 9 | #9、#15、#17、#20、#22、#23、#26、#27、#28 |
 | 沒找到 | 13 | #2、#4、#6、#7、#8、#10、#13、#14、#16、#24、#29、#30、#31 |
 
@@ -58,6 +58,7 @@ V-10 的一部分。整理自本報告、`docs/adr/` 與合併的 PR，僅列 GP
 | 30 | `gpui-kit` | `Dialog` 的遮罩算成拖曳區，對話框開著時標題列三個按鈕失效 | **繞了**｜用 `deferred` 畫標題列 | 沒找到：遮罩算成拖曳區是 [gpui-kit#1865](https://github.com/longbridge/gpui-kit/pull/1865) 刻意加的，沒有人回報按鈕失效 | [V-06](03-windows-shell-and-ui.md#v-06-自繪標題列正常嗎)；#46 |
 | 31 | `gpui`、`gpui-kit` | 沒有單一執行個體的功能 | **繞了**｜自己寫 Win32 mutex 加管道 | 沒找到 | [V-09](03-windows-shell-and-ui.md#v-09-單一執行個體做得到嗎)、[ADR 0007](../adr/0007-one-window-per-launch-mode-through-a-win32-mutex-and-pipe.md)；#57 |
 | 32 | `gpui_platform_windows`、`gpui-kit` | `show_window_menu` 在 Windows 上沒有做事，自繪標題列按右鍵叫不出系統選單 | **繞了**｜自己 `TrackPopupMenu` | 已修（只在 main）：[gpui#457](https://github.com/zed-industries/gpui/issues/457) 是同一個問題，[gpui#483](https://github.com/zed-industries/gpui/pull/483) 修好。它等輸入處理完才叫 `TrackPopupMenu` | [V-06](03-windows-shell-and-ui.md#v-06-自繪標題列正常嗎)；#64 |
+| 33 | `gpui` | 沒有 API 可以把開著的一般視窗設成最上層。`WindowKind::PopUp` 開出來就是最上層，但在 Windows 上沒有可以拖的邊框，也不能中途換 | **繞了**｜開一般的視窗，進**實況模式**時自己 `SetWindowPos` 設 `HWND_TOPMOST`，離開時設 `HWND_NOTOPMOST`（原因見 [ADR-0014](../adr/0014-live-mode-floats-the-same-window.md)）。在 FS024 上驗過，拖曳、改大小、最小化再還原、換顯示比例之後都還在最上層，見「[置頂的視窗](#置頂的視窗143)」 | 有 issue：[gpui#886](https://github.com/zed-industries/gpui/pull/886) 要加 `Window::set_always_on_top`，2026-12-31 還沒合併 | 「[置頂的視窗](#置頂的視窗143)」；#143 |
 
 ---
 
@@ -80,7 +81,7 @@ V-10 的一部分。整理自本報告、`docs/adr/` 與合併的 PR，僅列 GP
 | # | crate | 問題 | 目前繞法 | 上游 | 記在哪裡 |
 | ---: | --- | --- | --- | --- | --- |
 | 10 | `gpui` | 已轉換的組字，游標移到最前面時，GPUI 一律當成在最後（`should_use_ime_cursor_position`） | **沒繞（未處理）**｜游標線畫在最後面，接受現況 | 沒找到：這段是 [zed#46545](https://github.com/zed-industries/zed/pull/46545) 刻意加的，因為日文輸入法有時回報很遠的位置 | [V-03](02-input-and-interaction.md#v-03-中文輸入法能用嗎) |
-| 11 | `gpui` | 告訴輸入法的選字窗位置是格子正中間，不是底部。選字視窗往上開時，微軟注音和善解輸入法會蓋住組字的上半截（2026-12-29 真人實測） | **繞了**｜**格子畫面**組字時 app 自己用 `CFS_EXCLUDE` 把整格的範圍告訴輸入法，Windows 上不再叫 `invalidate_character_coordinates`（#109）。2026-12-29 真人在實體 Windows 11（縮放 200%）用微軟注音和善解輸入法看過，往上開、往下開都不蓋字。gpui-kit 的輸入框沒有處理，還是中間點 | 有 issue：[gpui#165](https://github.com/zed-industries/gpui/issues/165) 是同一個問題；[zed#67841](https://github.com/zed-industries/zed/pull/67841) 改用 `CFS_EXCLUDE`。2026-12-29 重查，兩個都還開著，`gpui` 最新還是 0.3.0 | [V-03](02-input-and-interaction.md#v-03-中文輸入法能用嗎)；#109 |
+| 11 | `gpui` | 告訴輸入法的選字窗位置是格子正中間，不是底部。選字視窗往上開時，微軟注音和善解輸入法會蓋住組字的上半截（2026-12-29 真人實測） | **繞了**｜**格子畫面**組字時 app 自己用 `CFS_EXCLUDE` 把整格的範圍告訴輸入法，Windows 上不再叫 `invalidate_character_coordinates`（#109）。2026-12-29 真人在實體 Windows 11（縮放 200%）用微軟注音和善解輸入法看過，往上開、往下開都不蓋字。**實況模式**的輸入框用同一個做法，範圍是組字中的整段字，排在 gpui-kit 設中間點之後（#146）；2026-12-31 在 FS024（真的 Windows 11，縮放 150%）用真的微軟注音自動測過，往上開、往下開都不蓋字。其他 gpui-kit 的輸入框沒有處理，還是中間點 | 有 issue：[gpui#165](https://github.com/zed-industries/gpui/issues/165) 是同一個問題；[zed#67841](https://github.com/zed-industries/zed/pull/67841) 改用 `CFS_EXCLUDE`。2026-12-29 重查，兩個都還開著，`gpui` 最新還是 0.3.0 | [V-03](02-input-and-interaction.md#v-03-中文輸入法能用嗎)；#109、#146 |
 | 12 | `gpui` | 沒有「取消組字」的 API | **繞了**｜多登記一個不收文字的輸入處理、維持一格時間，逼輸入法結束 | 有 issue：[gpui#218](https://github.com/zed-industries/gpui/issues/218) 提議加 `Window::cancel_ime`，還在談；[gpui-kit#4181](https://github.com/longbridge/gpui-kit/issues/4181) 在等它 | [V-03](02-input-and-interaction.md#v-03-中文輸入法能用嗎)；#46 |
 | 13 | `gpui` | `accepts_text_input` 只有全開或全關 | **沒繞（未處理）**｜一直開著，微軟注音停在中文模式時，登入前要自己按 Shift 切英文，程式不會幫忙切 | 沒找到 | [附錄：鍵盤](02-input-and-interaction.md#附錄鍵盤11) |
 | 14 | `gpui_platform_windows` | `run_foreground_task` 做滿 10 ms 會先處理鍵盤，`WM_CHAR` 落後 | **繞了**｜一般的字在 key down 時送 | 沒找到：main 改寫了這段，行為一樣 | [ADR 0002](../adr/0002-site-keys-first-characters-at-key-down.md)、[附錄：鍵盤](02-input-and-interaction.md#附錄鍵盤11)；#39 |
@@ -123,7 +124,7 @@ V-10 的一部分。整理自本報告、`docs/adr/` 與合併的 PR，僅列 GP
   所以攔截器分得出 dead key 和 AltGr。字還是沒有改走攔截器，因為保留鍵和輸入法重設那一格還是要靠 `on_key_down`，見 [ADR 0002](../adr/0002-site-keys-first-characters-at-key-down.md)。鍵盤測試的 `interceptors_tell_keys_still_becoming_characters` 會在 GPUI 升版改了這個行為時變紅。
 - **升版前要知道的。** gpui-kit 的 main 還鎖 `gpui = "=0.3.0"`，所以 GPUI 的修正要等兩個 crate 都發新版。升上去之後：
   - #1、#3、#32 的繞法可以拿掉。
-  - #11：新版如果包含 [zed#67841](https://github.com/zed-industries/zed/pull/67841)，**格子畫面**自己告訴輸入法範圍的那一段（#109）可以拿掉，改回叫 `invalidate_character_coordinates`。
+  - #11：新版如果包含 [zed#67841](https://github.com/zed-industries/zed/pull/67841)，**格子畫面**自己告訴輸入法範圍的那一段（#109）可以拿掉，改回叫 `invalidate_character_coordinates`；**實況模式**輸入框的那一段（#146）直接拿掉，gpui-kit 自己會叫。
   - #18 的繞法不受影響：#78 已經從 DWM cloak 改成把視窗放在螢幕外面，#358 只停掉被 cloak 的視窗。升版後跑一次 `cargo measure-performance`，每段都有數字就在第 18 件的「上游」欄記下「升到 x.y.z 後確認過」；印出「Windows drew no frames」就是上游連螢幕外的視窗也不畫了，那時再考慮離屏算圖器。
   - #25 的 `NoAction` 可以拿掉；位址欄靠 `on_ok` 回 `false` 擋 Enter 的那段要留。
   - #2 的截圖型別、#9 的字型功能要改寫法。
@@ -134,7 +135,43 @@ V-10 的一部分。整理自本報告、`docs/adr/` 與合併的 PR，僅列 GP
 
   以後要改，就是在 `crates/bbs-app/src/titled_window.rs` 的 `options` 加這一行。
 - **#5 有證據可以給上游。** [gpui#113](https://github.com/zed-industries/gpui/issues/113) 的維護者認為兩種取樣沒有差別；我們在 CI runner 的軟體算圖上量過：線性取樣 208 個像素不同，只把那一行改成最近點就是 0 個（[V-01](01-rendering-and-testing.md#v-01-能不能不搶焦點地測試和截圖)，CI run 50212540729、50213858420）。
-- **gpui-kit 的標題列可能還有一個問題**（不在 32 個裡，沒驗證）：[gpui-kit#4598](https://github.com/longbridge/gpui-kit/issues/4598) 說關閉鈕上緣約 8 px 會被當成調整大小的邊。
+- **gpui-kit 的標題列可能還有一個問題**（不在 33 個裡，沒驗證）：[gpui-kit#4598](https://github.com/longbridge/gpui-kit/issues/4598) 說關閉鈕上緣約 8 px 會被當成調整大小的邊。
+
+---
+
+## 置頂的視窗（#143）
+
+> **結論**：**可以**，要自己呼叫 Win32。一般的 GPUI 視窗用 `SetWindowPos` 設成最上層以後，GPUI 0.3.0 處理拖曳、改大小、最小化、換縮放時都不會把它拿掉。  
+> **依據**：FS024（實體 Windows 11，主螢幕 3840×2160、縮放 150%，左邊另一個螢幕 100%）的自動測試，2026-12-31，commit 3374a0d。真人還沒在自己的電腦上蓋在瀏覽器上用過。
+
+程式在 `crates/bbs-app/src/floating_window/on_windows.rs`，測試在 `crates/bbs-app/tests/title_bar_on_windows/floating.rs`，紀錄在 [v10-window-on-top-fs024.txt](../validation/v10-window-on-top-fs024.txt)。每做一件事，就用滑鼠點一下後面另一個佔滿螢幕的視窗，等它變成使用中的視窗，再問 Windows（`WindowFromPoint`）**實況模式**那塊的正中間是哪個視窗，也看 `WS_EX_TOPMOST` 還在不在。
+
+| 做什麼 | 怎麼做的 | 還在最上層 |
+| --- | --- | --- |
+| 拖標題列、拖右下角改大小、縮到最小（240×200） | `SendInput` 送真的滑鼠動作 | 在 |
+| 最小化再還原、最大化再還原 | `ShowWindow`；最大化另外用滑鼠雙擊標題列試一次 | 在 |
+| 換顯示比例，Windows 真的換 | 測試暫時換成 1280×720，Windows 把這個螢幕從 150% 改成 100%；還原後又變回 150% | 兩次都在；變回 150% 時視窗大小跟原本一樣 |
+| 換顯示比例，只送訊息 | 自己送 `WM_DPICHANGED`：100%、150%、125%、150% | 在 |
+| 第二次開程式把視窗叫出來 | 最小化後呼叫 `activate_window()`，就是門鈴響時做的事。沒有真的開第二次程式 | 在 |
+
+同一批測試也看過：離開後大小和位置跟進入前一樣、別的視窗又蓋得住它；連線中關視窗先問一次，答應後位置有存；記住的位置在螢幕外時回到看得到的地方，從 150% 的螢幕換到 100% 的螢幕再離開，大小也對；原本最大化的，離開後再最大化；最小化時斷線，視窗留在最小化，還原後在原本的地方。
+
+碰到的兩件事：
+
+- **離開時別的視窗正在使用**（例如看瀏覽器時斷線）：`HWND_NOTOPMOST` 只拿掉置頂，視窗還是疊在使用中的視窗上面，點那個視窗也叫不上來，因為它本來就是使用中的。CI 的 Windows runner 先測到（[run 52786593005](https://github.com/crytropy/ptt-gpui/actions/runs/52786593005)，commit 6ce5f44）。離開時多一步，把自己排到使用中的視窗後面。
+- **大小存成 100% 比例的整數**：在 FS024 的 150% 上，離開**實況模式**時高 861 像素的視窗，再進來變成 862（[v10-window-place-rounding-fs024.txt](../validation/v10-window-place-rounding-fs024.txt)，commit ca796bf）。照算法之後就固定了，因為存的已經是整數；這點沒有另外量。
+
+沒有驗的：
+
+- 從「設定 > 系統 > 顯示器」改縮放比例。測試用換解析度讓 Windows 換比例，程式收到的一樣是 `WM_DPICHANGED`，但不是同一個按鈕；沒有直接改 FS024 的縮放設定，因為那個設定會留在電腦上，測試中斷就還原不了。換解析度用 `CDS_FULLSCREEN`，程式一結束 Windows 就自己換回來。
+- 用滑鼠把視窗從一個螢幕拖到縮放不同的另一個螢幕。
+- 後面的視窗是測試程式自己開的，不是瀏覽器；全螢幕的影片、別的也置頂的程式都沒試。
+
+換解析度那一步平常會跳過，要設 `PTT_GPUI_MAY_CHANGE_THE_DISPLAY=1` 才跑：
+
+```bash
+scripts/windows-test.sh '$env:PTT_GPUI_MAY_CHANGE_THE_DISPLAY = "1"; cargo test --locked -p bbs-app --features screenshot --test title_bar_on_windows'
+```
 
 ---
 

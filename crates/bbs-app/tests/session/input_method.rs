@@ -22,11 +22,11 @@ impl<'a> Client<'a> {
         client
     }
 
-    fn accepts_text_input(&mut self) -> bool {
+    pub(crate) fn accepts_text_input(&mut self) -> bool {
         self.with_grid(|grid, window, cx| grid.accepts_text_input(window, cx))
     }
 
-    fn next_frame(&mut self) {
+    pub(crate) fn next_frame(&mut self) {
         self.cx.update(|window, cx| window.simulate_next_frame(cx));
         self.cx.run_until_parked();
     }
