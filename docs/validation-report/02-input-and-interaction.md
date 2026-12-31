@@ -226,7 +226,7 @@ gh run view $run -R crytropy/ptt-gpui --json headSha -q '.headSha'
 
 ## 附錄：鍵盤（#11）
 
-> **日期與參考**：2026-12-16。送什麼、保留哪些鍵見 `README.md`「鍵盤」；設計決策見 [ADR 0002](../adr/0002-site-keys-first-characters-at-key-down.md)。
+> **日期與參考**：2026-12-16。保留鍵清單見 [`docs/reserved-keys.md`](../reserved-keys.md)，按鍵對應見 `crates/bbs-app/src/keys.rs`；設計決策見 [ADR 0002](../adr/0002-site-keys-first-characters-at-key-down.md)。
 
 ### 延遲
 
@@ -318,7 +318,7 @@ GPUI 收到按鍵時，如果有新的**頁面**還沒畫，會先畫完再處�
 
 ## 附錄：選取與複製（#16）
 
-> **日期與參考**：2026-12-17。怎麼操作見 `README.md`「鍵盤」。
+> **日期與參考**：2026-12-17。常用快捷鍵見 `README.md`。
 
 ### 設計與測試
 
