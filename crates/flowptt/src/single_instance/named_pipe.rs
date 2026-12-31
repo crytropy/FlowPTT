@@ -33,6 +33,7 @@ use windows::Win32::UI::WindowsAndMessaging::AllowSetForegroundWindow;
 use windows::core::{HSTRING, PWSTR};
 
 use super::Claim;
+use crate::exe_swap::name_before_a_swap;
 
 const LONGEST_WAIT_FOR_THE_FIRST: Duration = Duration::from_secs(5);
 const LONGEST_SILENCE: Duration = Duration::from_secs(1);
@@ -316,5 +317,6 @@ fn program_of(process: HANDLE) -> io::Result<String> {
             &mut length,
         )
     }?;
-    Ok(String::from_utf16_lossy(&path[..length as usize]).to_lowercase())
+    let path = String::from_utf16_lossy(&path[..length as usize]).to_lowercase();
+    Ok(name_before_a_swap(&path))
 }

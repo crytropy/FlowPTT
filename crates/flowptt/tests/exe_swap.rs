@@ -2,7 +2,7 @@ use std::fs;
 use std::ops::ControlFlow;
 use std::path::Path;
 
-use flowptt::exe_swap::ExeSwap;
+use flowptt::exe_swap::{ExeSwap, name_before_a_swap};
 use tempfile::TempDir;
 
 const THIS: &str = "this program";
@@ -152,5 +152,17 @@ fn a_file_waiting_under_the_name_it_gives_out_takes_the_name() {
     assert_files(
         &folder,
         &[("flowptt.exe", "newer"), ("flowptt.old.exe", THIS)],
+    );
+}
+
+#[test]
+fn a_program_renamed_by_a_swap_is_known_by_the_name_it_had() {
+    assert_eq!(
+        name_before_a_swap(r"c:\tools\flowptt.old.exe"),
+        r"c:\tools\flowptt.exe"
+    );
+    assert_eq!(
+        name_before_a_swap(r"c:\tools\flowptt.exe"),
+        r"c:\tools\flowptt.exe"
     );
 }

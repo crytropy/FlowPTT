@@ -157,6 +157,13 @@ impl ExeSwap {
     }
 }
 
+pub fn name_before_a_swap(exe: &str) -> String {
+    match exe.strip_suffix(".old.exe") {
+        Some(name) => format!("{name}.exe"),
+        None => exe.to_owned(),
+    }
+}
+
 fn delete(file: &Path) -> io::Result<()> {
     match remove_file(file) {
         Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
