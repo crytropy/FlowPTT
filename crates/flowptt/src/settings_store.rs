@@ -8,7 +8,7 @@ use toml::Spanned;
 
 use crate::{
     palette::Palette,
-    settings::{FontSettings, LiveSettings, PictureSettings, Settings},
+    settings::{AppUpdateSettings, FontSettings, LiveSettings, PictureSettings, Settings},
     site::Site,
 };
 
@@ -36,6 +36,7 @@ struct Written<'a> {
     font: &'a FontSettings,
     pictures: PictureSettings,
     live: LiveSettings,
+    app_update: AppUpdateSettings,
     sites: Vec<WrittenSite<'a>>,
 }
 
@@ -119,6 +120,7 @@ impl SettingsFile {
             font,
             pictures,
             live,
+            app_update,
             sites,
         } = settings;
         let usable = sites.iter().map(WrittenSite::Usable);
@@ -129,6 +131,7 @@ impl SettingsFile {
             font,
             pictures: *pictures,
             live: *live,
+            app_update: *app_update,
             sites: usable.chain(unusable).collect(),
         })
         .map_err(io::Error::other)?;

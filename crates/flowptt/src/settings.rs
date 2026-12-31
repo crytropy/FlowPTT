@@ -15,6 +15,7 @@ pub struct Settings {
     pub font: FontSettings,
     pub pictures: PictureSettings,
     pub live: LiveSettings,
+    pub app_update: AppUpdateSettings,
     #[serde(deserialize_with = "usable_sites")]
     pub sites: Vec<Site>,
 }
@@ -93,6 +94,18 @@ impl Default for LiveSettings {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct AppUpdateSettings {
+    pub automatic: bool,
+}
+
+impl Default for AppUpdateSettings {
+    fn default() -> Self {
+        Self { automatic: true }
+    }
+}
+
 fn seconds_between_updates<'de, D: Deserializer<'de>>(written: D) -> Result<u16, D::Error> {
     brought_into(SECONDS_BETWEEN_UPDATES, written)
 }
@@ -118,6 +131,7 @@ impl Default for Settings {
             font: FontSettings::default(),
             pictures: PictureSettings::default(),
             live: LiveSettings::default(),
+            app_update: AppUpdateSettings::default(),
             sites: default_sites(),
         }
     }
