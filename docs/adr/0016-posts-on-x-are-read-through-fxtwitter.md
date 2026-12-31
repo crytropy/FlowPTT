@@ -1,6 +1,8 @@
-# X 貼文透過 FxTwitter 讀，預設關
+# X 貼文透過 FxTwitter 讀，可以關
 
-**長頁**裡 **X 貼文**的網址下面放一張像 X 的卡片（#160）。X 自己不給免登入又有圖的資料，所以跟第三方的 FxTwitter 要。它看得到讀者的 IP 和開了哪則貼文，這跟 [ADR 0012](0012-pictures-come-only-from-listed-hosts-and-stay-in-memory.md) 只連圖床不一樣，所以有自己的開關，預設關，開關旁邊寫明這件事。
+**長頁**裡 **X 貼文**的網址下面放一張像 X 的卡片（#160）。X 自己不給免登入又有圖的資料，所以跟第三方的 FxTwitter 要。它看得到讀者的 IP 和開了哪則貼文，這跟 [ADR 0012](0012-pictures-come-only-from-listed-hosts-and-stay-in-memory.md) 只連圖床不一樣，所以有自己的開關，開關旁邊寫明這件事。
+
+開關**預設開**。原本預設關，使用者在 Windows 上第一次試的時候以為功能壞了，才發現要自己打開，所以改掉（2026-12-31）。代價是沒動過開關的人，看到 X 連結時就會連到 FxTwitter。
 
 - **只送貼文編號**：請求固定是 `https://api.fxtwitter.com/i/status/<編號>/zh-tw`。帳號、原本網址的參數、看的是哪篇文章都不送。不跟轉址。
 - **要帶 `User-Agent: flowptt`**：沒有這個標頭會回 401（2026-12-31 實際連過）。其他請求照舊不送。

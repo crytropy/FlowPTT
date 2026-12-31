@@ -216,7 +216,7 @@ fn picture_sizes_are_chosen_for_each_part_of_an_article(cx: &mut TestAppContext)
         signature: PictureSize::Normal,
         comments: PictureSize::Off,
         animate: false,
-        posts_on_x: true,
+        posts_on_x: false,
     };
     assert_eq!(program.settings().pictures, chosen);
     assert_eq!(program.after_a_restart().pictures, chosen);

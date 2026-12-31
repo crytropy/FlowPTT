@@ -52,7 +52,7 @@ impl Default for PictureSettings {
             signature: PictureSize::Off,
             comments: PictureSize::Small,
             animate: true,
-            posts_on_x: false,
+            posts_on_x: true,
         }
     }
 }
