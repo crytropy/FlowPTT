@@ -8,6 +8,7 @@ use bbs_app::{
     fake_page::fake_page,
     following_settings::{grid_follows, next_connection_follows},
     grid_view::GridView,
+    icons::Icons,
     launch::{self, Launch, LaunchMode},
     live_window::LiveWindow,
     log_file, mouse_selection,
@@ -142,51 +143,48 @@ fn main() -> ExitCode {
 }
 
 fn run(launch: Launch, doorbell: Option<Doorbell>, log: Option<PathBuf>) {
-    gpui_kit::application()
-        .with_assets(gpui_kit::assets::Assets)
-        .run(move |cx| {
-            start_up::set_up(cx).expect("the bundled font loads");
-            mouse_selection::bind_keys(cx);
-            match WebClient::start() {
-                Ok(client) => cx.set_http_client(client),
-                Err(error) => tracing::error!("pictures cannot be opened: {error}"),
-            }
-            quit_when_last_window_closes(cx);
-            let settings = cx.new(|_| SettingsStore::open(app_data::file("settings.toml")));
-            let passwords = cx.new(|_| Passwords::of_this_computer());
-            let opening = match launch.mode {
-                LaunchMode::FakePage => open_window(cx, move |_, cx| {
-                    let model = cx.new(|_| fake_page());
-                    let grid = cx.new(|cx| GridView::new(model, cx));
-                    grid_follows(&grid, &settings, launch.cursor_blinks, cx);
-                    grid
-                }),
-                LaunchMode::TypingTrial => open_window(cx, move |window, cx| {
-                    let trial = cx.new(|cx| {
-                        TypingTrial::new(window, cx)
-                            .with_settings(settings.clone(), passwords.clone())
-                    });
-                    let grid = trial.read(cx).grid().clone();
-                    grid_follows(&grid, &settings, launch.cursor_blinks, cx);
-                    trial
-                }),
-                LaunchMode::Connected => open_window(cx, move |window, cx| {
-                    let site = settings.read(cx).settings().site();
-                    let session = cx.new(|cx| Session::start(&site, cx));
-                    next_connection_follows(&session, &settings, cx);
-                    let live = cx.new(|cx| {
-                        let mut live = LiveWindow::new(session, window, cx);
-                        live.give_settings(settings.clone(), passwords, cx);
-                        live.log_in_once(cx);
-                        live
-                    });
-                    let grid = live.read(cx).grid().clone();
-                    grid_follows(&grid, &settings, launch.cursor_blinks, cx);
+    gpui_kit::application().with_assets(Icons).run(move |cx| {
+        start_up::set_up(cx).expect("the bundled font loads");
+        mouse_selection::bind_keys(cx);
+        match WebClient::start() {
+            Ok(client) => cx.set_http_client(client),
+            Err(error) => tracing::error!("pictures cannot be opened: {error}"),
+        }
+        quit_when_last_window_closes(cx);
+        let settings = cx.new(|_| SettingsStore::open(app_data::file("settings.toml")));
+        let passwords = cx.new(|_| Passwords::of_this_computer());
+        let opening = match launch.mode {
+            LaunchMode::FakePage => open_window(cx, move |_, cx| {
+                let model = cx.new(|_| fake_page());
+                let grid = cx.new(|cx| GridView::new(model, cx));
+                grid_follows(&grid, &settings, launch.cursor_blinks, cx);
+                grid
+            }),
+            LaunchMode::TypingTrial => open_window(cx, move |window, cx| {
+                let trial = cx.new(|cx| {
+                    TypingTrial::new(window, cx).with_settings(settings.clone(), passwords.clone())
+                });
+                let grid = trial.read(cx).grid().clone();
+                grid_follows(&grid, &settings, launch.cursor_blinks, cx);
+                trial
+            }),
+            LaunchMode::Connected => open_window(cx, move |window, cx| {
+                let site = settings.read(cx).settings().site();
+                let session = cx.new(|cx| Session::start(&site, cx));
+                next_connection_follows(&session, &settings, cx);
+                let live = cx.new(|cx| {
+                    let mut live = LiveWindow::new(session, window, cx);
+                    live.give_settings(settings.clone(), passwords, cx);
+                    live.log_in_once(cx);
                     live
-                }),
-            };
-            answer_the_doorbell_once_open(opening, doorbell, log, cx);
-        });
+                });
+                let grid = live.read(cx).grid().clone();
+                grid_follows(&grid, &settings, launch.cursor_blinks, cx);
+                live
+            }),
+        };
+        answer_the_doorbell_once_open(opening, doorbell, log, cx);
+    });
 }
 
 #[cfg(test)]

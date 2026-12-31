@@ -5,13 +5,15 @@ use gpui::{App, AppContext, Context, Entity};
 use crate::{
     article_page::ROWS_OF_TEXT,
     grid_placement::GridPlacement,
+    link_mark::LinkMark,
     long_page::{Link, LongPage},
     paint_plan::{CellMetrics, PixelRect},
-    picture_address::PictureAddress,
+    picture_address::{PictureAddress, Preview, leads_to_a_picture},
     picture_element::{PlacedPicture, Shown},
     picture_size::{PictureSize, PixelSize},
     picture_store::{PictureStore, Seen},
     settings::PictureSettings,
+    web_address::WebLink,
 };
 
 pub struct ArticlePictures {
@@ -31,6 +33,28 @@ struct Drawn {
     size: PixelSize,
     rows: usize,
     shown: Shown,
+}
+
+impl OpenedLink {
+    fn room(&self, metrics: CellMetrics) -> Option<PixelSize> {
+        room_for(&self.link.preview, self.size, metrics)
+    }
+}
+
+fn room_for(preview: &Preview, size: PictureSize, metrics: CellMetrics) -> Option<PixelSize> {
+    if preview.video.is_some() {
+        size.room_for_a_video(metrics)
+    } else {
+        size.most_room(metrics)
+    }
+}
+
+pub fn mark_without_pictures(link: &WebLink) -> LinkMark {
+    if leads_to_a_picture(&link.address) {
+        LinkMark::NotShown
+    } else {
+        LinkMark::Plain
+    }
 }
 
 impl ArticlePictures {
@@ -72,22 +96,38 @@ impl ArticlePictures {
         let mut sizes: HashMap<(usize, PictureAddress), PictureSize> = self
             .opened
             .drain(..)
-            .map(|opened| ((opened.link.row, opened.link.address), opened.size))
+            .map(|opened| ((opened.link.row, opened.link.preview.address), opened.size))
             .collect();
         let links = article.map_or_else(Vec::new, |(_, long)| long.links());
         let mut wanted = Vec::new();
         for link in links {
             let size = sizes
-                .remove(&(link.row, link.address.clone()))
+                .remove(&(link.row, link.preview.address.clone()))
                 .unwrap_or_else(|| self.settings.size_in(link.section));
-            let Some(room) = self.metrics.and_then(|metrics| size.most_room(metrics)) else {
+            let Some(room) = self
+                .metrics
+                .and_then(|metrics| room_for(&link.preview, size, metrics))
+            else {
                 continue;
             };
-            wanted.push((link.address.clone(), room));
+            wanted.push((link.preview.address.clone(), room));
             self.opened.push(OpenedLink { link, size });
         }
         self.store
             .update(cx, |store, cx| store.want_only(&wanted, cx));
+    }
+
+    pub fn mark(&self, link: &WebLink, cx: &App) -> LinkMark {
+        let is_open = |preview: &Preview| {
+            self.opened.iter().any(|opened| {
+                link.places.iter().any(|(row, _)| *row == opened.link.row)
+                    && opened.link.preview == *preview
+            })
+        };
+        match Preview::of(&link.address) {
+            Some(preview) if is_open(&preview) => self.store.read(cx).mark(&preview.address),
+            _ => mark_without_pictures(link),
+        }
     }
 
     pub fn rows_below(&self, cx: &App) -> BTreeMap<usize, usize> {
@@ -134,7 +174,8 @@ impl ArticlePictures {
             });
             placed.push(PlacedPicture {
                 order,
-                address: opened.link.address.clone(),
+                preview: opened.link.preview.clone(),
+                line_height: placement.length(metrics.line_height),
                 bounds,
                 shown,
             });
@@ -153,14 +194,15 @@ impl ArticlePictures {
             shown,
         };
         let picture = |original: PixelSize| {
-            let size = opened
-                .size
-                .most_room(metrics)
-                .map_or(whole_row, |room| original.shrunk_into(room));
+            let size = match opened.room(metrics) {
+                Some(room) if opened.link.preview.video.is_some() => original.fitted_into(room),
+                Some(room) => original.shrunk_into(room),
+                None => whole_row,
+            };
             let rows = size.height.div_ceil(whole_row.height) as usize;
             (size, rows)
         };
-        match self.store.read(cx).see(&opened.link.address) {
+        match self.store.read(cx).see(&opened.link.preview.address) {
             Seen::NotYet => Drawn {
                 size: PixelSize::default(),
                 rows: 0,

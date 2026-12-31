@@ -1,9 +1,9 @@
-use bbs_app::picture_address::addresses_in;
+use bbs_app::picture_address::{Preview, leads_to_a_picture, previews_in};
 
 fn addresses(text: &str) -> Vec<String> {
-    addresses_in(text, false)
+    previews_in(text, false)
         .iter()
-        .map(|address| address.as_str().to_owned())
+        .map(|preview| preview.address.as_str().to_owned())
         .collect()
 }
 
@@ -115,15 +115,20 @@ fn addresses_are_found_between_other_text_in_order() {
 #[test]
 fn an_address_cut_in_two_rows_is_not_opened() {
     let first_row = "https://i.imgur.com/aaaaaaa.jpg https://imgur.com/bbbbbbb\\";
-    let opened: Vec<_> = addresses_in(first_row, true);
+    let opened: Vec<_> = previews_in(first_row, true);
     assert_eq!(opened.len(), 1);
-    assert_eq!(opened[0].as_str(), "https://i.imgur.com/aaaaaaa.jpg");
-    assert_eq!(addresses_in("https://imgur.com/bbbbbbb", true), []);
+    assert_eq!(
+        opened[0].address.as_str(),
+        "https://i.imgur.com/aaaaaaa.jpg"
+    );
+    assert_eq!(previews_in("https://imgur.com/bbbbbbb", true), []);
 }
 
 #[test]
 fn a_redirect_is_followed_only_to_a_listed_host() {
-    let address = addresses_in("https://meee.com.tw/w69IWMT.jpg", false).remove(0);
+    let address = previews_in("https://meee.com.tw/w69IWMT.jpg", false)
+        .remove(0)
+        .address;
     let goes_to = |location: &str| {
         address
             .redirected_to(location)
@@ -151,5 +156,53 @@ fn a_redirect_is_followed_only_to_a_listed_host() {
         "https://127.0.0.1/a.jpg",
     ] {
         assert_eq!(goes_to(refused), None, "{refused}");
+    }
+}
+
+#[test]
+fn a_video_on_youtube_shows_its_thumbnail_and_leads_to_the_address_as_written() {
+    const NAME: &str = "dQw4w9WgX-_";
+    for written in [
+        format!("https://www.youtube.com/watch?v={NAME}"),
+        format!("https://youtube.com/watch?app=desktop&v={NAME}&t=42s"),
+        format!("http://m.youtube.com/watch?v={NAME}"),
+        format!("https://music.youtube.com/watch?v={NAME}"),
+        format!("https://youtu.be/{NAME}?si=abc"),
+        format!("https://www.youtube.com/shorts/{NAME}"),
+        format!("https://www.youtube.com/live/{NAME}?feature=share"),
+    ] {
+        let Preview { address, video } = previews_in(&written, false).remove(0);
+        let large = format!("https://i.ytimg.com/vi/{NAME}/hq720.jpg");
+        assert_eq!(address.as_str(), large, "{written}");
+        assert_eq!(video.as_deref(), Some(written.as_str()));
+        let other = address.instead_of_a_missing_one().unwrap();
+        let of_every_video = format!("https://i.ytimg.com/vi/{NAME}/mqdefault.jpg");
+        assert_eq!(other.as_str(), of_every_video);
+        assert_eq!(other.instead_of_a_missing_one(), None);
+    }
+    for written in [
+        "https://www.youtube.com/channel/UC0Dq5uZeyjINiJ-BZQugr9g",
+        "https://www.youtube.com/@somebody",
+        "https://www.youtube.com/watch?list=abc",
+        "https://www.youtube.com/watch?v=short",
+        "https://youtu.be/../../../ab",
+        "https://youtu.be/",
+        "https://youtube.com.example/watch?v=dQw4w9WgXcQ",
+    ] {
+        assert_eq!(previews_in(written, false), [], "{written}");
+    }
+}
+
+#[test]
+fn a_picture_on_any_host_is_told_from_a_page_by_its_extension() {
+    for (written, is_a_picture) in [
+        ("https://example.com/a/photo.JPG?size=large", true),
+        ("https://imgur.com/CzXTtJV", true),
+        ("https://youtu.be/dQw4w9WgXcQ", true),
+        ("https://example.com/photo", false),
+        ("https://www.ptt.cc/bbs/C_Chat/index.html", false),
+        ("https://example.com/?a=b.jpg", false),
+    ] {
+        assert_eq!(leads_to_a_picture(written), is_a_picture, "{written}");
     }
 }

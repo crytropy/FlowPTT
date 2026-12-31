@@ -2,24 +2,30 @@ use std::sync::Arc;
 
 use gpui::{
     AnyElement, App, Bounds, ClickEvent, Entity, InteractiveElement, IntoElement, ParentElement,
-    Pixels, RenderImage, StatefulInteractiveElement, Styled, StyledImage, Window, anchored,
-    deferred, div, img, point, px, rgba,
+    PathBuilder, Pixels, RenderImage, StatefulInteractiveElement, Styled, StyledImage, Window,
+    anchored, canvas, deferred, div, img, point, px, rgba, svg,
 };
 
-use crate::{bundled_font, grid_view::GridView, picture_address::PictureAddress};
+use gpui_kit::{assets::IconName, component::tooltip::Tooltip};
+
+use crate::{bundled_font, grid_view::GridView, picture_address::Preview};
 
 pub const PICTURE: &str = "picture";
+pub const VIDEO: &str = "video";
+pub const SHRUNK_TO: &str = "picture-shrunk-to";
 pub const ZOOM_BUTTON: &str = "zoom-picture";
 pub const TRY_AGAIN: &str = "try-picture-again";
 pub const LOAD_ANYWAY: &str = "load-large-picture";
 pub const FAR_TOO_LARGE: &str = "picture-far-too-large";
 pub const ZOOMED_PICTURE: &str = "zoomed-picture";
 
-const ON_A_PICTURE: u32 = 0x0000_00b0;
+const BEHIND_THE_PLAY_ICON: u32 = 0x0000_00b0;
+const UNDER_THE_MOUSE: u32 = 0x3030_30ff;
+const BESIDE_A_PICTURE: u32 = 0xa8a8_a8ff;
 const NOTICE_BACKGROUND: u32 = 0x3030_30ff;
 const AROUND_A_ZOOMED_PICTURE: u32 = 0x0000_00e0;
 const TEXT: u32 = 0xffff_ffff;
-const SMALL_TEXT: f32 = 12.0;
+const GAP: f32 = 8.0;
 
 #[derive(Clone)]
 pub enum Shown {
@@ -35,7 +41,8 @@ pub enum Shown {
 
 pub struct PlacedPicture {
     pub order: usize,
-    pub address: PictureAddress,
+    pub preview: Preview,
+    pub line_height: Pixels,
     pub bounds: Bounds<Pixels>,
     pub shown: Shown,
 }
@@ -44,42 +51,69 @@ impl PlacedPicture {
     pub fn into_element(self, grid: Entity<GridView>) -> Option<AnyElement> {
         let size = self.bounds.size;
         let room = div().w(size.width).h(size.height);
-        let address = self.address;
+        let line = self.line_height;
+        let Preview { address, video } = self.preview;
         let element = match self.shown {
             Shown::Nothing => return None,
-            Shown::Picture { image, percent } => room
-                .debug_selector(|| PICTURE.to_owned())
-                .relative()
-                .text_size(px(SMALL_TEXT))
-                .font_family(bundled_font::FAMILY)
-                .text_color(rgba(TEXT))
-                .child(img(image).id((PICTURE, self.order)).size_full())
-                .child(
-                    div()
-                        .absolute()
-                        .top_0()
-                        .left_0()
-                        .px_1()
-                        .bg(rgba(ON_A_PICTURE))
-                        .child(format!("{percent}%")),
-                )
-                .child(
-                    div()
-                        .id((ZOOM_BUTTON, self.order))
-                        .debug_selector(|| ZOOM_BUTTON.to_owned())
-                        .absolute()
-                        .top_0()
-                        .right_0()
-                        .px_1()
-                        .bg(rgba(ON_A_PICTURE))
+            Shown::Picture { image, percent } => {
+                let room = room
+                    .debug_selector(|| PICTURE.to_owned())
+                    .relative()
+                    .child(img(image).id((PICTURE, self.order)).size_full());
+                match video {
+                    Some(video) => room
+                        .id((VIDEO, self.order))
                         .cursor_pointer()
                         .block_mouse_except_scroll()
-                        .child("放大")
-                        .on_click(move |_, window, cx| {
-                            grid.update(cx, |grid, cx| grid.zoom(&address, window, cx));
-                        }),
-                )
-                .into_any_element(),
+                        .child(play_icon(line))
+                        .on_click(move |_, _, cx| cx.open_url(&video))
+                        .into_any_element(),
+                    None => room
+                        .child(
+                            div()
+                                .debug_selector(|| SHRUNK_TO.to_owned())
+                                .absolute()
+                                .top_0()
+                                .right(size.width + px(GAP))
+                                .w(line * 3.0)
+                                .h(line)
+                                .flex()
+                                .justify_end()
+                                .line_height(line)
+                                .text_size(line * 0.6)
+                                .font_family(bundled_font::FAMILY)
+                                .text_color(rgba(BESIDE_A_PICTURE))
+                                .child(format!("{percent}%")),
+                        )
+                        .child(
+                            div()
+                                .id((ZOOM_BUTTON, self.order))
+                                .debug_selector(|| ZOOM_BUTTON.to_owned())
+                                .absolute()
+                                .top_0()
+                                .left(size.width + px(GAP))
+                                .size(line)
+                                .flex()
+                                .items_center()
+                                .justify_center()
+                                .rounded_sm()
+                                .hover(|button| button.bg(rgba(UNDER_THE_MOUSE)))
+                                .cursor_pointer()
+                                .block_mouse_except_scroll()
+                                .tooltip(|window, cx| Tooltip::new("放大").build(window, cx))
+                                .child(
+                                    svg()
+                                        .path(IconName::ZoomIn.path())
+                                        .size(line * 0.75)
+                                        .text_color(rgba(BESIDE_A_PICTURE)),
+                                )
+                                .on_click(move |_, window, cx| {
+                                    grid.update(cx, |grid, cx| grid.zoom(&address, window, cx));
+                                }),
+                        )
+                        .into_any_element(),
+                }
+            }
             Shown::FarTooLarge => notice(
                 FAR_TOO_LARGE,
                 self.order,
@@ -110,6 +144,41 @@ impl PlacedPicture {
         };
         Some(element)
     }
+}
+
+fn play_icon(line: Pixels) -> impl IntoElement {
+    let triangle = canvas(
+        |_, _, _| (),
+        |bounds, (), window, _| {
+            let mut path = PathBuilder::fill();
+            path.move_to(bounds.origin);
+            path.line_to(point(bounds.right(), bounds.center().y));
+            path.line_to(bounds.bottom_left());
+            path.close();
+            if let Ok(path) = path.build() {
+                window.paint_path(path, rgba(TEXT));
+            }
+        },
+    );
+    div()
+        .absolute()
+        .size_full()
+        .top_0()
+        .left_0()
+        .flex()
+        .items_center()
+        .justify_center()
+        .child(
+            div()
+                .w(line * 2.5)
+                .h(line * 1.8)
+                .rounded(line * 0.4)
+                .bg(rgba(BEHIND_THE_PLAY_ICON))
+                .flex()
+                .items_center()
+                .justify_center()
+                .child(triangle.w(line * 0.7).h(line * 0.8)),
+        )
 }
 
 fn notice(

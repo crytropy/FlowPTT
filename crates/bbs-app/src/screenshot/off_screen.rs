@@ -10,7 +10,7 @@ pub fn capture(shot: Shot) -> Result<RgbaImage> {
     let text_system = gpui_platform::current_platform(true).text_system();
     let mut cx = HeadlessAppContext::with_platform(
         text_system,
-        Arc::new(gpui_kit::assets::Assets),
+        Arc::new(crate::icons::Icons),
         gpui_platform::current_headless_renderer,
     );
     cx.update(|cx| prepare(&shot, cx))?;
