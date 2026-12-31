@@ -132,7 +132,7 @@ impl ExeSwap {
                 tracing::warn!("could not delete the unfinished {version}: {error}");
             }
         })?;
-        let before = self.read_record().ok();
+        let before = self.recorded_version();
         self.write_record(&Record {
             version: version.to_string(),
             sha256,
@@ -147,8 +147,7 @@ impl ExeSwap {
         Ok(())
     }
 
-    fn delete_those_replaced_by(&self, version: &Version, before: Option<Record>) {
-        let before = before.and_then(|record| record.version.parse().ok());
+    fn delete_those_replaced_by(&self, version: &Version, before: Option<Version>) {
         for replaced in self.waiting_versions() {
             let was_waiting = replaced < *version || Some(&replaced) == before.as_ref();
             if replaced != *version
@@ -161,25 +160,24 @@ impl ExeSwap {
     }
 
     pub fn before_a_window_opens(&mut self, let_go: impl FnOnce()) -> ControlFlow<()> {
-        let old_ones_in_use: Vec<_> = self
-            .old_ones()
-            .into_iter()
-            .filter(|old| delete(old).is_err())
-            .collect();
         let waiting = self.waiting_versions();
         for version in waiting.iter().filter(|waiting| **waiting <= self.version) {
             if let Err(error) = delete(&self.waiting(version)) {
                 tracing::warn!("could not delete the waiting {version}: {error}");
             }
         }
-        self.forget_a_record_no_longer_needed();
+        let recorded = self.recorded_version();
+        let has_nothing_to_put_back = recorded.is_none_or(|recorded| recorded <= self.version);
+        if has_nothing_to_put_back {
+            self.forget_the_record();
+        }
         if waiting.iter().any(|waiting| *waiting > self.version)
             && self.swap_and_start_again(let_go)
         {
             return ControlFlow::Break(());
         }
-        if !old_ones_in_use.is_empty() {
-            delete_once_they_end(old_ones_in_use);
+        if has_nothing_to_put_back {
+            delete_all_or_wait_until_they_end(self.old_ones());
         }
         ControlFlow::Continue(())
     }
@@ -303,13 +301,8 @@ impl ExeSwap {
         replace_file(&self.record, &text)
     }
 
-    fn forget_a_record_no_longer_needed(&self) {
-        let recorded = self.read_record().ok().map(|record| record.version.parse());
-        if let Some(Ok(recorded)) = recorded
-            && self.version >= recorded
-        {
-            self.forget_the_record();
-        }
+    fn recorded_version(&self) -> Option<Version> {
+        self.read_record().ok()?.version.parse().ok()
     }
 
     fn forget_the_record(&self) {
@@ -408,7 +401,11 @@ fn name_of_an_old_one(exe: &str) -> Option<&str> {
     without_the_turn.strip_suffix(OLD)?.strip_suffix('.')
 }
 
-fn delete_once_they_end(old_ones: Vec<PathBuf>) {
+fn delete_all_or_wait_until_they_end(mut old_ones: Vec<PathBuf>) {
+    old_ones.retain(|old| delete(old).is_err());
+    if old_ones.is_empty() {
+        return;
+    }
     let waiting = std::thread::Builder::new()
         .name("old exe".to_owned())
         .spawn(move || {

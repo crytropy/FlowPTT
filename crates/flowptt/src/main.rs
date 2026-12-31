@@ -2,17 +2,18 @@
 
 use std::{
     cell::Cell,
-    io,
     ops::ControlFlow,
     path::{Path, PathBuf},
     process::ExitCode,
     rc::Rc,
-    sync::mpsc,
+    time::Duration,
 };
+
+use async_channel::Receiver;
 
 use flowptt::{
     app_data, automatic_check,
-    exe_swap::ExeSwap,
+    exe_swap::{ExeSwap, NotSwapped},
     failure_notice::{self, Failure},
     fake_page::fake_page,
     following_settings::{grid_follows, next_connection_follows},
@@ -25,12 +26,14 @@ use flowptt::{
     program_update::ProgramUpdate,
     session::Session,
     settings_store::SettingsStore,
-    single_instance::{self, Claim, Doorbell},
+    single_instance::{self, Claim, Door, Ring},
     start_up, titled_window,
     typing_trial::TypingTrial,
     web_client::WebClient,
 };
 use gpui::{AnyWindowHandle, App, AppContext, AsyncApp, Context, Entity, Render, Task, Window};
+
+const LONGEST_SWAP: Duration = Duration::from_secs(30);
 
 fn quit_when_last_window_closes(cx: &mut App) {
     cx.on_window_closed(|cx, _window_id| {
@@ -58,16 +61,16 @@ fn once_open(opening: Opening, act: impl FnOnce(&mut App) + 'static, cx: &mut Ap
     })
 }
 
-fn answer_the_doorbell_once_open(
+fn answer_the_door_once_open(
     opening: Opening,
-    doorbell: Option<Doorbell>,
+    rings: Option<Receiver<Ring>>,
     log: Option<PathBuf>,
     cx: &mut App,
 ) {
     cx.spawn(async move |cx| match opening.await {
         Ok(window) => {
-            if let Some(doorbell) = doorbell {
-                come_forward_at_each_ring(window, doorbell, cx).await;
+            if let Some(rings) = rings {
+                come_forward_at_each_ring(window, rings, cx).await;
             }
         }
         Err(error) => {
@@ -79,20 +82,16 @@ fn answer_the_doorbell_once_open(
     .detach();
 }
 
-async fn come_forward_at_each_ring(window: AnyWindowHandle, doorbell: Doorbell, cx: &mut AsyncApp) {
-    let (rang, rings) = async_channel::bounded(1);
-    let listening = std::thread::Builder::new()
-        .name("doorbell".to_owned())
-        .spawn(move || answer_each_ring(&doorbell, &rang));
-    if let Err(error) = listening {
-        tracing::error!("could not listen for another start: {error}");
-        return;
-    }
-    while let Ok(answer) = rings.recv().await {
+async fn come_forward_at_each_ring(
+    window: AnyWindowHandle,
+    rings: Receiver<Ring>,
+    cx: &mut AsyncApp,
+) {
+    while let Ok(ring) = rings.recv().await {
         let came_forward = window
             .update(cx, |_, window, _| window.activate_window())
             .is_ok();
-        let _ = answer.send(came_forward);
+        ring.answer(came_forward);
         if !came_forward {
             return;
         }
@@ -100,28 +99,17 @@ async fn come_forward_at_each_ring(window: AnyWindowHandle, doorbell: Doorbell, 
     }
 }
 
-fn answer_each_ring(doorbell: &Doorbell, rang: &async_channel::Sender<mpsc::Sender<bool>>) {
-    loop {
-        let heard = doorbell.wait_for_ring(|| {
-            let (answer, answered) = mpsc::channel();
-            rang.send_blocking(answer).is_ok() && answered.recv().unwrap_or(false)
-        });
-        match heard {
-            Ok(()) => {}
-            Err(error) if error.kind() == io::ErrorKind::Unsupported => return,
-            Err(error) => {
-                tracing::error!("stopped listening for another start: {error}");
-                return;
-            }
-        }
-    }
-}
+type AnsweredDoor = Option<(Door, Receiver<Ring>)>;
 
-fn claim_the_only_window(launch: Launch) -> ControlFlow<(), Option<Doorbell>> {
+fn claim_the_only_window(launch: Launch) -> ControlFlow<(), AnsweredDoor> {
     match single_instance::claim(launch.mode.instance_name()) {
-        Ok(Claim::First(doorbell)) => ControlFlow::Continue(Some(doorbell)),
+        Ok(Claim::First(doorbell)) => ControlFlow::Continue(
+            Door::answered_from_now_on(doorbell)
+                .inspect_err(|error| tracing::error!("could not listen for another start: {error}"))
+                .ok(),
+        ),
         Ok(Claim::AlreadyRunning) => {
-            tracing::info!("already running, so its window was brought forward instead");
+            tracing::info!("another start has a window or is about to open one, so this one ends");
             ControlFlow::Break(())
         }
         Err(error) => {
@@ -154,22 +142,22 @@ fn main() -> ExitCode {
     };
     let log = log_file::start();
     failure_notice::tell_the_person_about_panics(log.clone());
-    let ControlFlow::Continue(doorbell) = claim_the_only_window(launch) else {
+    let ControlFlow::Continue(answered) = claim_the_only_window(launch) else {
         return ExitCode::SUCCESS;
     };
-    let mut swap = swap_of_the_only_connected_window(launch, doorbell.as_ref());
-    if let Some(swap) = &mut swap
-        && swap.before_a_window_opens(|| ()).is_break()
-    {
+    let ControlFlow::Continue(start) = swap_before_a_window_opens(launch, answered) else {
         return ExitCode::SUCCESS;
-    }
+    };
+    let Start { door, rings, swap } = start;
+    let not_swapped = swap.as_ref().and_then(ExeSwap::not_swapped).cloned();
+    let swap = swap.zip(door);
     let to_reopen = swap.is_some().then(Rc::<Cell<bool>>::default);
-    run(launch, doorbell, log.clone(), to_reopen.clone());
+    run(launch, rings, log.clone(), to_reopen.clone(), not_swapped);
     match swap {
-        Some(swap) if to_reopen.is_some_and(|to_reopen| to_reopen.get()) => {
-            reopen(swap, log.as_deref())
+        Some((swap, door)) if to_reopen.is_some_and(|to_reopen| to_reopen.get()) => {
+            reopen(swap, door, log.as_deref())
         }
-        Some(mut swap) => {
+        Some((mut swap, _still_held)) => {
             swap.when_the_program_ends();
             ExitCode::SUCCESS
         }
@@ -177,10 +165,35 @@ fn main() -> ExitCode {
     }
 }
 
-fn reopen(mut swap: ExeSwap, log: Option<&Path>) -> ExitCode {
-    if swap.swap_and_start_again(|| ()) {
+struct Start {
+    door: Option<Door>,
+    rings: Option<Receiver<Ring>>,
+    swap: Option<ExeSwap>,
+}
+
+fn swap_before_a_window_opens(launch: Launch, answered: AnsweredDoor) -> ControlFlow<(), Start> {
+    let (mut door, mut rings) = answered.unzip();
+    let mut swap = door
+        .as_ref()
+        .filter(|_| launch.mode == LaunchMode::Connected)
+        .and_then(|_| ExeSwap::of_this_program());
+    if let (Some(swap), Some(held)) = (&mut swap, &mut door) {
+        held.a_window_comes_within(LONGEST_SWAP);
+        swap.before_a_window_opens(|| held.let_go())?;
+        held.the_window_answers();
+        if held.is_let_go() {
+            (door, rings) = claim_the_only_window(launch)?.unzip();
+        }
+    }
+    ControlFlow::Continue(Start { door, rings, swap })
+}
+
+fn reopen(mut swap: ExeSwap, mut door: Door, log: Option<&Path>) -> ExitCode {
+    door.a_window_comes_within(LONGEST_SWAP);
+    if swap.swap_and_start_again(|| door.let_go()) {
         return ExitCode::SUCCESS;
     }
+    door.let_go();
     tracing::error!("the update did not happen, so this version opens again");
     failure_notice::tell_the_person(Failure::DidNotUpdate, log);
     match swap.start_this_version_again() {
@@ -204,19 +217,12 @@ fn program_update(cx: &mut Context<ProgramUpdate>) -> ProgramUpdate {
         .unwrap_or_else(|| ProgramUpdate::of_this_build(cx))
 }
 
-fn swap_of_the_only_connected_window(
-    launch: Launch,
-    doorbell: Option<&Doorbell>,
-) -> Option<ExeSwap> {
-    doorbell.filter(|_| launch.mode == LaunchMode::Connected)?;
-    ExeSwap::of_this_program()
-}
-
 fn run(
     launch: Launch,
-    doorbell: Option<Doorbell>,
+    rings: Option<Receiver<Ring>>,
     log: Option<PathBuf>,
     to_reopen: Option<Rc<Cell<bool>>>,
+    not_swapped: Option<NotSwapped>,
 ) {
     gpui_kit::application().with_assets(Icons).run(move |cx| {
         start_up::set_up(cx).expect("the bundled font loads");
@@ -230,7 +236,7 @@ fn run(
         quit_when_last_window_closes(cx);
         let settings = cx.new(|_| SettingsStore::open(app_data::file("settings.toml")));
         let passwords = cx.new(|_| Passwords::of_this_computer());
-        let update = cx.new(program_update);
+        let update = cx.new(|cx| program_update(cx).after_not_swapping(not_swapped));
         let (checked, switched) = (update.clone(), settings.clone());
         let opening = match launch.mode {
             LaunchMode::FakePage => open_window(cx, move |_, cx| {
@@ -269,7 +275,7 @@ fn run(
             automatic_check::follows_the_switch(&checked, &switched, launch.mode, cx);
         };
         let opening = once_open(opening, check, cx);
-        answer_the_doorbell_once_open(opening, doorbell, log, cx);
+        answer_the_door_once_open(opening, rings, log, cx);
     });
 }
 

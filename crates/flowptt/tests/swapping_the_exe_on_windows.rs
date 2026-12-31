@@ -616,7 +616,7 @@ mod a_published_build {
         folder.swap().when_the_program_ends();
         folder.assert_the_newer_one_is_in_place();
 
-        let next = folder.swap_of(Version::new(99, 0, 0));
+        let mut next = folder.swap_of(Version::new(99, 0, 0));
         next.keep_waiting(
             &Version::new(99, 1, 0),
             Licences::new(),

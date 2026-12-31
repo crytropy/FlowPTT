@@ -523,6 +523,17 @@ fn an_old_exe_still_in_use_does_not_hold_back_the_next_swap() {
 }
 
 #[test]
+fn an_old_exe_stays_while_another_start_may_still_put_it_back() {
+    let files = [("flowptt.exe", "newer"), ("flowptt.old.exe", THIS)];
+    let computer = Computer::with(&files).and_the_record("0.4.0", SHA256_OF_NEWER);
+
+    let start = computer.swap("0.3.0").before_a_window_opens(|| ());
+
+    assert_eq!(start, ControlFlow::Continue(()));
+    computer.assert_files(&files);
+}
+
+#[test]
 fn starting_deletes_every_old_exe() {
     let not_ours = ("flowptt.old.mine.exe", "named by a person");
     let computer = Computer::with(&[

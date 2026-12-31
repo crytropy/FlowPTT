@@ -14,7 +14,7 @@ use windows::Win32::System::Pipes::{CreateNamedPipeW, PIPE_TYPE_BYTE, PIPE_WAIT}
 use windows::Win32::System::Threading::CreateMutexW;
 use windows::core::HSTRING;
 
-use flowptt::single_instance::{Claim, Doorbell, claim, names_of};
+use flowptt::single_instance::{Claim, Door, Doorbell, claim, names_of};
 
 const LONG_ENOUGH_TO_HEAR_A_RING: Duration = Duration::from_secs(10);
 const LONG_ENOUGH_FOR_AN_UNWANTED_RING: Duration = Duration::from_millis(500);
@@ -247,6 +247,81 @@ fn a_name_is_free_again_once_the_first_lets_go() {
     drop(first(&name));
 
     first(&name);
+}
+
+#[test]
+fn a_later_claim_ends_at_once_while_a_window_is_on_its_way() {
+    let name = unused_name("on-its-way");
+    let (door, _rings) = Door::answered_from_now_on(first(&name)).unwrap();
+    door.a_window_comes_within(LONG_ENOUGH_TO_FINISH);
+
+    let later = claim_in_the_background(&name)
+        .recv_timeout(WELL_BEFORE_GIVING_UP)
+        .expect("the later claim did not wait for the window");
+
+    assert!(matches!(later.unwrap(), Claim::AlreadyRunning));
+}
+
+#[test]
+fn a_window_that_never_comes_lets_a_later_start_open() {
+    let name = unused_name("never-comes");
+    let (door, rings) = Door::answered_from_now_on(first(&name)).unwrap();
+    drop(rings);
+    door.a_window_comes_within(Duration::ZERO);
+
+    assert_eq!(claim(&name).err().unwrap().kind(), io::ErrorKind::TimedOut);
+}
+
+#[test]
+fn once_the_window_is_there_it_answers_each_ring_itself() {
+    let name = unused_name("window-answers");
+    let (door, rings) = Door::answered_from_now_on(first(&name)).unwrap();
+    door.a_window_comes_within(LONG_ENOUGH_TO_FINISH);
+    door.the_window_answers();
+    let later = claim_in_the_background(&name);
+    let deadline = Instant::now() + LONG_ENOUGH_TO_HEAR_A_RING;
+    let ring = loop {
+        if let Ok(ring) = rings.try_recv() {
+            break ring;
+        }
+        assert!(Instant::now() < deadline, "the window heard nothing");
+        sleep(Duration::from_millis(10));
+    };
+    assert!(later.try_recv().is_err());
+
+    ring.answer(true);
+
+    let later = later.recv_timeout(LONG_ENOUGH_TO_FINISH).unwrap();
+    assert!(matches!(later.unwrap(), Claim::AlreadyRunning));
+}
+
+#[test]
+fn a_door_let_go_is_free_for_the_next_claim_at_once() {
+    let name = unused_name("let-go");
+    let (mut door, _rings) = Door::answered_from_now_on(first(&name)).unwrap();
+    door.a_window_comes_within(LONG_ENOUGH_TO_FINISH);
+    let started = Instant::now();
+
+    door.let_go();
+
+    assert!(door.is_let_go());
+    assert!(matches!(claim(&name).unwrap(), Claim::First(_)));
+    assert!(started.elapsed() < WELL_BEFORE_GIVING_UP);
+}
+
+#[test]
+fn a_door_let_go_while_a_ring_waits_for_its_window_goes_to_the_one_who_rang() {
+    let name = unused_name("let-go-while-rung");
+    let (mut door, _nobody_answers) = Door::answered_from_now_on(first(&name)).unwrap();
+    let later = claim_in_the_background(&name);
+    sleep(LONG_ENOUGH_TO_BE_WAITING);
+
+    door.let_go();
+
+    let later = later
+        .recv_timeout(WELL_BEFORE_GIVING_UP)
+        .expect("the later claim took over");
+    assert!(matches!(later.unwrap(), Claim::First(_)));
 }
 
 struct Squatter(Child);
