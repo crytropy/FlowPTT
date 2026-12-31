@@ -269,6 +269,11 @@ mod a_published_build {
             let read_only = Self(folder);
             read_only.icacls(&["/deny", EVERYONE_MAY_NOT_ADD_OR_REMOVE_FILES]);
             assert!(File::create(folder.file("new.txt")).is_err());
+            let renamed = fs::rename(folder.file("flowptt.exe"), folder.file("renamed.exe"));
+            assert!(
+                renamed.is_err(),
+                "a rename gets past the permissions of the folder"
+            );
             read_only
         }
 

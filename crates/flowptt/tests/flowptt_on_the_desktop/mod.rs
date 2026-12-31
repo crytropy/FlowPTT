@@ -1,10 +1,13 @@
+use std::os::windows::io::AsRawHandle;
 use std::path::Path;
 use std::process::{Child, Command};
 use std::sync::{Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
-use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
-use windows::Win32::System::Threading::{OpenMutexW, SYNCHRONIZATION_SYNCHRONIZE};
+use windows::Win32::Foundation::{HANDLE, HWND, LPARAM, WAIT_TIMEOUT, WPARAM};
+use windows::Win32::System::Threading::{
+    OpenMutexW, SYNCHRONIZATION_SYNCHRONIZE, WaitForSingleObject,
+};
 use windows::Win32::UI::WindowsAndMessaging::{
     EnumWindows, GetForegroundWindow, GetWindowThreadProcessId, IsIconic, IsWindowVisible,
     PostMessageW, SW_MINIMIZE, ShowWindow, WM_CLOSE,
@@ -108,10 +111,18 @@ pub fn wait_until(what: &str, within: Duration, mut done: impl FnMut() -> bool) 
     }
 }
 
+fn is_running(program: &Running) -> bool {
+    unsafe { WaitForSingleObject(HANDLE(program.0.as_raw_handle()), 0) == WAIT_TIMEOUT }
+}
+
 pub fn window_of(program: &Running) -> HWND {
     let mut window = None;
     wait_until("the window", LONG_ENOUGH_TO_START, || {
         window = visible_windows_of(program.0.id()).first().copied();
+        assert!(
+            window.is_some() || is_running(program),
+            "the program ended without opening a window"
+        );
         window.is_some()
     });
     window.unwrap()
