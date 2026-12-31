@@ -27,6 +27,8 @@ pub mod fake_page;
 pub mod floating_window;
 pub mod following_settings;
 pub mod font_choices;
+pub mod github_address;
+pub mod github_releases;
 pub mod glide;
 pub mod grid_element;
 pub mod grid_placement;
@@ -61,6 +63,7 @@ pub mod picture_size;
 pub mod picture_store;
 #[cfg(any(feature = "performance", feature = "screenshot"))]
 pub mod pictures_without_a_network;
+pub mod program_update;
 #[cfg(feature = "screenshot")]
 pub mod screenshot;
 pub mod session;

@@ -79,7 +79,7 @@ pub async fn download_an_answer(
     read_all(response, most_bytes, &progress).await
 }
 
-async fn ask_for(
+pub(crate) async fn ask_for(
     client: &Arc<dyn HttpClient>,
     address: &str,
     headers: &[(HeaderName, &str)],
@@ -100,7 +100,7 @@ async fn ask_for(
     })
 }
 
-async fn read_all(
+pub(crate) async fn read_all(
     response: Response<AsyncBody>,
     most_bytes: u64,
     progress: &Sender<Progress>,

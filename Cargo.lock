@@ -2156,6 +2156,7 @@ dependencies = [
  "keyring",
  "raw-window-handle",
  "reqwest",
+ "semver",
  "serde",
  "serde_json",
  "tempfile",
