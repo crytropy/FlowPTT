@@ -24,7 +24,7 @@ body = "small"
 signature = "normal"
 comments = "off"
 animate = false
-posts_on_x = true
+posts_on_x = false
 
 [live]
 seconds_between_updates = 10
@@ -56,7 +56,7 @@ fn everything_changed() -> Settings {
             signature: PictureSize::Normal,
             comments: PictureSize::Off,
             animate: false,
-            posts_on_x: true,
+            posts_on_x: false,
         },
         live: LiveSettings {
             seconds_between_updates: 10,

@@ -29,6 +29,11 @@ const ON: PictureSettings = PictureSettings {
     posts_on_x: true,
 };
 
+const OFF: PictureSettings = PictureSettings {
+    posts_on_x: false,
+    ..ON
+};
+
 fn photo(name: &str) -> Value {
     json!({
         "type": "photo",
@@ -70,14 +75,25 @@ impl Client<'_> {
 }
 
 #[gpui::test]
-fn nobody_is_asked_about_a_post_until_it_is_turned_on(cx: &mut TestAppContext) {
+fn a_post_opens_by_default(cx: &mut TestAppContext) {
     let host = Host::serving(&[(ASKED_FOR, post("hello", &[]))], cx);
     let site = article(&[(PICTURE_ROW, WRITTEN)], 100);
     let mut client = site.reader(cx);
     client.settle();
+    assert!(host.asked().iter().any(|address| address == ASKED_FOR));
+    assert!(client.shows(POST));
+}
+
+#[gpui::test]
+fn nobody_is_asked_about_a_post_when_it_is_turned_off(cx: &mut TestAppContext) {
+    let host = Host::serving(&[(ASKED_FOR, post("hello", &[]))], cx);
+    let site = article(&[(150, WRITTEN)], 200);
+    let mut client = site.reader(cx);
+    client.set_pictures(OFF);
+    client.press_until("space", WRITTEN);
+    client.settle();
     assert_eq!(host.asked(), [] as [&str; 0]);
     assert_eq!(client.marks(), [LinkMark::Plain]);
-    assert_eq!(client.rows_of_the_card(), 0);
 }
 
 #[gpui::test]
@@ -149,7 +165,7 @@ fn a_card_has_its_whole_height_before_its_pictures_arrive(cx: &mut TestAppContex
     let waiting = client.rows_of_the_card();
     assert!(waiting > 10);
     host.answer(&address, Answer::Refused);
-    client.set_pictures(PictureSettings::default());
+    client.set_pictures(OFF);
     client.turn_posts_on();
     assert!(client.shows(TRY_AGAIN));
     assert_eq!(client.rows_of_the_card(), waiting);
@@ -237,7 +253,7 @@ fn a_long_post_is_cut_and_a_small_card_is_shorter(cx: &mut TestAppContext) {
     let small = client.rows_of_the_card();
     assert!((12..=14).contains(&normal), "{normal}");
     assert!((9..=10).contains(&small), "{small}");
-    client.set_pictures(PictureSettings::default());
+    client.set_pictures(OFF);
     client.settle();
     assert_eq!(client.rows_of_the_card(), 0);
 }
@@ -265,7 +281,7 @@ fn turning_posts_off_stops_the_ones_still_waiting(cx: &mut TestAppContext) {
     client.turn_posts_on();
     assert_eq!(host.asked().len(), 4);
     assert!(matches!(client.marks()[0], LinkMark::Loading(_)));
-    client.set_pictures(PictureSettings::default());
+    client.set_pictures(OFF);
     client.settle();
     assert_eq!(host.asked().len(), 4);
     assert_eq!(client.marks(), [LinkMark::Plain; 10]);
@@ -276,6 +292,7 @@ fn the_line_being_read_stays_when_a_post_above_it_opens(cx: &mut TestAppContext)
     Host::serving(&[(ASKED_FOR, post("hello", &[]))], cx);
     let site = article(&[(PICTURE_ROW, WRITTEN)], 100);
     let mut client = site.reader(cx);
+    client.set_pictures(OFF);
     client.settle();
     client.press_until("space", "line 30");
     client.settle();

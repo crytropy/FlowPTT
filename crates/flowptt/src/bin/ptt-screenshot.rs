@@ -37,8 +37,8 @@ usage:
       With --refusal, the notice that PTT did not take the comment, for the reason WHY, is
       drawn above the box.
       With --picture, every address of a picture in the article shows the file PICTURE.
-      Nothing is downloaded. Without it, no picture opens. Posts on X are made up, when
-      SETTINGS.toml turns them on.
+      Nothing is downloaded. Without it, no picture opens. Posts on X are made up,
+      unless SETTINGS.toml turns them off.
       FACTOR is the display scale: 1 (default), 1.25, 1.5, 2...
       WIDTHxHEIGHT is the size of the picture in pixels. Without --size, it is what the first
       window of flowptt measures at that scale.
