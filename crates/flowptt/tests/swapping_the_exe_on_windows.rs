@@ -197,7 +197,13 @@ mod a_published_build {
     use std::os::windows::fs::OpenOptionsExt;
     use std::process::{Command, Stdio};
 
+    use windows::Win32::Foundation::LUID;
+    use windows::Win32::Security::{
+        AdjustTokenPrivileges, LUID_AND_ATTRIBUTES, LookupPrivilegeValueW, SE_RESTORE_NAME,
+        TOKEN_ADJUST_PRIVILEGES, TOKEN_PRIVILEGES, TOKEN_PRIVILEGES_ATTRIBUTES,
+    };
     use windows::Win32::Storage::FileSystem::FILE_SHARE_READ;
+    use windows::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken};
 
     use super::*;
     use flowptt_on_the_desktop::assert_ends_without_a_window;
@@ -266,6 +272,7 @@ mod a_published_build {
 
     impl<'a> ReadOnly<'a> {
         fn until_dropped(folder: &'a ProgramFolder) -> Self {
+            stop_ignoring_permissions_as_a_restoring_administrator();
             let read_only = Self(folder);
             read_only.icacls(&["/deny", EVERYONE_MAY_NOT_ADD_OR_REMOVE_FILES]);
             assert!(File::create(folder.file("new.txt")).is_err());
@@ -292,6 +299,33 @@ mod a_published_build {
         fn drop(&mut self) {
             self.icacls(&["/remove:d", EVERYONE]);
         }
+    }
+
+    fn stop_ignoring_permissions_as_a_restoring_administrator() {
+        let mut token = HANDLE::default();
+        unsafe { OpenProcessToken(GetCurrentProcess(), TOKEN_ADJUST_PRIVILEGES, &mut token) }
+            .unwrap();
+        let token = unsafe { OwnedHandle::from_raw_handle(token.0) };
+        let mut restoring = LUID::default();
+        unsafe { LookupPrivilegeValueW(None, SE_RESTORE_NAME, &mut restoring) }.unwrap();
+        let without_restoring = TOKEN_PRIVILEGES {
+            PrivilegeCount: 1,
+            Privileges: [LUID_AND_ATTRIBUTES {
+                Luid: restoring,
+                Attributes: TOKEN_PRIVILEGES_ATTRIBUTES(0),
+            }],
+        };
+        unsafe {
+            AdjustTokenPrivileges(
+                HANDLE(token.as_raw_handle()),
+                false,
+                Some(&without_restoring),
+                0,
+                None,
+                None,
+            )
+        }
+        .unwrap();
     }
 
     fn newer_program() -> impl Read {
