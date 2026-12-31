@@ -33,7 +33,8 @@ Windows 11 上的 PTT BBS 客戶端，使用 Rust 與 [GPUI](https://www.gpui.rs
 
 ### 取得執行檔
 
-- **從 CI 下載**：到 GitHub Actions 的 CI 執行結果下載 `bbs-app-windows` artifact，解壓後即可直接執行 `bbs-app.exe`。
+- **下載正式版**：到 [Releases](https://github.com/crytropy/ptt-gpui/releases/latest) 下載 zip，解壓後直接執行 `bbs-app.exe`。需要 [Microsoft Visual C++ 執行階段（x64）](https://aka.ms/vs/17/release/vc_redist.x64.exe)；執行檔沒有簽章，Windows SmartScreen 可能會跳警告。
+- **試還沒發布的版本**：到 GitHub Actions 的 CI 執行結果下載 `bbs-app-windows` artifact。
 - **從原始碼編譯**（需 Rust `1.100.1`，由 [`rust-toolchain.toml`](rust-toolchain.toml) 鎖定）：
 
 ```powershell
