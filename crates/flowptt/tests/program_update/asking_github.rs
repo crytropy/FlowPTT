@@ -20,13 +20,22 @@ pub(crate) enum Answer {
     Unreachable,
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct Question {
+    address: String,
+    headers: Vec<(String, String)>,
+}
+
 #[derive(Clone, Default)]
-pub(crate) struct Asked(Arc<Mutex<Vec<(String, Vec<(String, String)>)>>>);
+pub(crate) struct Asked(Arc<Mutex<Vec<Question>>>);
 
 impl Asked {
     pub(crate) fn addresses(&self) -> Vec<String> {
         let asked = self.0.lock().unwrap();
-        asked.iter().map(|(address, _)| address.clone()).collect()
+        asked
+            .iter()
+            .map(|question| question.address.clone())
+            .collect()
     }
 }
 
@@ -41,7 +50,10 @@ pub(crate) fn github(answers: &[Answer]) -> (Arc<HttpClientWithUrl>, Asked) {
             .collect();
         let mut seen = seen.0.lock().unwrap();
         let answer = answers[seen.len().min(answers.len() - 1)].clone();
-        seen.push((request.uri().to_string(), headers));
+        seen.push(Question {
+            address: request.uri().to_string(),
+            headers,
+        });
         async move {
             let head = Response::builder();
             Ok(match answer {
@@ -195,7 +207,8 @@ fn one_request_is_sent_and_it_tells_only_the_name_of_the_program() {
     let (_, asked) = ask(&[release_of("0.3.0")]);
     let asked = asked.0.lock().unwrap().clone();
     let headers = vec![("user-agent".to_owned(), "flowptt".to_owned())];
-    assert_eq!(asked, [(LATEST.to_owned(), headers)]);
+    let address = LATEST.to_owned();
+    assert_eq!(asked, [Question { address, headers }]);
 }
 
 #[test]
