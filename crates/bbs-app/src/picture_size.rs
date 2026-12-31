@@ -19,6 +19,14 @@ pub struct PixelSize {
 impl PictureSize {
     pub const ALL: [Self; 3] = [Self::Normal, Self::Small, Self::Off];
 
+    pub fn room_for_a_video(self, metrics: CellMetrics) -> Option<PixelSize> {
+        let PixelSize { width, height } = self.most_room(metrics)?;
+        Some(PixelSize {
+            width: width * 4 / 5,
+            height,
+        })
+    }
+
     pub fn most_room(self, metrics: CellMetrics) -> Option<PixelSize> {
         let (columns, rows) = match self {
             Self::Normal => (40, 20),
@@ -38,10 +46,19 @@ impl PixelSize {
     }
 
     pub fn shrunk_into(self, room: Self) -> Self {
+        self.scaled_by(self.scale_to_fit(room).min(1.0))
+    }
+
+    pub fn fitted_into(self, room: Self) -> Self {
+        self.scaled_by(self.scale_to_fit(room))
+    }
+
+    fn scale_to_fit(self, room: Self) -> f64 {
         let ratio = |room: u32, side: u32| f64::from(room) / f64::from(side.max(1));
-        let scale = ratio(room.width, self.width)
-            .min(ratio(room.height, self.height))
-            .min(1.0);
+        ratio(room.width, self.width).min(ratio(room.height, self.height))
+    }
+
+    fn scaled_by(self, scale: f64) -> Self {
         let side = |side: u32| ((f64::from(side) * scale).round() as u32).max(1);
         Self {
             width: side(self.width),

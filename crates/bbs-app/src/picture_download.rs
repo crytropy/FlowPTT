@@ -1,14 +1,25 @@
 use std::{sync::Arc, time::Duration};
 
+use async_channel::Sender;
 use futures::AsyncReadExt;
 use gpui::http_client::{
     AsyncBody, HttpClient, HttpRequestExt, RedirectPolicy, Request, Response,
-    http::header::{CONTENT_LENGTH, LOCATION},
+    http::{
+        StatusCode,
+        header::{CONTENT_LENGTH, LOCATION},
+    },
 };
 
 use crate::picture_address::PictureAddress;
 
 const MOST_REDIRECTS: usize = 5;
+const BYTES_READ_AT_ONCE: usize = 64 * 1024;
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Progress {
+    pub read: u64,
+    pub whole: Option<u64>,
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum NotOpened {
@@ -21,13 +32,20 @@ pub async fn download(
     address: PictureAddress,
     most_bytes: u64,
     longest: Duration,
+    progress: Sender<Progress>,
 ) -> Result<Vec<u8>, NotOpened> {
     let mut address = address;
     for _ in 0..=MOST_REDIRECTS {
         let response = ask_for(&client, &address, longest).await?;
         let status = response.status();
         if status.is_success() {
-            return read_all(response, most_bytes).await;
+            return read_all(response, most_bytes, &progress).await;
+        }
+        if status == StatusCode::NOT_FOUND
+            && let Some(other) = address.instead_of_a_missing_one()
+        {
+            address = other;
+            continue;
         }
         let next = response
             .headers()
@@ -60,7 +78,11 @@ async fn ask_for(
     })
 }
 
-async fn read_all(response: Response<AsyncBody>, most_bytes: u64) -> Result<Vec<u8>, NotOpened> {
+async fn read_all(
+    response: Response<AsyncBody>,
+    most_bytes: u64,
+    progress: &Sender<Progress>,
+) -> Result<Vec<u8>, NotOpened> {
     let announced = response
         .headers()
         .get(CONTENT_LENGTH)
@@ -69,14 +91,21 @@ async fn read_all(response: Response<AsyncBody>, most_bytes: u64) -> Result<Vec<
         return Err(NotOpened::TooLarge);
     }
     let mut bytes = Vec::new();
-    let read = response
-        .into_body()
-        .take(most_bytes + 1)
-        .read_to_end(&mut bytes)
-        .await;
-    if let Err(error) = read {
-        tracing::warn!("a picture stopped halfway: {error}");
-        return Err(NotOpened::Broken);
+    let mut body = response.into_body().take(most_bytes + 1);
+    let mut part = vec![0; BYTES_READ_AT_ONCE];
+    loop {
+        let read = body.read(&mut part).await.map_err(|error| {
+            tracing::warn!("a picture stopped halfway: {error}");
+            NotOpened::Broken
+        })?;
+        if read == 0 {
+            break;
+        }
+        bytes.extend_from_slice(&part[..read]);
+        let _ = progress.force_send(Progress {
+            read: bytes.len() as u64,
+            whole: announced,
+        });
     }
     if bytes.len() as u64 > most_bytes {
         return Err(NotOpened::TooLarge);

@@ -4,7 +4,7 @@ use bbs_screen::{Cell, Cells, Position, Row};
 
 use crate::article_page::{ArticlePage, Place, PlacedRow, ROWS_OF_TEXT, text_of};
 use crate::comment::read_comment;
-use crate::picture_address::{PictureAddress, addresses_in};
+use crate::picture_address::{Preview, previews_in};
 use crate::web_address::{RowOfALine, WebLink, links_in_a_line};
 
 const NUMBER_OF_THE_FIRST_ROW: usize = 1 << 24;
@@ -37,7 +37,7 @@ pub enum Section {
 pub struct Link {
     pub row: usize,
     pub section: Section,
-    pub address: PictureAddress,
+    pub preview: Preview,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -217,12 +217,12 @@ impl LongPage {
         for (index, row) in self.rows.iter().enumerate() {
             let text = text_of(&row.cells);
             links.extend(
-                addresses_in(&text, row.goes_on_below)
+                previews_in(&text, row.goes_on_below)
                     .into_iter()
-                    .map(|address| Link {
+                    .map(|preview| Link {
                         row: self.first_number + index,
                         section,
-                        address,
+                        preview,
                     }),
             );
             if text.starts_with(COMMENTS_START_BELOW) {

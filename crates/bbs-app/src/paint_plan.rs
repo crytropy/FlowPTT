@@ -88,7 +88,7 @@ pub struct PaintPlan {
     pub backgrounds: Vec<(PixelRect, Color)>,
     pub shapes: Vec<PaintedShape>,
     pub text_runs: Vec<TextRun>,
-    pub underlines: Vec<(PixelRect, Color)>,
+    pub underlines: Vec<(PixelRect, u32)>,
     pub cursor: Vec<(PixelRect, Color)>,
 }
 
@@ -185,26 +185,29 @@ impl PaintPlan {
 
     pub fn underline(
         &mut self,
-        cells: &[Cell],
         row: usize,
         columns: Range<usize>,
+        columns_before: usize,
+        lines: &[(Range<i32>, u32)],
         metrics: CellMetrics,
     ) {
-        for column in columns {
-            let color = cells[column].style.visible_foreground();
-            let cell = metrics.cells_rect(Position { row, column }, 1);
-            let below = PixelRect {
-                y: cell.y + metrics.baseline + metrics.stroke,
-                height: metrics.stroke,
-                ..cell
-            };
-            match self.underlines.last_mut() {
-                Some((line, same))
-                    if *same == color && line.y == below.y && line.x + line.width == below.x =>
-                {
-                    line.width += below.width;
-                }
-                _ => self.underlines.push((below, color)),
+        let first = Position {
+            row,
+            column: columns.start,
+        };
+        let cells = metrics.cells_rect(first, columns.len() as i32);
+        let before = columns_before as i32 * metrics.cell_width;
+        for (part, color) in lines {
+            let start = (part.start - before).max(0);
+            let end = (part.end - before).min(cells.width);
+            if start < end {
+                let line = PixelRect {
+                    x: cells.x + start,
+                    y: cells.y + cells.height - 1,
+                    width: end - start,
+                    height: 1,
+                };
+                self.underlines.push((line, *color));
             }
         }
     }

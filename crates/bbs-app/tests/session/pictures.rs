@@ -1,14 +1,21 @@
 use std::collections::HashMap;
-use std::io::Cursor;
+use std::io;
+use std::pin::Pin;
 use std::sync::{Arc, Mutex};
+use std::task;
 use std::time::Duration;
 
 use bbs_app::grid_view::GRID;
-use bbs_app::picture_element::{LOAD_ANYWAY, PICTURE, TRY_AGAIN, ZOOM_BUTTON, ZOOMED_PICTURE};
+use bbs_app::link_mark::LinkMark;
+use bbs_app::picture_download::Progress;
+use bbs_app::picture_element::{
+    LOAD_ANYWAY, PICTURE, SHRUNK_TO, TRY_AGAIN, ZOOM_BUTTON, ZOOMED_PICTURE,
+};
 use bbs_app::picture_size::PictureSize;
 use bbs_app::picture_store::{LARGEST_WITHOUT_ASKING, MOST_BYTES_KEPT, Seen};
 use bbs_app::settings::PictureSettings;
 use bbs_screen::Position;
+use futures::{AsyncRead, AsyncReadExt, io::Cursor};
 use gpui::http_client::{AsyncBody, FakeHttpClient, Response};
 use gpui::{EntityInputHandler, Modifiers, TestAppContext, point, px};
 use image::{Frame, ImageFormat, Rgba, RgbaImage, codecs::gif::GifEncoder};
@@ -25,6 +32,7 @@ enum Answer {
     Announced(u64),
     Refused,
     NeverEnds,
+    Stalls { sent: usize, whole: u64 },
 }
 
 #[derive(Clone, Default)]
@@ -61,6 +69,12 @@ impl Host {
                     Answer::Announced(length) => head
                         .header("content-length", length)
                         .body(AsyncBody::empty()),
+                    Answer::Stalls { sent, whole } => {
+                        head.header("content-length", whole)
+                            .body(AsyncBody::from_reader(
+                                Cursor::new(vec![0; sent]).chain(NeverArrives),
+                            ))
+                    }
                     Answer::NeverEnds | Answer::Refused => {
                         head.status(404).body(AsyncBody::empty())
                     }
@@ -83,8 +97,20 @@ impl Host {
     }
 }
 
+struct NeverArrives;
+
+impl AsyncRead for NeverArrives {
+    fn poll_read(
+        self: Pin<&mut Self>,
+        _: &mut task::Context<'_>,
+        _: &mut [u8],
+    ) -> task::Poll<io::Result<usize>> {
+        task::Poll::Pending
+    }
+}
+
 fn png(width: u32, height: u32) -> Answer {
-    let mut file = Cursor::new(Vec::new());
+    let mut file = io::Cursor::new(Vec::new());
     RgbaImage::from_pixel(width, height, Rgba([200, 30, 30, 255]))
         .write_to(&mut file, ImageFormat::Png)
         .unwrap();
@@ -142,6 +168,13 @@ impl Client<'_> {
         self.with_grid(|grid, _, cx| grid.set_picture_settings(settings, cx));
     }
 
+    fn marks(&mut self) -> Vec<LinkMark> {
+        self.with_grid(|grid, _, cx| {
+            let links = grid.web_links(cx);
+            links.iter().map(|link| grid.link_mark(link, cx)).collect()
+        })
+    }
+
     fn line_height(&mut self) -> f32 {
         let one = self.middle_of(Position { row: 1, column: 0 });
         let other = self.middle_of(Position { row: 2, column: 0 });
@@ -151,7 +184,7 @@ impl Client<'_> {
     fn drawn(&mut self) -> Option<Vec<u8>> {
         self.with_grid(|grid, _, cx| {
             let (long, _) = grid.long_page(cx).unwrap();
-            let address = long.links().remove(0).address;
+            let address = long.links().remove(0).preview.address;
             match grid.pictures().read(cx).see(&address) {
                 Seen::Picture { image, .. } => image.as_bytes(0).map(|bytes| bytes[..4].to_vec()),
                 _ => None,
@@ -305,7 +338,7 @@ fn the_line_being_read_stays_when_a_picture_above_it_opens(cx: &mut TestAppConte
     host.answer(ONE, png(500, 500));
     let address = client.with_grid(|grid, _, cx| {
         let (long, _) = grid.long_page(cx).unwrap();
-        long.links().remove(0).address
+        long.links().remove(0).preview.address
     });
     client.with_grid(|grid, _, cx| {
         grid.pictures()
@@ -482,7 +515,7 @@ fn a_gif_too_long_to_keep_every_frame_still_plays(cx: &mut TestAppContext) {
     let shown = |client: &mut Client| {
         client.with_grid(|grid, _, cx| {
             let (long, _) = grid.long_page(cx).unwrap();
-            let address = long.links().remove(0).address;
+            let address = long.links().remove(0).preview.address;
             match grid.pictures().read(cx).see(&address) {
                 Seen::Picture { image, .. } => image.id,
                 _ => panic!("the picture is there"),
@@ -594,4 +627,91 @@ fn pictures_out_of_sight_make_room_and_come_back_when_scrolled_to(cx: &mut TestA
     assert_eq!(asked_for_the_first(&host), 2);
     let height_after = client.with_grid(|grid, _, cx| grid.long_page(cx).unwrap().0.lowest_top());
     assert_eq!(height_after, height);
+}
+
+const VIDEO: &str = "https://youtu.be/dQw4w9WgXcQ?t=42";
+const LARGE_THUMBNAIL: &str = "https://i.ytimg.com/vi/dQw4w9WgXcQ/hq720.jpg";
+const SMALL_THUMBNAIL: &str = "https://i.ytimg.com/vi/dQw4w9WgXcQ/mqdefault.jpg";
+
+#[gpui::test]
+fn a_click_on_the_thumbnail_of_a_video_opens_its_address(cx: &mut TestAppContext) {
+    let host = Host::serving(&[(SMALL_THUMBNAIL, png(320, 180))], cx);
+    let site = article(&[(PICTURE_ROW, VIDEO)], 100);
+    let mut client = site.reader(cx);
+    client.settle();
+    assert_eq!(host.asked(), [LARGE_THUMBNAIL, SMALL_THUMBNAIL]);
+    assert_eq!(client.marks(), [LinkMark::Plain]);
+    assert!(!client.shows(ZOOM_BUTTON) && !client.shows(SHRUNK_TO));
+    let left = client.middle_of(Position { row: 0, column: 0 });
+    let right = client.middle_of(Position { row: 0, column: 32 });
+    let thumbnail = client.cx.debug_bounds(PICTURE).unwrap();
+    assert!((thumbnail.size.width - (right.x - left.x)).abs() < px(1.0));
+    client.click(PICTURE);
+    assert_eq!(client.cx.opened_url().as_deref(), Some(VIDEO));
+    assert_eq!(site.server.upstream(), b"");
+}
+
+#[gpui::test]
+fn the_size_and_the_zoom_button_stand_beside_the_picture(cx: &mut TestAppContext) {
+    for (width, height) in [(4000, 1000), (300, 3000), (30, 5)] {
+        Host::serving(&[(ONE, png(width, height))], cx);
+        let site = article(&[(PICTURE_ROW, ONE)], 100);
+        let mut client = site.reader(cx);
+        client.settle();
+        let [picture, size, button, grid] = [PICTURE, SHRUNK_TO, ZOOM_BUTTON, GRID]
+            .map(|name| client.cx.debug_bounds(name).unwrap());
+        assert!(size.right() < picture.left() && picture.right() < button.left());
+        assert!(grid.left() <= size.left() && button.right() <= grid.right());
+        assert!(f32::from(button.size.height) <= client.line_height() + 0.5);
+    }
+}
+
+#[gpui::test]
+fn a_link_says_whether_its_picture_is_shown(cx: &mut TestAppContext) {
+    let too_many = LARGEST_WITHOUT_ASKING.bytes + 1;
+    let [broken, large] =
+        ["b", "l"].map(|name| format!("https://i.imgur.com/{}.png", name.repeat(7)));
+    let stalls = Answer::Stalls {
+        sent: 100,
+        whole: 400,
+    };
+    Host::serving(
+        &[
+            (ONE, png(20, 20)),
+            (TWO, stalls),
+            (&large, Answer::Announced(too_many)),
+        ],
+        cx,
+    );
+    let site = article(
+        &[
+            (3, "https://www.ptt.cc/bbs/index.html"),
+            (4, ONE),
+            (5, TWO),
+            (6, &broken),
+            (7, &large),
+            (8, "https://example.com/photo.jpg"),
+        ],
+        100,
+    );
+    let mut client = site.reader(cx);
+    client.settle();
+    let loading = LinkMark::Loading(Progress {
+        read: 100,
+        whole: Some(400),
+    });
+    let (plain, not_shown) = (LinkMark::Plain, LinkMark::NotShown);
+    assert_eq!(
+        client.marks(),
+        [plain, plain, loading, not_shown, not_shown, not_shown]
+    );
+    client.set_pictures(PictureSettings {
+        body: PictureSize::Off,
+        ..PictureSettings::default()
+    });
+    client.settle();
+    assert_eq!(
+        client.marks(),
+        [plain, not_shown, not_shown, not_shown, not_shown, not_shown]
+    );
 }

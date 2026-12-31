@@ -8,8 +8,9 @@ use async_channel::Receiver;
 use gpui::{AppContext, Context, RenderImage, Task};
 
 use crate::{
+    link_mark::LinkMark,
     picture_address::PictureAddress,
-    picture_download::{NotOpened, download},
+    picture_download::{NotOpened, Progress, download},
     picture_file,
     picture_player::{PlayedFrame, play},
     picture_size::PixelSize,
@@ -26,6 +27,7 @@ const LARGEST_WHEN_ASKED_FOR: Limits = Limits {
     pixels: 100_000_000,
     time: Duration::from_secs(600),
 };
+const TIME_BETWEEN_PROGRESS: Duration = Duration::from_millis(50);
 const MOST_AT_ONCE: usize = 4;
 const MOST_PLAYING: usize = 4;
 const MOST_FRAMES_NOBODY_DREW: usize = 3;
@@ -82,6 +84,8 @@ struct Entry {
     limits: Limits,
     last_in_sight: u64,
     is_drawn_again: bool,
+    progress: Progress,
+    following_progress: Option<Task<()>>,
     task: Option<Task<()>>,
     playing: Option<Playing>,
 }
@@ -116,6 +120,27 @@ impl Entry {
             frames_nobody_drew: 0,
         })
     }
+}
+
+fn follow_the_progress(
+    address: PictureAddress,
+    progress: Receiver<Progress>,
+    cx: &mut Context<PictureStore>,
+) -> Task<()> {
+    cx.spawn(async move |this, cx| {
+        while let Ok(progress) = progress.recv().await {
+            let followed = this.update(cx, |this, cx| {
+                if let Some(entry) = this.entries.get_mut(&address) {
+                    entry.progress = progress;
+                    cx.notify();
+                }
+            });
+            if followed.is_err() {
+                return;
+            }
+            cx.background_executor().timer(TIME_BETWEEN_PROGRESS).await;
+        }
+    })
 }
 
 fn show_each_frame(
@@ -171,6 +196,21 @@ impl PictureStore {
         }
     }
 
+    pub fn mark(&self, address: &PictureAddress) -> LinkMark {
+        match self.entries.get(address) {
+            Some(Entry {
+                state: State::Kept(_),
+                ..
+            }) => LinkMark::Plain,
+            Some(Entry {
+                state: State::Waiting | State::Loading,
+                progress,
+                ..
+            }) => LinkMark::Loading(*progress),
+            _ => LinkMark::NotShown,
+        }
+    }
+
     pub fn file(&self, address: &PictureAddress) -> Option<(Arc<[u8]>, PixelSize)> {
         match &self.entries.get(address)?.state {
             State::Kept(kept) => Some((kept.file.clone(), kept.original)),
@@ -218,6 +258,8 @@ impl PictureStore {
                         limits: LARGEST_WITHOUT_ASKING,
                         last_in_sight: self.looks,
                         is_drawn_again: false,
+                        progress: Progress::default(),
+                        following_progress: None,
                         task: None,
                         playing: None,
                     },
@@ -336,6 +378,7 @@ impl PictureStore {
     fn load(&mut self, address: &PictureAddress, cx: &mut Context<Self>) {
         if let Some(entry) = self.entries.get_mut(address) {
             entry.state = State::Waiting;
+            entry.progress = Progress::default();
             self.waiting.push_back(address.clone());
         }
         self.load_the_next(cx);
@@ -365,11 +408,14 @@ impl PictureStore {
             loading += 1;
             entry.state = State::Loading;
             let (client, room, limits) = (cx.http_client(), entry.room, entry.limits);
+            let (tell, told) = async_channel::bounded(1);
+            entry.following_progress = Some(follow_the_progress(address.clone(), told, cx));
             entry.task = Some(cx.spawn(async move |this, cx| {
                 let asked_for = address.clone();
                 let opened = cx
                     .background_spawn(async move {
-                        let file = download(client, asked_for, limits.bytes, limits.time).await?;
+                        let file =
+                            download(client, asked_for, limits.bytes, limits.time, tell).await?;
                         open(file.into(), room, limits)
                     })
                     .await;
@@ -385,6 +431,7 @@ impl PictureStore {
         cx: &mut Context<Self>,
     ) {
         if let Some(entry) = self.entries.get_mut(address) {
+            entry.following_progress = None;
             entry.state = match opened {
                 Ok(kept) => {
                     entry.original = Some(kept.original);
@@ -488,6 +535,7 @@ impl PictureStore {
             entry.is_drawn_again = false;
             entry.playing = None;
             if let State::Kept(gone) = std::mem::replace(&mut entry.state, State::Waiting) {
+                entry.progress = Progress::default();
                 kept -= gone.bytes();
                 self.no_longer_drawn.push(gone.image);
             }

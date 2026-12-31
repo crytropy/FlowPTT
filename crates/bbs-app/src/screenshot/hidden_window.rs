@@ -14,6 +14,7 @@ use windows::Win32::{
 use super::{OnceLaidOut, Shot, TIME_TO_LIST_FONTS, act_once_laid_out, prepare, window_content};
 use crate::{
     grid_view::{INITIAL_HEIGHT, INITIAL_WIDTH},
+    icons::Icons,
     win32_window::{change_scale, set_client_size, win32_handle},
 };
 
@@ -23,7 +24,7 @@ pub fn capture(shot: Shot) -> Result<RgbaImage> {
     let outcome = Rc::new(RefCell::new(None));
     let finished = outcome.clone();
     gpui_platform::application()
-        .with_assets(gpui_kit::assets::Assets)
+        .with_assets(Icons)
         .with_quit_mode(QuitMode::Explicit)
         .run(move |cx| {
             cx.spawn(async move |cx| {

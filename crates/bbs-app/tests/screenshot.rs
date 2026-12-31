@@ -9,6 +9,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, LazyLock, Mutex, OnceLock, PoisonError};
 use std::time::{Duration, Instant};
 
+use bbs_app::web_address::addresses_in_text;
 use bbs_net::recording::{Chunk, Recording};
 use bbs_net::test_support::{RecordedPage, login_recording_path};
 use big5::big5;
@@ -431,7 +432,30 @@ struct SnapshotCell {
     background: [u8; 4],
 }
 
+const RED: [u8; 4] = [255, 0, 0, 255];
+
+fn columns_of_links(text: &str) -> Vec<Range<usize>> {
+    let column = |at: usize| text[..at].chars().count();
+    addresses_in_text(text)
+        .into_iter()
+        .map(|link| column(link.start)..column(link.end))
+        .collect()
+}
+
 impl SnapshotCell {
+    fn stray_pixel(
+        &self,
+        pixels: impl Iterator<Item = [u8; 4]>,
+        width: u32,
+        is_a_link: bool,
+    ) -> Option<[u8; 4]> {
+        let pixels: Vec<_> = pixels.collect();
+        let line = if is_a_link { width as usize } else { 0 };
+        let (above, line) = pixels.split_at(pixels.len() - line);
+        let stray = above.iter().find(|pixel| !self.allows(**pixel));
+        stray.or(line.iter().find(|pixel| **pixel != RED)).copied()
+    }
+
     fn allows(&self, pixel: [u8; 4]) -> bool {
         if self.character == ' ' {
             return pixel == self.background;
@@ -545,6 +569,10 @@ fn assert_every_cell_shows_only_the_colors_in_its_snapshot(recorded: RecordedPag
     let name = recorded.name;
     let cells = snapshot_cells(recorded);
     let (cursor_row, cursor_column) = snapshot_cursor(recorded);
+    let links: Vec<_> = cells
+        .iter()
+        .map(|row| columns_of_links(&row.iter().map(|cell| cell.character).collect::<String>()))
+        .collect();
     let mut wrong = Vec::new();
     for page in recorded_page_in_every_window(recorded) {
         for (row, column) in (0..24).flat_map(|row| (0..80).map(move |column| (row, column))) {
@@ -552,7 +580,12 @@ fn assert_every_cell_shows_only_the_colors_in_its_snapshot(recorded: RecordedPag
                 continue;
             }
             let cell = cells[row as usize][column as usize];
-            if let Some(stray) = page.pixels(row, column).find(|pixel| !cell.allows(*pixel)) {
+            let is_a_link = links[row as usize]
+                .iter()
+                .any(|link| link.contains(&(column as usize)));
+            let pixels = page.pixels(row, column);
+            let width = page.columns(column..column + 1).len() as u32;
+            if let Some(stray) = cell.stray_pixel(pixels, width, is_a_link) {
                 wrong.push(format!(
                     "{}, row {row}, column {column}: {:?} has {stray:?}, not {:?} on {:?}",
                     page.request_name, cell.character, cell.foreground, cell.background
@@ -955,8 +988,15 @@ fn comments_are_folded_at_the_width_of_the_window_in_their_own_colors() {
                     background: BLACK,
                 };
                 let place = format!("{character:?} of {text:?} in {}", page.request_name);
-                assert!(
-                    pixels(row, column..end).all(|pixel| cell.allows(pixel)),
+                let is_a_link = match row {
+                    3 => column >= 16,
+                    4 => column < 22,
+                    _ => false,
+                };
+                let line = (end - column) * width;
+                assert_eq!(
+                    cell.stray_pixel(pixels(row, column..end), line, is_a_link),
+                    None,
                     "{place} has another color than {foreground:?}"
                 );
                 assert_eq!(
