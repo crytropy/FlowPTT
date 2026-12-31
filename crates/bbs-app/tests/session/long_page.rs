@@ -1030,8 +1030,10 @@ fn a_status_row_that_does_not_add_up_leaves_everything_as_it_was(cx: &mut TestAp
     assert_eq!(client.first_line(), "line 1");
     client.key("up");
     client.key("space");
+    let keys = || site.got(LINE_UP) + site.got(b" ");
+    client.wait_until("both keys at the site", |_| keys() >= 2);
     client.settle();
-    assert_eq!(site.got(LINE_UP) + site.got(b" "), 2);
+    assert_eq!(keys(), 2);
 }
 
 #[gpui::test]
