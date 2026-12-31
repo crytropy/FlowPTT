@@ -4,9 +4,12 @@ cd "$(dirname "${BASH_SOURCE[0]}")/.."
 
 run_on_windows=${WIN_TEST:-$HOME/dev/index-home/tools/win-test.sh}
 commit=$(git rev-parse HEAD)
-command=${1:-'cargo test --locked --workspace --no-fail-fast
+command=${1:-'cargo test-published-build --no-fail-fast
+$published = $LASTEXITCODE
+cargo test --locked --workspace --no-fail-fast
 $workspace = $LASTEXITCODE
 cargo test-screenshots --no-fail-fast
+if ($published) { exit $published }
 if ($workspace) { exit $workspace }'}
 
 if [[ -n $(git status --porcelain) ]]; then
