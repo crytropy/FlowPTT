@@ -3,7 +3,6 @@ name: Release
 on:
   push:
     tags: ['v*']
-    branches: [171-release-workflow]
   workflow_dispatch:
 
 permissions:
