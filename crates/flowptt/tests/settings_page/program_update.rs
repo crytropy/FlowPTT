@@ -213,3 +213,23 @@ fn a_build_that_may_not_check_says_so_and_sends_nothing(cx: &mut TestAppContext)
         assert!(!was_asked.load(Ordering::SeqCst));
     }
 }
+
+#[gpui::test]
+fn the_switch_is_on_at_first_and_off_still_lets_the_button_check(cx: &mut TestAppContext) {
+    let source = UpdatesWithoutANetwork::default();
+    let update = ProgramUpdate::found_through(source.clone());
+    let mut program = Program::start_updating(update, cx);
+    program.open_program_update();
+    assert!(program.settings().app_update.automatic);
+    for automatic in [false, true, false] {
+        program.click("自動檢查並下載新版");
+        assert_eq!(program.settings().app_update.automatic, automatic);
+        assert_eq!(program.after_a_restart().app_update.automatic, automatic);
+    }
+    assert_eq!(source.times_asked(), 0);
+
+    program.click_on(CHECK_FOR_UPDATES_BUTTON);
+    assert_eq!(source.times_asked(), 1);
+    source.answer(Ok(None));
+    program.assert_says("已是最新版");
+}
