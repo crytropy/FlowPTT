@@ -1,5 +1,5 @@
 param(
-  [string]$Exe = 'target\release\bbs-app.exe',
+  [string]$Exe = 'target\release\flowptt.exe',
   [string[]]$Arguments = @(),
   [int]$Runs = 5,
   [int]$IdleSeconds = 60
@@ -44,9 +44,9 @@ public static class ProgramWindow {
 '@
 
 $path = (Resolve-Path $Exe).Path
-$running = Get-Process bbs-app -ErrorAction SilentlyContinue
+$running = Get-Process flowptt -ErrorAction SilentlyContinue
 if ($running) {
-  "Close bbs-app first (process $($running.Id -join ', ')): a second one would only wake the first."
+  "Close flowptt first (process $($running.Id -join ', ')): a second one would only wake the first."
   exit 1
 }
 
@@ -61,7 +61,7 @@ foreach ($run in 1..$Runs) {
   $returnedAfter = $clock.ElapsedMilliseconds
   $null = $started.Handle
   while (-not [ProgramWindow]::IsVisible($started.Id)) {
-    if ($started.HasExited) { "Run ${run}: bbs-app exited with $($started.ExitCode) before showing its $([ProgramWindow]::ClassName) window."; exit 1 }
+    if ($started.HasExited) { "Run ${run}: flowptt exited with $($started.ExitCode) before showing its $([ProgramWindow]::ClassName) window."; exit 1 }
     if ($clock.Elapsed.TotalSeconds -gt 30) { "Run ${run}: no $([ProgramWindow]::ClassName) window after 30 seconds."; Stop-Process -Id $started.Id; exit 1 }
     Start-Sleep -Milliseconds 2
   }

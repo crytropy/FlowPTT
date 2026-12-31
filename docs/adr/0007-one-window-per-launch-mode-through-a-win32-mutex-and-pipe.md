@@ -1,6 +1,6 @@
 # 每種開法只開一個視窗，用 Win32 的 mutex 和管道
 
-GPUI 0.3.0 和 gpui-kit 1.0.0 都沒有單一執行個體的功能，所以直接呼叫 Win32（`crates/bbs-app/src/single_instance/named_pipe.rs`）：
+GPUI 0.3.0 和 gpui-kit 1.0.0 都沒有單一執行個體的功能，所以直接呼叫 Win32（`crates/flowptt/src/single_instance/named_pipe.rs`）：
 
 - **名字**：每種開法（`LaunchMode`）一個名字：`ptt-gpui`、`ptt-gpui-fake-page`、`ptt-gpui-try-typing`。開著連線時還能另外開 `--fake-page` 來試。名字後面加使用者的 SID，管道再加工作階段編號。
 - **第一個**：建具名 mutex（`Local\<名字>-<SID>`），再開一個雙向管道等第二個來按門鈴。mutex 和管道的權限都只給這個使用者；管道加 `FILE_FLAG_FIRST_PIPE_INSTANCE`、拒絕遠端連線。門鈴在自己的執行緒上等，不佔 GPUI 的背景執行緒。

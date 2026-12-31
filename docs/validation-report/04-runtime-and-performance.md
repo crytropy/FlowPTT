@@ -64,7 +64,7 @@ commit b74b944，正式版，量兩次，視窗在螢幕外。FS024 是實體的
 
 **做得出來**。用內容遮罩把同一個字左右各裁一次、畫兩次。依據：
 
-- `crates/bbs-app/tests/screenshot.rs` 的 `the_replayed_pages_with_two_colored_characters_have_the_colors_in_their_snapshots` 和 `both_halves_of_a_replayed_two_colored_chinese_character_have_ink`：在 Windows 上重播錄製檔，七種視窗大小，逐格檢查左右半格的顏色，也檢查兩半都有筆畫。
+- `crates/flowptt/tests/screenshot.rs` 的 `the_replayed_pages_with_two_colored_characters_have_the_colors_in_their_snapshots` 和 `both_halves_of_a_replayed_two_colored_chinese_character_have_ink`：在 Windows 上重播錄製檔，七種視窗大小，逐格檢查左右半格的顏色，也檢查兩半都有筆畫。
 - [V-02](01-rendering-and-testing.md#v-02-中文字型和格子對得齊嗎) 看過的截圖。
 - 「ANSI 圖（最密）」那一列：整頁 920 個都是雙色字，虛擬機裡的中位數是 4～8 毫秒，安靜時沒有掉幀。
 
@@ -72,7 +72,7 @@ commit b74b944，正式版，量兩次，視窗在螢幕外。FS024 是實體的
 
 #### 指令與量測方式
 
-一個指令量完，印出表格的所有數字，不連**站台**（加 `--release` 量正式版；dev profile 用的是 `opt-level = 3` 那組設定，見 [V-10](05-dev-and-ai-experience.md#v-10-開發體驗如何)；程式在 `crates/bbs-app/src/bin/ptt-performance/`）：
+一個指令量完，印出表格的所有數字，不連**站台**（加 `--release` 量正式版；dev profile 用的是 `opt-level = 3` 那組設定，見 [V-10](05-dev-and-ai-experience.md#v-10-開發體驗如何)；程式在 `crates/flowptt/src/bin/ptt-performance/`）：
 
 ```bash
 cargo measure-performance
@@ -315,11 +315,11 @@ cloak、螢幕外、`--show` 三種輪流跑，每一回換一種先跑。完整
 
 ```powershell
 cd $env:TEMP
-if (-not (Test-Path ptt-gpui-v04)) { git clone https://github.com/crytropy/ptt-gpui ptt-gpui-v04 }
+if (-not (Test-Path ptt-gpui-v04)) { git clone https://github.com/crytropy/FlowPTT ptt-gpui-v04 }
 cd ptt-gpui-v04
 git fetch -q origin
 git checkout -q --detach origin/main
-cargo build --locked -p bbs-app --features performance --bin ptt-performance
+cargo build --locked -p flowptt --features performance --bin ptt-performance
 $result = Join-Path $env:TEMP 'ptt-gpui-v04-zooming.txt'
 & {
   git rev-parse HEAD
@@ -353,11 +353,11 @@ notepad $result
 
 ```powershell
 cd $env:TEMP
-if (-not (Test-Path ptt-gpui-v04)) { git clone https://github.com/crytropy/ptt-gpui ptt-gpui-v04 }
+if (-not (Test-Path ptt-gpui-v04)) { git clone https://github.com/crytropy/FlowPTT ptt-gpui-v04 }
 cd ptt-gpui-v04
 git fetch -q origin
 git checkout -q --detach origin/main
-cargo build --locked -p bbs-app --features performance --bin ptt-performance
+cargo build --locked -p flowptt --features performance --bin ptt-performance
 Start-Process notepad
 Start-Sleep -Seconds 2
 .\target\debug\ptt-performance.exe
@@ -386,12 +386,12 @@ Start-Sleep -Seconds 2
 
 ```powershell
 cd $env:TEMP
-if (-not (Test-Path ptt-gpui-v04)) { git clone https://github.com/crytropy/ptt-gpui ptt-gpui-v04 }
+if (-not (Test-Path ptt-gpui-v04)) { git clone https://github.com/crytropy/FlowPTT ptt-gpui-v04 }
 cd ptt-gpui-v04
 git fetch -q origin
 git checkout -q --detach origin/main
-cargo build --locked -p bbs-app --features performance --bin ptt-performance
-cargo build --locked --release -p bbs-app --features performance --bin ptt-performance
+cargo build --locked -p flowptt --features performance --bin ptt-performance
+cargo build --locked --release -p flowptt --features performance --bin ptt-performance
 $result = Join-Path $env:TEMP 'ptt-gpui-v04.txt'
 & {
   git rev-parse HEAD
@@ -453,8 +453,8 @@ notepad $result
 
 #### 測試
 
-- `crates/bbs-app/tests/reconnecting_on_the_real_event_loop.rs`：用作業系統真正的事件迴圈和藏起來的視窗，對本機假伺服器連線、畫出登入頁、斷線，共 50 次；再讓站台一次送 16 MB（其中一包就有 8 MB），並在第二次送到一半時重連；再連一個不回話的站台和一個沒開的 port，各兩次。同時每 5 毫秒看一次主執行緒有沒有被卡住，卡超過 500 毫秒就紅。每次都會印出最長卡多久。
-- `crates/bbs-app/tests/session.rs`：狀態列、手動重連、不自動重連、不自動送東西。用的是 GPUI 的測試排程器。
+- `crates/flowptt/tests/reconnecting_on_the_real_event_loop.rs`：用作業系統真正的事件迴圈和藏起來的視窗，對本機假伺服器連線、畫出登入頁、斷線，共 50 次；再讓站台一次送 16 MB（其中一包就有 8 MB），並在第二次送到一半時重連；再連一個不回話的站台和一個沒開的 port，各兩次。同時每 5 毫秒看一次主執行緒有沒有被卡住，卡超過 500 毫秒就紅。每次都會印出最長卡多久。
+- `crates/flowptt/tests/session.rs`：狀態列、手動重連、不自動重連、不自動送東西。用的是 GPUI 的測試排程器。
 
 ### 還沒驗到的
 
@@ -825,10 +825,10 @@ powershell -NoProfile -ExecutionPolicy Bypass -File measure-fixed.ps1 -Exe ptt-g
   foreach ($pair in $builds) {
     $build, $run = $pair
     if (Test-Path "ptt-gpui-v11-$run\bbs-app.exe") { continue }
-    gh run download $run -R crytropy/ptt-gpui -n bbs-app-windows -D "ptt-gpui-v11-$run"
+    gh run download $run -R crytropy/FlowPTT -n bbs-app-windows -D "ptt-gpui-v11-$run"
     if (-not (Test-Path "ptt-gpui-v11-$run\bbs-app.exe")) { "STOP: $build (run $run) was not downloaded, the reason is above"; return }
   }
-  $address = 'https://raw.githubusercontent.com/crytropy/ptt-gpui/c4bc1f1fd4f70c9c753c0a771a026e60f51f885b/scripts/watch-process-start.ps1'
+  $address = 'https://raw.githubusercontent.com/crytropy/FlowPTT/c4bc1f1fd4f70c9c753c0a771a026e60f51f885b/scripts/watch-process-start.ps1'
   try { Invoke-WebRequest $address -UseBasicParsing -OutFile watch-process-start.ps1 -ErrorAction Stop }
   catch { "STOP: the script was not downloaded: $_"; return }
   try {
@@ -912,10 +912,10 @@ powershell -NoProfile -ExecutionPolicy Bypass -File measure-fixed.ps1 -Exe ptt-g
   foreach ($pair in $builds) {
     $build, $run = $pair
     if (Test-Path "ptt-gpui-v11-$run\bbs-app.exe") { continue }
-    gh run download $run -R crytropy/ptt-gpui -n bbs-app-windows -D "ptt-gpui-v11-$run"
+    gh run download $run -R crytropy/FlowPTT -n bbs-app-windows -D "ptt-gpui-v11-$run"
     if (-not (Test-Path "ptt-gpui-v11-$run\bbs-app.exe")) { "STOP: $build (run $run) was not downloaded, the reason is above"; return }
   }
-  $address = 'https://raw.githubusercontent.com/crytropy/ptt-gpui/de182df8318a29fdba1f6fbcb1c5b1ccfe453a0a/scripts/measure-start-up.ps1'
+  $address = 'https://raw.githubusercontent.com/crytropy/FlowPTT/de182df8318a29fdba1f6fbcb1c5b1ccfe453a0a/scripts/measure-start-up.ps1'
   try { Invoke-WebRequest $address -UseBasicParsing -OutFile measure-fixed.ps1 -ErrorAction Stop }
   catch { "STOP: the script was not downloaded: $_"; return }
   try { if (Test-Path ptt-gpui-v11-bisect) { Remove-Item ptt-gpui-v11-bisect -Recurse -Force -ErrorAction Stop } }
@@ -1065,12 +1065,12 @@ powershell -NoProfile -ExecutionPolicy Bypass -File measure-fixed.ps1 -Exe ptt-g
   $new = 'ptt-gpui-v11-52430694851'
   foreach ($folder in $old, $new) {
     if (Test-Path "$folder\bbs-app.exe") { continue }
-    gh run download $folder.Split('-')[-1] -R crytropy/ptt-gpui -n bbs-app-windows -D $folder
+    gh run download $folder.Split('-')[-1] -R crytropy/FlowPTT -n bbs-app-windows -D $folder
     if (-not (Test-Path "$folder\bbs-app.exe")) { "STOP: $folder was not downloaded, the reason is above"; return }
   }
   $commits = @{ unfixed = '5c86d69fe196247dacdc33e0262fb4bc2e8eaf0e'; fixed = '670d76cb6dcf97f6d8fb74a81a8e82b4358f5501' }
   foreach ($script in 'unfixed', 'fixed') {
-    $address = "https://raw.githubusercontent.com/crytropy/ptt-gpui/$($commits[$script])/scripts/measure-start-up.ps1"
+    $address = "https://raw.githubusercontent.com/crytropy/FlowPTT/$($commits[$script])/scripts/measure-start-up.ps1"
     try { Invoke-WebRequest $address -UseBasicParsing -OutFile "measure-$script.ps1" -ErrorAction Stop }
     catch { "STOP: the $script script was not downloaded: $_"; return }
   }
@@ -1190,7 +1190,7 @@ agent 先丟掉 `round 0`（剛下載的檔案第一次開可能特別慢），�
 - **解碼**：跟 Big5-UAO 同一套狀態機（ADR 0001），只換「怎麼把幾個位元組湊成一個字」。寬度用 `unicode-width` 0.2 的 `width_cjk()`，再加上 Unicode 16 `EastAsianWidth.txt` 裡標 `A` 的字一律 2 格。
 - **寬度模糊的字**：East Asian Width 是 `A` 的字一律佔 2 格，符號（`★☆─“±`）和字母（`α`、`é`、`Ж`、`ˇ`）都一樣，跟 Big5-UAO 路線相同。`width_cjk()` 0.2 把「寬度模糊但屬於字母」的字當成 1 格（它的文件「Rules for determining width」第 6 條），所以另外查 `A` 的表（`crates/bbs-codec/src/east_asian_ambiguous.rs`）。原因在 `docs/adr/0008-ambiguous-width-characters-take-two-cells.md`。
 - **打字和貼上**：UTF-8 **站台**的每個字都送得出去，不會跳「有些字貼不上去」。貼上的切塊不會切在一個字的中間。
-- **測試**：`crates/bbs-codec/tests/utf8_bytes_to_snapshot.rs`（文字快照、封包在每一個位置切開、包含切在多位元組字中間）、`crates/bbs-app/tests/session/over_ssh.rs`（假 SSH 伺服器送 UTF-8 的**頁面**、打字和貼上送出 UTF-8）。
+- **測試**：`crates/bbs-codec/tests/utf8_bytes_to_snapshot.rs`（文字快照、封包在每一個位置切開、包含切在多位元組字中間）、`crates/flowptt/tests/session/over_ssh.rs`（假 SSH 伺服器送 UTF-8 的**頁面**、打字和貼上送出 UTF-8）。
 - **主機金鑰**：第一次連記住，之後變了就拒絕；沒有地方記就不連。PTT 的金鑰指紋找不到站方公開的來源，所以沒有寫死，要真人第一次連的時候核對。
 
 ### 已驗證的真人步驟
@@ -1202,12 +1202,12 @@ agent 不能連正式**站台**，這一段要自己來。等這個改動進 `ma
 
 ```powershell
 cd $env:TEMP
-$run = gh run list -R crytropy/ptt-gpui --branch main --event push --workflow ci.yml --status success -L 1 --json databaseId -q '.[0].databaseId'
+$run = gh run list -R crytropy/FlowPTT --branch main --event push --workflow ci.yml --status success -L 1 --json databaseId -q '.[0].databaseId'
 $folder = "ptt-gpui-ssh-$run"
-if (-not (Test-Path "$folder\bbs-app.exe")) { gh run download $run -R crytropy/ptt-gpui -n bbs-app-windows -D $folder }
-gh run view $run -R crytropy/ptt-gpui --json headSha -q '.headSha'
+if (-not (Test-Path "$folder\flowptt.exe")) { gh run download $run -R crytropy/FlowPTT -n flowptt-windows -D $folder }
+gh run view $run -R crytropy/FlowPTT --json headSha -q '.headSha'
 ssh-keyscan -t ed25519,ecdsa,rsa ptt.cc 2>$null | ssh-keygen -lf -
-& ".\$folder\bbs-app.exe"
+& ".\$folder\flowptt.exe"
 ```
 
 成功的樣子：PowerShell 印出一串 40 個字的 commit（記下來，寫進這份報告），再印出 PTT 的 SSH 金鑰指紋（`SHA256:` 開頭，一種金鑰一行），然後跳出 `ptt-gpui` 的視窗。
@@ -1216,7 +1216,7 @@ ssh-keyscan -t ed25519,ecdsa,rsa ptt.cc 2>$null | ssh-keygen -lf -
 2. 在 PowerShell 整段貼上，看程式記下的指紋：
 
    ```powershell
-   Select-String -Path "$env:LOCALAPPDATA\ptt-gpui\bbs-app.log" -Pattern 'remembered its SSH host key' | Select-Object -Last 1
+   Select-String -Path "$env:LOCALAPPDATA\ptt-gpui\flowptt.log" -Pattern 'remembered its SSH host key' | Select-Object -Last 1
    Get-Content "$env:APPDATA\ptt-gpui\known_hosts"
    ```
 

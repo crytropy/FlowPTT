@@ -1,12 +1,12 @@
 [workspace]
 resolver = "3"
-members = ["crates/bbs-net", "crates/bbs-codec", "crates/bbs-screen", "crates/bbs-app"]
+members = ["crates/bbs-net", "crates/bbs-codec", "crates/bbs-screen", "crates/flowptt"]
 
 [workspace.package]
-version = "0.1.0"
+version = "0.2.0"
 edition = "2024"
 license = "MIT OR Apache-2.0"
-repository = "https://github.com/crytropy/ptt-gpui"
+repository = "https://github.com/crytropy/FlowPTT"
 publish = false
 
 [workspace.dependencies]

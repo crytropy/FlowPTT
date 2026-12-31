@@ -133,7 +133,7 @@ V-10 的一部分。整理自本報告、`docs/adr/` 與合併的 PR，僅列 GP
   - BBS 一秒變不了幾次，使用者看不出沒焦點時的幀數差別。
   - 關掉只在畫面一直變時多耗電、耗 GPU，換不到看得出的好處。
 
-  以後要改，就是在 `crates/bbs-app/src/titled_window.rs` 的 `options` 加這一行。
+  以後要改，就是在 `crates/flowptt/src/titled_window.rs` 的 `options` 加這一行。
 - **#5 有證據可以給上游。** [gpui#113](https://github.com/zed-industries/gpui/issues/113) 的維護者認為兩種取樣沒有差別；我們在 CI runner 的軟體算圖上量過：線性取樣 208 個像素不同，只把那一行改成最近點就是 0 個（[V-01](01-rendering-and-testing.md#v-01-能不能不搶焦點地測試和截圖)，CI run 50212540729、50213858420）。
 - **gpui-kit 的標題列可能還有一個問題**（不在 33 個裡，沒驗證）：[gpui-kit#4598](https://github.com/longbridge/gpui-kit/issues/4598) 說關閉鈕上緣約 8 px 會被當成調整大小的邊。
 
@@ -144,7 +144,7 @@ V-10 的一部分。整理自本報告、`docs/adr/` 與合併的 PR，僅列 GP
 > **結論**：**可以**，要自己呼叫 Win32。一般的 GPUI 視窗用 `SetWindowPos` 設成最上層以後，GPUI 0.3.0 處理拖曳、改大小、最小化、換縮放時都不會把它拿掉。  
 > **依據**：FS024（實體 Windows 11，主螢幕 3840×2160、縮放 150%，左邊另一個螢幕 100%）的自動測試，2026-12-31，commit 3374a0d。真人還沒在自己的電腦上蓋在瀏覽器上用過。
 
-程式在 `crates/bbs-app/src/floating_window/on_windows.rs`，測試在 `crates/bbs-app/tests/title_bar_on_windows/floating.rs`，紀錄在 [v10-window-on-top-fs024.txt](../validation/v10-window-on-top-fs024.txt)。每做一件事，就用滑鼠點一下後面另一個佔滿螢幕的視窗，等它變成使用中的視窗，再問 Windows（`WindowFromPoint`）**實況模式**那塊的正中間是哪個視窗，也看 `WS_EX_TOPMOST` 還在不在。
+程式在 `crates/flowptt/src/floating_window/on_windows.rs`，測試在 `crates/flowptt/tests/title_bar_on_windows/floating.rs`，紀錄在 [v10-window-on-top-fs024.txt](../validation/v10-window-on-top-fs024.txt)。每做一件事，就用滑鼠點一下後面另一個佔滿螢幕的視窗，等它變成使用中的視窗，再問 Windows（`WindowFromPoint`）**實況模式**那塊的正中間是哪個視窗，也看 `WS_EX_TOPMOST` 還在不在。
 
 | 做什麼 | 怎麼做的 | 還在最上層 |
 | --- | --- | --- |
@@ -158,7 +158,7 @@ V-10 的一部分。整理自本報告、`docs/adr/` 與合併的 PR，僅列 GP
 
 碰到的兩件事：
 
-- **離開時別的視窗正在使用**（例如看瀏覽器時斷線）：`HWND_NOTOPMOST` 只拿掉置頂，視窗還是疊在使用中的視窗上面，點那個視窗也叫不上來，因為它本來就是使用中的。CI 的 Windows runner 先測到（[run 52786593005](https://github.com/crytropy/ptt-gpui/actions/runs/52786593005)，commit 6ce5f44）。離開時多一步，把自己排到使用中的視窗後面。
+- **離開時別的視窗正在使用**（例如看瀏覽器時斷線）：`HWND_NOTOPMOST` 只拿掉置頂，視窗還是疊在使用中的視窗上面，點那個視窗也叫不上來，因為它本來就是使用中的。CI 的 Windows runner 先測到（[run 52786593005](https://github.com/crytropy/FlowPTT/actions/runs/52786593005)，commit 6ce5f44）。離開時多一步，把自己排到使用中的視窗後面。
 - **大小存成 100% 比例的整數**：在 FS024 的 150% 上，離開**實況模式**時高 861 像素的視窗，再進來變成 862（[v10-window-place-rounding-fs024.txt](../validation/v10-window-place-rounding-fs024.txt)，commit ca796bf）。照算法之後就固定了，因為存的已經是整數；這點沒有另外量。
 
 沒有驗的：
@@ -170,7 +170,7 @@ V-10 的一部分。整理自本報告、`docs/adr/` 與合併的 PR，僅列 GP
 換解析度那一步平常會跳過，要設 `PTT_GPUI_MAY_CHANGE_THE_DISPLAY=1` 才跑：
 
 ```bash
-scripts/windows-test.sh '$env:PTT_GPUI_MAY_CHANGE_THE_DISPLAY = "1"; cargo test --locked -p bbs-app --features screenshot --test title_bar_on_windows'
+scripts/windows-test.sh '$env:PTT_GPUI_MAY_CHANGE_THE_DISPLAY = "1"; cargo test --locked -p flowptt --features screenshot --test title_bar_on_windows'
 ```
 
 ---

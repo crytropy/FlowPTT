@@ -1,4 +1,4 @@
-# ptt-gpui
+# FlowPTT
 
 Windows 上的 PTT BBS 客戶端，同時用來驗證 GPUI 能不能做正式工具。
 

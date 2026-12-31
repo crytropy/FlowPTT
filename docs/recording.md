@@ -124,7 +124,7 @@ cargo run -p bbs-net --features replay --bin ptt-replay -- --at 13260 recordings
 `ptt-screenshot` 加上 `--replay`，就把錄製檔重播進**格子畫面**並存成 PNG。在背景畫，不搶焦點（見 `docs/validation-report/01-rendering-and-testing.md` V-01），也不連線：
 
 ```
-cargo run -p bbs-app --features screenshot --bin ptt-screenshot -- --scale 1.25 --replay recordings/ptt-login.masked.rec --at 5316 login.png
+cargo run -p flowptt --features screenshot --bin ptt-screenshot -- --scale 1.25 --replay recordings/ptt-login.masked.rec --at 5316 login.png
 ```
 
 - `--at <毫秒>`：跟 `ptt-replay` 的一樣。不給就重播到最後。每種**頁面**的毫秒在 `crates/bbs-net/src/test_support/recorded_page.rs`。
@@ -135,12 +135,12 @@ cargo run -p bbs-app --features screenshot --bin ptt-screenshot -- --scale 1.25 
 - `--refusal <原因>`：跟 `--comment-box` 一起用，輸入框上面多畫「推文送不出去」的紅字。
 - `--picture <檔名>`：文章裡每個圖片網址都顯示這個檔案。不連線。不給就不開圖。
 - `--scale <倍數>`：縮放比例，不給就是 1。
-- `--size <寬>x<高>`：圖的大小，單位是裝置像素，例如 `640x400`。不給就跟 `bbs-app` 剛打開的視窗一樣大。
+- `--size <寬>x<高>`：圖的大小，單位是裝置像素，例如 `640x400`。不給就跟 `flowptt` 剛打開的視窗一樣大。
 - `--title-bar`：連標題列一起畫，圖就是整個視窗。不給就只有標題列下面的部分。
 - `--blinked-out`：畫閃爍「暗掉」的那一刻，游標和會閃的字都不見。不給就是亮的那一刻。圖裡的閃爍是停住的，同樣的參數每次拍都一樣。
 - 不給 `--replay` 就畫假**頁面**。
 
-`crates/bbs-app/tests/screenshot.rs` 拿畫出來的圖跟上面的文字快照比每一格的顏色。
+`crates/flowptt/tests/screenshot.rs` 拿畫出來的圖跟上面的文字快照比每一格的顏色。
 
 ## 用假伺服器重播（測試用）
 

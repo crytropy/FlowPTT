@@ -38,7 +38,7 @@
 一個指令把假**頁面**存成 PNG：
 
 ```bash
-cargo run -p bbs-app --features screenshot --bin ptt-screenshot -- --scale 1.25 out.png
+cargo run -p flowptt --features screenshot --bin ptt-screenshot -- --scale 1.25 out.png
 ```
 
 要繞的路：
@@ -139,8 +139,8 @@ cargo run -p bbs-app --features screenshot --bin ptt-screenshot -- --scale 1.25 
 
 #### 測試覆蓋與肉眼檢查分工
 
-- **自動測試**（`crates/bbs-app/tests/screenshot.rs`，CI 每次在 Windows 上跑；#14 之後是七種視窗）：五個表格的直線和橫線在格子交界兩邊落在同樣的像素上；底色的左右邊界落在格線上；全形字的筆畫沒有跑到後面的空白格。
-- **肉眼檢查**：沒有字被裁切或重疊、雙色字斷在正中間、斜線和色塊的樣子。`crates/bbs-app/tests/bundled_font.rs` 從字型檔算 Big5-UAO 的每個字放不放得進格子，沒有檢查畫出來的圖。放不進的有 29 個：`À`、`Ñ`、`Ý` 這類有重音的大寫字母、`ǘǚǜ`、四個私用區的字，最多超出字級的 2.2%，會被裁掉一點點。中文字都放得進。#49 縮小行高之後是 76 個，最多超出 12.5%，見下方「第一輪，行高和 `▲▼`」。
+- **自動測試**（`crates/flowptt/tests/screenshot.rs`，CI 每次在 Windows 上跑；#14 之後是七種視窗）：五個表格的直線和橫線在格子交界兩邊落在同樣的像素上；底色的左右邊界落在格線上；全形字的筆畫沒有跑到後面的空白格。
+- **肉眼檢查**：沒有字被裁切或重疊、雙色字斷在正中間、斜線和色塊的樣子。`crates/flowptt/tests/bundled_font.rs` 從字型檔算 Big5-UAO 的每個字放不放得進格子，沒有檢查畫出來的圖。放不進的有 29 個：`À`、`Ñ`、`Ý` 這類有重音的大寫字母、`ǘǚǜ`、四個私用區的字，最多超出字級的 2.2%，會被裁掉一點點。中文字都放得進。#49 縮小行高之後是 76 個，最多超出 12.5%，見下方「第一輪，行高和 `▲▼`」。
 - 假**頁面**是直接寫進**畫面模型**的，沒有經過 Big5-UAO 解碼。規格要 V-02 直接在 Big5-UAO 路線上驗，所以 #9 接上解碼、重播錄製檔後又看了一次圖，見下一節。
 
 ### 第一輪，重播錄製檔（2026-12-16，#9）
@@ -174,7 +174,7 @@ cargo run -p bbs-app --features screenshot --bin ptt-screenshot -- --scale 1.25 
 
 ![八卦板進場圖 Windows 150%](../validation/v02-replay-windows-150-gossiping-entry-art.png)
 
-**新增測試**（`crates/bbs-app/tests/screenshot.rs`，CI 在 Windows 上跑；當時為四種縮放，#14 之後為七種視窗）：上面五個**頁面**的每一格跟 `crates/bbs-net/tests/snapshots/ptt-login/` 的文字快照比，空白格只能有底色，有字的格子只能有底色、字色和兩者之間的顏色；「寂寞」左右兩半都有筆畫。它不檢查字形對不對，也不檢查字有沒有少一塊，那些要用眼睛看。
+**新增測試**（`crates/flowptt/tests/screenshot.rs`，CI 在 Windows 上跑；當時為四種縮放，#14 之後為七種視窗）：上面五個**頁面**的每一格跟 `crates/bbs-net/tests/snapshots/ptt-login/` 的文字快照比，空白格只能有底色，有字的格子只能有底色、字色和兩者之間的顏色；「寂寞」左右兩半都有筆畫。它不檢查字形對不對，也不檢查字有沒有少一塊，那些要用眼睛看。
 
 ### 第一輪，游標、閃爍、縮放（2026-12-16，#14）
 
@@ -213,7 +213,7 @@ CI run 49832434041（Windows Server 10.0.26100，軟體算圖，背景截圖，�
 | --- | --- |
 | ![主選單，亮](../validation/v02-blink-windows-150-shown.png) | ![主選單，暗](../validation/v02-blink-windows-150-hidden.png) |
 
-**自動測試**：`crates/bbs-app/tests/screenshot.rs` 現在每一項都跑七種視窗（原本四種縮放，加上 640 × 400、1003 × 1400、1601 × 903），另外檢查 240 × 160 的單線框、游標的位置、亮和暗的圖只差在游標和要閃的字；`crates/bbs-app/tests/cell_metrics.rs` 掃過幾千種視窗大小；`crates/bbs-app/tests/blinking.rs` 檢查什麼時候閃、什麼時候不重畫。
+**自動測試**：`crates/flowptt/tests/screenshot.rs` 現在每一項都跑七種視窗（原本四種縮放，加上 640 × 400、1003 × 1400、1601 × 903），另外檢查 240 × 160 的單線框、游標的位置、亮和暗的圖只差在游標和要閃的字；`crates/flowptt/tests/cell_metrics.rs` 掃過幾千種視窗大小；`crates/flowptt/tests/blinking.rs` 檢查什麼時候閃、什麼時候不重畫。
 
 ### 第一輪，行高和 `▲▼`（2026-12-18，#49）
 
@@ -221,11 +221,11 @@ CI run 49832434041（Windows Server 10.0.26100，軟體算圖，背景截圖，�
 
 #### 做法與影響
 
-- 行高改成剛好放得下半形 ASCII 和 Big5 的中文字：上 0.862（`賡`）、下 0.223（`g`、`j`），合計字級的 1.085 倍，各自進位成整數像素。PTTstar 約 1.02 倍，這個字型放不下，中文字不裁的話，至少會裁到 10 個半形字。數字在 `crates/bbs-app/src/bundled_font.rs`，程式只有那裡要改，測試裡的數字也要跟著更新。
+- 行高改成剛好放得下半形 ASCII 和 Big5 的中文字：上 0.862（`賡`）、下 0.223（`g`、`j`），合計字級的 1.085 倍，各自進位成整數像素。PTTstar 約 1.02 倍，這個字型放不下，中文字不裁的話，至少會裁到 10 個半形字。數字在 `crates/flowptt/src/bundled_font.rs`，程式只有那裡要改，測試裡的數字也要跟著更新。
 - `▲▼` 由程式畫，填滿整格。C_Chat 進場圖斜邊的缺口就是 `▲▼` 造成的，改完就接起來了。
 - 同樣大的視窗（2035 × 1280 裝置像素），格子從 21 × 53 變成 24 × 53，行高是字級的 1.10 倍，原本是 1.26 倍。
 
-**代價**：站台送得出的字裡有 76 個會被裁掉一點，最多是字級的八分之一（字級 48 時 6 個像素）。名單在 `crates/bbs-app/tests/bundled_font.rs`，多一個或少一個測試都會紅：
+**代價**：站台送得出的字裡有 76 個會被裁掉一點，最多是字級的八分之一（字級 48 時 6 個像素）。名單在 `crates/flowptt/tests/bundled_font.rs`，多一個或少一個測試都會紅：
 
 | 字 | 最多裁掉（字級的幾倍） |
 | --- | ---: |

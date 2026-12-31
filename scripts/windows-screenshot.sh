@@ -15,7 +15,7 @@ done
 
 output=$("$(dirname "${BASH_SOURCE[0]}")/windows-test.sh" "
 \$png = Join-Path \$env:TEMP 'ptt-gpui-agent.png'
-cargo run --locked --quiet -p bbs-app --features screenshot --bin ptt-screenshot --$options \$png
+cargo run --locked --quiet -p flowptt --features screenshot --bin ptt-screenshot --$options \$png
 if (\$LASTEXITCODE) { exit \$LASTEXITCODE }
 'PNG ' + [Convert]::ToBase64String([IO.File]::ReadAllBytes(\$png))
 Remove-Item \$png") || {
