@@ -1,4 +1,5 @@
 *.rec text eol=lf
 *.sh text eol=lf
+about.hbs text eol=lf
 crates/bbs-net/tests/snapshots/**/*.txt text eol=lf
 *.ttf binary
