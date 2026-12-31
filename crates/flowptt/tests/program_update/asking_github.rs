@@ -7,12 +7,12 @@ use gpui::http_client::{AsyncBody, FakeHttpClient, HttpClientWithUrl, Response};
 use semver::Version;
 use serde_json::{Value, json};
 
-const LATEST: &str = "https://api.github.com/repos/crytropy/FlowPTT/releases/latest";
+pub(crate) const LATEST: &str = "https://api.github.com/repos/crytropy/FlowPTT/releases/latest";
 const DIGEST: &str = "sha256:2a91e6d4b446401e330ad3a71d7f0bb5897f75cdf9f1626d31530925d3bd7a76";
 const FIRST_AND_LAST_OF_THE_DIGEST: [u8; 2] = [0x2a, 0x76];
 
 #[derive(Clone)]
-enum Answer {
+pub(crate) enum Answer {
     Release(Value),
     Text(String),
     Redirect(&'static str),
@@ -21,16 +21,16 @@ enum Answer {
 }
 
 #[derive(Clone, Default)]
-struct Asked(Arc<Mutex<Vec<(String, Vec<(String, String)>)>>>);
+pub(crate) struct Asked(Arc<Mutex<Vec<(String, Vec<(String, String)>)>>>);
 
 impl Asked {
-    fn addresses(&self) -> Vec<String> {
+    pub(crate) fn addresses(&self) -> Vec<String> {
         let asked = self.0.lock().unwrap();
         asked.iter().map(|(address, _)| address.clone()).collect()
     }
 }
 
-fn github(answers: &[Answer]) -> (Arc<HttpClientWithUrl>, Asked) {
+pub(crate) fn github(answers: &[Answer]) -> (Arc<HttpClientWithUrl>, Asked) {
     let answers = answers.to_vec();
     let asked = Asked::default();
     let seen = asked.clone();
@@ -93,7 +93,7 @@ fn release(tag: &str, assets: Value) -> Answer {
     }))
 }
 
-fn release_of(version: &str) -> Answer {
+pub(crate) fn release_of(version: &str) -> Answer {
     release(&format!("v{version}"), json!([zip_of(version)]))
 }
 

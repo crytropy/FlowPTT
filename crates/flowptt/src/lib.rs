@@ -83,6 +83,8 @@ mod system_menu;
 pub mod this_build;
 pub mod titled_window;
 pub mod typing_trial;
+#[cfg(feature = "screenshot")]
+pub mod updates_without_a_network;
 pub mod upstream;
 pub mod web_address;
 pub mod web_client;
