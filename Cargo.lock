@@ -773,6 +773,7 @@ dependencies = [
  "bbs-codec",
  "bbs-net",
  "bbs-screen",
+ "embed-resource",
  "futures",
  "gpui",
  "gpui-kit",
