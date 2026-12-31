@@ -75,12 +75,16 @@ impl ProgramFolder {
     }
 
     fn swap(&self) -> ExeSwap {
+        self.swap_of(Version::new(0, 2, 0))
+    }
+
+    fn swap_of(&self, version: Version) -> ExeSwap {
         let record = self
             .app_data
             .path()
             .join("ptt-gpui")
             .join("waiting-exe.toml");
-        ExeSwap::new(self.file("flowptt.exe"), Version::new(0, 2, 0), record)
+        ExeSwap::new(self.file("flowptt.exe"), version, record)
     }
 
     fn start(&self) -> Running {
@@ -226,6 +230,7 @@ mod a_published_build {
     use flowptt::updates_without_a_network::DOWNLOADED_VERSION;
     use flowptt_on_the_desktop::assert_ends_without_a_window;
 
+    const NEWEST: &[u8] = b"the newest one";
     const EVERYONE_MAY_NOT_ADD_OR_REMOVE_FILES: &str = "*S-1-1-0:(WD,AD,DC)";
     const EVERYONE: &str = "*S-1-1-0";
     const FROM_THE_BOTTOM_TO_THE_STATUS_BAR: i32 = 16;
@@ -599,6 +604,32 @@ mod a_published_build {
             folder.start_without_connecting(&["--fake-page"])
         });
         assert_eq!(folder.windows(), [(first.0.id(), window)]);
+    }
+
+    #[test]
+    fn a_window_left_open_since_an_earlier_swap_does_not_hold_back_the_next_one() {
+        let _desktop = one_at_a_time();
+        let folder = ProgramFolder::new();
+        let left_open = folder.start_without_connecting(&["--fake-page"]);
+        let window = window_of(&left_open);
+        folder.put_a_newer_program();
+        folder.swap().when_the_program_ends();
+        folder.assert_the_newer_one_is_in_place();
+
+        let next = folder.swap_of(Version::new(99, 0, 0));
+        next.keep_waiting(
+            &Version::new(99, 1, 0),
+            Licences::new(),
+            newer_program().chain(NEWEST),
+        )
+        .unwrap();
+        next.when_the_program_ends();
+
+        assert!(ending_of(&folder.file("flowptt.exe")).ends_with(NEWEST));
+        assert_starting_again_brings_forward(window, left_open.0.id(), || {
+            folder.start_without_connecting(&["--fake-page"])
+        });
+        assert_eq!(folder.windows(), [(left_open.0.id(), window)]);
     }
 
     #[test]
