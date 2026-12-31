@@ -1,3 +1,4 @@
+use std::collections::BTreeMap;
 use std::fs::{self, File, read_dir, remove_file, rename};
 use std::io::{self, Read, Write};
 use std::ops::ControlFlow;
@@ -13,6 +14,8 @@ use sha2::{Digest, Sha256};
 use crate::{app_data, this_build};
 
 const RECORD_FILE: &str = "waiting-exe.toml";
+const WAITING: &str = ".waiting.exe";
+const UNFINISHED: &str = ".waiting.exe.part";
 
 const LONGEST_WAIT_FOR_A_FILE_IN_USE: Duration = Duration::from_secs(5);
 const PAUSE_BETWEEN_TRIES: Duration = Duration::from_millis(50);
@@ -24,10 +27,19 @@ pub struct ExeSwap {
     did_not_start: Option<Version>,
 }
 
+pub type Licences = BTreeMap<String, String>;
+
 #[derive(Serialize, Deserialize)]
 struct Record {
     version: String,
     sha256: String,
+    #[serde(default)]
+    licences: Licences,
+}
+
+struct Swapped {
+    version: Version,
+    licences: Licences,
 }
 
 impl ExeSwap {
@@ -57,18 +69,69 @@ impl ExeSwap {
         }
     }
 
-    pub fn keep_waiting(&self, version: &Version, exe: impl Read) -> io::Result<()> {
-        let waiting = self.waiting(version);
-        let unfinished = waiting.with_added_extension("part");
-        let kept = write_and_hash(exe, &unfinished)
-            .and_then(|sha256| self.write_record(version, sha256))
-            .and_then(|()| rename(&unfinished, &waiting));
+    pub fn is_waiting(&self, version: &Version) -> bool {
+        self.matching_the_record(vec![version.clone()]).is_ok()
+    }
+
+    pub fn make_room_for(&self, version: &Version) -> io::Result<()> {
+        for left_by_a_crash in self.versions_named(UNFINISHED) {
+            delete(&self.unfinished(&left_by_a_crash))?;
+        }
+        let trial = self.unfinished(version);
+        File::create(&trial)?;
+        delete(&trial)
+    }
+
+    pub fn keep_waiting(
+        &self,
+        version: &Version,
+        licences: Licences,
+        exe: impl Read,
+    ) -> io::Result<()> {
+        let unfinished = self.unfinished(version);
+        let kept = write_and_hash(exe, &unfinished).and_then(|sha256| {
+            self.record_and_rename(Record {
+                version: version.to_string(),
+                sha256,
+                licences,
+            })
+        });
         if kept.is_err()
             && let Err(error) = delete(&unfinished)
         {
             tracing::warn!("could not delete the unfinished {version}: {error}");
         }
         kept
+    }
+
+    fn record_and_rename(&self, record: Record) -> io::Result<()> {
+        let version = record.version.parse().map_err(io::Error::other)?;
+        let before = self.read_record().ok();
+        self.write_record(&record)?;
+        let renamed = keep_trying(|| rename(self.unfinished(&version), self.waiting(&version)));
+        if renamed.is_ok() {
+            self.delete_those_replaced_by(&version, before);
+        } else if let Some(before) = before {
+            if let Err(error) = self.write_record(&before) {
+                tracing::warn!("could not put the earlier record back: {error}");
+            }
+        } else {
+            self.forget_the_record();
+        }
+        renamed
+    }
+
+    fn delete_those_replaced_by(&self, version: &Version, before: Option<Record>) {
+        let before = before.and_then(|record| record.version.parse().ok());
+        for replaced in self.waiting_versions() {
+            let was_waiting = replaced < *version || Some(&replaced) == before.as_ref();
+            if replaced != *version
+                && was_waiting
+                && let Err(error) = delete(&self.waiting(&replaced))
+            {
+                tracing::warn!("could not delete the waiting {replaced}: {error}");
+            }
+        }
     }
 
     pub fn before_a_window_opens(&mut self) -> ControlFlow<()> {
@@ -92,19 +155,20 @@ impl ExeSwap {
     }
 
     pub fn when_the_program_ends(&self) {
-        if self.swap().is_some() {
-            self.forget_the_record();
+        if let Some(swapped) = self.swap() {
+            self.finish(&swapped);
         }
     }
 
     pub fn swap_and_start_again(&mut self) -> bool {
-        let Some(version) = self.swap() else {
+        let Some(swapped) = self.swap() else {
             return false;
         };
         let Err(error) = start(&self.exe) else {
-            self.forget_the_record();
+            self.finish(&swapped);
             return true;
         };
+        let version = swapped.version;
         tracing::error!("could not start {version}, so this version stays: {error}");
         if let Err(error) = rename(&self.exe, self.waiting(&version)).and_then(|()| self.put_back())
         {
@@ -114,7 +178,16 @@ impl ExeSwap {
         false
     }
 
-    fn swap(&self) -> Option<Version> {
+    fn finish(&self, swapped: &Swapped) {
+        for (name, text) in &swapped.licences {
+            if let Err(error) = replace_file(&self.exe.with_file_name(name), text) {
+                tracing::warn!("could not replace {name}: {error}");
+            }
+        }
+        self.forget_the_record();
+    }
+
+    fn swap(&self) -> Option<Swapped> {
         let newer: Vec<_> = self
             .waiting_versions()
             .into_iter()
@@ -124,17 +197,18 @@ impl ExeSwap {
         if newer.is_empty() {
             return None;
         }
-        let recorded = self
+        let swapped = self
             .matching_the_record(newer)
             .inspect_err(|error| {
                 tracing::warn!("a newer version waits but this version stays: {error}")
             })
             .ok()?;
+        let recorded = &swapped.version;
         if let Err(error) = rename(&self.exe, self.old()) {
             tracing::error!("could not make room for {recorded}, so this version stays: {error}");
             return None;
         }
-        if let Err(error) = rename(self.waiting(&recorded), &self.exe) {
+        if let Err(error) = rename(self.waiting(recorded), &self.exe) {
             tracing::error!("could not put {recorded} in place, so this version stays: {error}");
             if let Err(error) = self.put_back() {
                 tracing::error!("could not put this version back: {error}");
@@ -142,17 +216,20 @@ impl ExeSwap {
             return None;
         }
         tracing::info!("replaced {} by {recorded}", self.version);
-        Some(recorded)
+        Some(swapped)
     }
 
-    fn matching_the_record(&self, newer: Vec<Version>) -> io::Result<Version> {
+    fn matching_the_record(&self, waiting: Vec<Version>) -> io::Result<Swapped> {
         let record = self.read_record()?;
-        let recorded = newer
+        let version = waiting
             .into_iter()
             .find(|version| version.to_string() == record.version)
             .ok_or_else(|| io::Error::other("the record is for another version"))?;
-        if sha256_of(&self.waiting(&recorded))? == record.sha256 {
-            Ok(recorded)
+        if sha256_of(&self.waiting(&version))? == record.sha256 {
+            Ok(Swapped {
+                version,
+                licences: record.licences,
+            })
         } else {
             Err(io::Error::other("it differs from its record"))
         }
@@ -164,18 +241,12 @@ impl ExeSwap {
         toml::from_str(&text).map_err(|_| io::Error::other("the record cannot be read"))
     }
 
-    fn write_record(&self, version: &Version, sha256: String) -> io::Result<()> {
-        let record = Record {
-            version: version.to_string(),
-            sha256,
-        };
+    fn write_record(&self, record: &Record) -> io::Result<()> {
         if let Some(folder) = self.record.parent() {
             fs::create_dir_all(folder)?;
         }
-        fs::write(
-            &self.record,
-            toml::to_string(&record).map_err(io::Error::other)?,
-        )
+        let text = toml::to_string(record).map_err(io::Error::other)?;
+        replace_file(&self.record, &text)
     }
 
     fn forget_a_record_no_longer_needed(&self) {
@@ -212,6 +283,10 @@ impl ExeSwap {
     }
 
     fn waiting_versions(&self) -> Vec<Version> {
+        self.versions_named(WAITING)
+    }
+
+    fn versions_named(&self, ending: &str) -> Vec<Version> {
         self.names_beside()
             .inspect_err(|error| tracing::error!("could not look for a newer version: {error}"))
             .unwrap_or_default()
@@ -220,7 +295,7 @@ impl ExeSwap {
                 name.to_ascii_lowercase()
                     .strip_prefix(&self.exe.file_stem()?.to_str()?.to_ascii_lowercase())?
                     .strip_prefix('.')?
-                    .strip_suffix(".waiting.exe")?
+                    .strip_suffix(ending)?
                     .parse()
                     .ok()
             })
@@ -238,15 +313,19 @@ impl ExeSwap {
     }
 
     fn waiting(&self, version: &Version) -> PathBuf {
-        self.beside(&format!("{version}.waiting"))
+        self.beside(&format!("{version}{WAITING}"))
+    }
+
+    fn unfinished(&self, version: &Version) -> PathBuf {
+        self.beside(&format!("{version}{UNFINISHED}"))
     }
 
     fn old(&self) -> PathBuf {
-        self.beside("old")
+        self.beside("old.exe")
     }
 
     fn beside(&self, kind: &str) -> PathBuf {
-        self.exe.with_extension(format!("{kind}.exe"))
+        self.exe.with_extension(kind)
     }
 }
 
@@ -255,6 +334,15 @@ pub fn name_before_a_swap(exe: &str) -> String {
         Some(name) => format!("{name}.exe"),
         None => exe.to_owned(),
     }
+}
+
+fn replace_file(file: &Path, text: &str) -> io::Result<()> {
+    let unfinished = file.with_added_extension("part");
+    let replaced = fs::write(&unfinished, text).and_then(|()| rename(&unfinished, file));
+    if replaced.is_err() {
+        let _ = delete(&unfinished);
+    }
+    replaced
 }
 
 fn write_and_hash(from: impl Read, to: &Path) -> io::Result<String> {

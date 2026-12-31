@@ -16,7 +16,7 @@ use windows::Win32::System::Threading::{
 };
 use windows::core::PWSTR;
 
-use flowptt::exe_swap::ExeSwap;
+use flowptt::exe_swap::{ExeSwap, Licences};
 use semver::Version;
 use tempfile::TempDir;
 
@@ -65,14 +65,22 @@ impl ProgramFolder {
     }
 
     fn keep_waiting(&self, exe: impl Read) {
+        self.keep_waiting_with(Licences::new(), exe);
+    }
+
+    fn keep_waiting_with(&self, licences: Licences, exe: impl Read) {
+        self.swap()
+            .keep_waiting(&Version::new(99, 0, 0), licences, exe)
+            .unwrap();
+    }
+
+    fn swap(&self) -> ExeSwap {
         let record = self
             .app_data
             .path()
             .join("ptt-gpui")
             .join("waiting-exe.toml");
         ExeSwap::new(self.file("flowptt.exe"), Version::new(0, 2, 0), record)
-            .keep_waiting(&Version::new(99, 0, 0), exe)
-            .unwrap();
     }
 
     fn start(&self) -> Running {
@@ -375,17 +383,20 @@ mod a_published_build {
         let folder = ProgramFolder::new();
         let first = folder.start();
         let window = window_of(&first);
-        folder.put_a_newer_program();
+        folder.put("LICENSE-MIT", b"MIT of this version");
+        let licences = Licences::from([("LICENSE-MIT".to_owned(), "newer MIT".to_owned())]);
+        folder.keep_waiting_with(licences, newer_program());
 
         close(window);
         assert_ends_by_itself(first);
 
         folder.assert_the_newer_one_is_in_place();
+        assert_eq!(ending_of(&folder.file("LICENSE-MIT")), b"newer MIT");
         assert!(folder.processes().is_empty());
         let next = folder.start();
         window_of(&next);
         folder.wait_until_the_old_one_is_deleted();
-        assert_eq!(folder.names(), ["flowptt.exe"]);
+        assert_eq!(folder.names(), ["LICENSE-MIT", "flowptt.exe"]);
     }
 
     #[test]
@@ -494,6 +505,8 @@ mod a_published_build {
         folder.put_a_newer_program();
         let before = folder.endings_of_the_files();
         let _read_only = ReadOnly::until_dropped(&folder);
+        let room = folder.swap().make_room_for(&Version::new(99, 1, 0));
+        assert!(room.is_err());
 
         let program = folder.start();
 
