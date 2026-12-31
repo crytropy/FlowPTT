@@ -1,12 +1,12 @@
 # 第三方授權
 
-發布 `flowptt.exe` 時要附 `THIRD-PARTY-LICENSES.txt`。這個檔不進 repo，每次發版重新產生：
+發布 `flowptt.exe` 時要附 `THIRD-PARTY-LICENSES.txt`。這個檔不進 repo，每次發版在 repo 的根目錄重新產生：
 
 ```bash
 bash scripts/third-party-licenses.sh
 ```
 
-- macOS 在終端機跑，Windows 在 Git Bash 跑（GitHub Actions 用 `shell: bash`）。在哪個資料夾跑都可以。
+- macOS 在終端機跑，Windows 在 Git Bash 跑（GitHub Actions 用 `shell: bash`）。
 - 成功時最後一行是 `Saved target/THIRD-PARTY-LICENSES.txt`，檔案在 repo 的 `target` 裡。失敗時不會留下舊的檔案。
 - 不用先裝東西。指令第一次會把 [`cargo-about`](https://github.com/EmbarkStudios/cargo-about) 裝進 `target/cargo-about`，要連 crates.io。版本釘在 `scripts/third-party-licenses.sh` 的 `cargo_about_version`；要升級就改那一行。
 
