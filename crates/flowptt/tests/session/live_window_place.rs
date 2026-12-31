@@ -5,6 +5,7 @@ use flowptt::live_mode::PAUSE_BUTTON;
 use flowptt::live_window::LIVE_MODE_BUTTON;
 use flowptt::passwords::Passwords;
 use flowptt::passwords_in_memory::PasswordsInMemory;
+use flowptt::program_update::ProgramUpdate;
 use flowptt::settings_store::{SettingsFile, SettingsStore};
 use flowptt::titled_window::TITLE;
 use gpui::{Pixels, Size, px, size};
@@ -30,9 +31,10 @@ impl<'a> Reader<'a> {
         std::fs::write(&path, settings).unwrap();
         let store = cx.new(|_| SettingsStore::open(Some(path)));
         let passwords = cx.new(|_| Passwords::kept_in(PasswordsInMemory::default()));
+        let update = cx.new(|_| ProgramUpdate::default());
         let mut client = Client::open_prepared(
             to(ConnectOptions::new(site.server.endpoint())),
-            |live, cx| live.give_settings(store, passwords, cx),
+            |live, cx| live.give_settings(store, passwords, update, cx),
             cx,
         );
         client.wait_for_page_with(text);

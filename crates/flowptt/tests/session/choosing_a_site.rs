@@ -4,6 +4,7 @@ use flowptt::live_window::SITE_NOT_SAVED_NOTICE;
 use flowptt::palette::Palette;
 use flowptt::passwords::Passwords;
 use flowptt::passwords_in_memory::PasswordsInMemory;
+use flowptt::program_update::ProgramUpdate;
 use flowptt::settings_store::SettingsStore;
 use tempfile::TempDir;
 
@@ -34,6 +35,7 @@ impl<'a> Listed<'a> {
         std::fs::write(&path, listing(&[FIRST, &second])).unwrap();
         let store = cx.new(|_| SettingsStore::open(Some(path)));
         let passwords = cx.new(|_| Passwords::kept_in(PasswordsInMemory::default()));
+        let update = cx.new(|_| ProgramUpdate::default());
         let server = FakeServer::start(Recording { chunks: vec![] });
         let destination = Destination {
             options: ConnectOptions::new(server.endpoint()),
@@ -41,7 +43,7 @@ impl<'a> Listed<'a> {
         };
         let given = store.clone();
         let prepare = |live: &mut LiveWindow, cx: &mut Context<LiveWindow>| {
-            live.give_settings(given, passwords, cx);
+            live.give_settings(given, passwords, update, cx);
         };
         Self {
             client: Client::open_prepared(destination, prepare, cx),

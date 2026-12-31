@@ -3,7 +3,7 @@ use gpui::{
     SharedString, Styled, Subscription, TextSystem, Window, div, prelude::FluentBuilder, px,
 };
 use gpui_kit::component::{
-    Sizable, WindowExt,
+    Disableable, Sizable, WindowExt,
     alert::Alert,
     button::Button,
     label::Label,
@@ -21,6 +21,7 @@ use crate::{
     palette::Palette,
     passwords::Passwords,
     picture_size::PictureSize,
+    program_update::{CheckFailed, ProgramUpdate, Unsupported, UpdateStatus},
     settings::{FontSettings, SECONDS_BETWEEN_UPDATES, Settings},
     settings_store::{BROKEN_FILE, Problem, SettingsStore},
     site_list::{ConnectTo, SiteList},
@@ -29,6 +30,7 @@ use crate::{
 
 pub const SETTINGS_BUTTON: &str = "settings";
 pub const SITES_BUTTON: &str = "sites";
+pub const CHECK_FOR_UPDATES_BUTTON: &str = "check-for-updates";
 pub const PROBLEM: &str = "settings-problem";
 
 const WIDTH: f32 = 720.0;
@@ -49,6 +51,7 @@ pub enum FirstShown {
 pub struct SettingsAccess {
     pub store: Entity<SettingsStore>,
     pub passwords: Entity<Passwords>,
+    pub update: Entity<ProgramUpdate>,
     pub connect_to: Option<ConnectTo>,
 }
 
@@ -87,8 +90,10 @@ struct SettingsPage {
     installed_fonts: Option<InstalledFonts>,
     font_families: Vec<String>,
     sites: Entity<SiteList>,
+    update: Entity<ProgramUpdate>,
     first_shown: FirstShown,
     _follows_the_settings: Subscription,
+    _follows_the_update: Subscription,
 }
 
 impl SettingsPage {
@@ -96,6 +101,7 @@ impl SettingsPage {
         let SettingsAccess {
             store,
             passwords,
+            update,
             connect_to,
         } = access.clone();
         let text_system = cx.text_system().clone();
@@ -117,6 +123,8 @@ impl SettingsPage {
         Self {
             sites: cx.new(|cx| SiteList::new(store.clone(), passwords, connect_to, cx)),
             _follows_the_settings: cx.observe(&store, |_, _, cx| cx.notify()),
+            _follows_the_update: cx.observe(&update, |_, _, cx| cx.notify()),
+            update,
             store,
             installed_fonts: None,
             font_families: Vec::new(),
@@ -321,16 +329,31 @@ impl SettingsPage {
             )
     }
 
-    fn program_update(&self) -> SettingPage {
+    fn program_update(&self, cx: &App) -> SettingPage {
+        let update = self.update.read(cx);
         let version = SettingGroup::new().title("版本").item(SettingItem::new(
             "目前版本",
             SettingField::render(|_, _, _| Label::new(format!("v{}", this_build::VERSION))),
         ));
-        SettingPage::new("程式更新").group(if this_build::is_published() {
-            version
-        } else {
+        let version = if update.unsupported() == Some(Unsupported::DevelopmentBuild) {
             version.description("開發版本，不會自己更新")
-        })
+        } else {
+            version
+        };
+        let (can_check, checked) = (update.can_check(), self.update.clone());
+        let button = SettingField::render(move |_, _, _| {
+            let checked = checked.clone();
+            Button::new(CHECK_FOR_UPDATES_BUTTON)
+                .small()
+                .label("檢查更新")
+                .disabled(!can_check)
+                .on_click(move |_, _, cx| checked.update(cx, |update, cx| update.check(cx)))
+        });
+        SettingPage::new("程式更新").group(version).group(
+            SettingGroup::new()
+                .title("新版")
+                .item(SettingItem::new(update_status(update), button)),
+        )
     }
 
     fn seconds_between_updates(&self) -> SettingField<f64> {
@@ -424,7 +447,7 @@ impl Render for SettingsPage {
                         .page(self.connection())
                         .page(self.pictures())
                         .page(self.live_mode(cx))
-                        .page(self.program_update()),
+                        .page(self.program_update(cx)),
                 ),
             )
     }
@@ -443,6 +466,35 @@ fn problem_text(problem: Problem) -> String {
         ),
         Problem::NotSaved => "設定存不進檔案，關掉程式就會不見".to_owned(),
         Problem::NowhereToSave => "找不到 %APPDATA%，設定只在這次有效".to_owned(),
+    }
+}
+
+fn update_status(update: &ProgramUpdate) -> String {
+    match update.unsupported() {
+        Some(Unsupported::DevelopmentBuild) => return "開發版本不支援檢查更新".to_owned(),
+        Some(Unsupported::StartedByAgentOrCi) => {
+            return "由 agent 或 CI 開啟，不支援檢查更新".to_owned();
+        }
+        None => {}
+    }
+    match update.status() {
+        UpdateStatus::NotChecked => "尚未檢查".to_owned(),
+        UpdateStatus::Checking => "檢查中…".to_owned(),
+        UpdateStatus::UpToDate => "已是最新版".to_owned(),
+        UpdateStatus::Found(version) => format!("找到 v{version}"),
+        UpdateStatus::Failed(why) => format!("檢查失敗：{}", why_the_check_failed(*why)),
+    }
+}
+
+fn why_the_check_failed(why: CheckFailed) -> &'static str {
+    match why {
+        CheckFailed::NotReached => "連不到 GitHub",
+        CheckFailed::Limited => "問 GitHub 太多次，請晚一點再試",
+        CheckFailed::Refused => "GitHub 沒有給版本資料",
+        CheckFailed::Redirected => "GitHub 轉到不認得的網址，所以沒有連過去",
+        CheckFailed::Unreadable => "看不懂 GitHub 給的版本資料",
+        CheckFailed::NoZip => "新版沒有附上可以下載的 zip",
+        CheckFailed::NoDigest => "新版的 zip 沒有 SHA-256",
     }
 }
 

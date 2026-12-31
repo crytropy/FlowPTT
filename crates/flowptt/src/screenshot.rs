@@ -20,11 +20,13 @@ use crate::{
     passwords::{Password, Passwords},
     passwords_in_memory::PasswordsInMemory,
     pictures_without_a_network::PicturesWithoutANetwork,
+    program_update::{ProgramUpdate, UpdateStatus},
     settings::Settings,
     settings_page::{FirstShown, SettingsAccess},
     settings_store::SettingsStore,
     site_form, site_removal, start_up,
     titled_window::{self, TITLE_BAR_HEIGHT},
+    updates_without_a_network::{UpdatesWithoutANetwork, made_up_release},
 };
 
 const TIME_TO_LIST_FONTS: Duration = Duration::from_secs(2);
@@ -53,6 +55,7 @@ pub struct Shot {
     pub size: (u32, u32),
     pub settings: Settings,
     pub settings_page: Option<FirstShown>,
+    pub update: Option<UpdateStatus>,
     pub site_dialog: Option<SiteDialog>,
     pub title_bar: bool,
 }
@@ -108,7 +111,14 @@ fn window_content(
     grid_follows(&grid, &store, true, cx);
     if let Some(first_shown) = shot.settings_page {
         window.defer(cx, move |window, cx| {
-            open_dialogs(&store, first_shown, shot.site_dialog, window, cx);
+            open_dialogs(
+                &store,
+                first_shown,
+                shot.site_dialog,
+                shot.update,
+                window,
+                cx,
+            );
         });
     }
     if shot.in_live_mode {
@@ -191,6 +201,7 @@ fn open_dialogs(
     store: &Entity<SettingsStore>,
     first_shown: FirstShown,
     site_dialog: Option<SiteDialog>,
+    update: Option<UpdateStatus>,
     window: &mut Window,
     cx: &mut App,
 ) {
@@ -202,6 +213,8 @@ fn open_dialogs(
     let access = SettingsAccess {
         store: store.clone(),
         passwords: cx.new(|_| passwords),
+        update: cx
+            .new(|cx| update.map_or_else(ProgramUpdate::default, |status| update_at(status, cx))),
         connect_to: Some(Rc::new(|_, _, _| {})),
     };
     access.open(first_shown, window, cx);
@@ -214,6 +227,21 @@ fn open_dialogs(
         }
         Some(SiteDialog::List) | None => {}
     }
+}
+
+fn update_at(status: UpdateStatus, cx: &mut Context<ProgramUpdate>) -> ProgramUpdate {
+    let source = UpdatesWithoutANetwork::default();
+    let mut update = ProgramUpdate::found_through(source.clone());
+    if status != UpdateStatus::NotChecked {
+        update.check(cx);
+    }
+    match status {
+        UpdateStatus::NotChecked | UpdateStatus::Checking => {}
+        UpdateStatus::UpToDate => source.answer(Ok(None)),
+        UpdateStatus::Found(version) => source.answer(Ok(Some(made_up_release(version)))),
+        UpdateStatus::Failed(why) => source.answer(Err(why)),
+    }
+    update
 }
 
 pub fn first_window_size(scale_factor: f32, title_bar: bool) -> (u32, u32) {

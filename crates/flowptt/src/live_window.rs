@@ -28,6 +28,7 @@ use crate::{
     lost_keyboard,
     passwords::{Password, Passwords, SavedPassword, StoreFailed},
     pasted_text::text_to_paste,
+    program_update::ProgramUpdate,
     session::{ConnectionStatus, Session},
     settings_page::SettingsAccess,
     settings_store::{Problem, SettingsStore},
@@ -143,6 +144,7 @@ impl LiveWindow {
         &mut self,
         store: Entity<SettingsStore>,
         passwords: Entity<Passwords>,
+        update: Entity<ProgramUpdate>,
         cx: &mut Context<Self>,
     ) {
         cx.observe(&passwords, |this, _, cx| this.look_for_the_password(cx))
@@ -156,6 +158,7 @@ impl LiveWindow {
         self.settings = Some(SettingsAccess {
             store,
             passwords,
+            update,
             connect_to: Some(Rc::new(move |site, window, cx| {
                 let _ = this.update(cx, |this, cx| this.connect_to(&site, window, cx));
             })),

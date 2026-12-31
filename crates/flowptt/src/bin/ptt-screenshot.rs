@@ -8,18 +8,20 @@ use bbs_screen::{COLUMNS, Position, ROWS, ScreenModel, Selection};
 use flowptt::{
     fake_page::fake_page,
     paint_plan::Visible,
+    program_update::{CheckFailed, UpdateStatus},
     screenshot::{self, Shot, SiteDialog},
     settings::Settings,
     settings_page::FirstShown,
     settings_store::SettingsFile,
 };
+use semver::Version;
 
 const USAGE: &str = "\
 usage:
   ptt-screenshot [--scale FACTOR] [--size WIDTHxHEIGHT] [--blinked-out]
                  [--select ROW,COLUMN-ROW,COLUMN]
                  [--settings SETTINGS.toml] [--settings-page] [--title-bar]
-                 [--program-update-page]
+                 [--program-update-page [--update STATUS]]
                  [--site-list | --site-form | --site-removal]
                  [--replay RECORDING [--at MILLIS] [--from MILLIS]] [--scroll ROWS]
                  [--live] [--comment-box [--refusal WHY]]
@@ -50,6 +52,8 @@ usage:
       With --settings, the font, font size and palette are the ones in SETTINGS.toml.
       With --settings-page, the settings page is open. With --program-update-page, it is open
       at the version of the program.
+      With --update, that page is the one of a released build. STATUS is how its check for a new
+      version went: unchecked, checking, newest, found or failed. Nothing is asked for.
       With --site-list, it is open at the sites. With --site-form or --site-removal, the
       dialog that changes or removes the first site is open over it.
       With --title-bar, the picture is the whole window with its title bar.";
@@ -63,6 +67,7 @@ struct Request {
     selection: Option<Selection>,
     settings: Option<PathBuf>,
     settings_page: Option<FirstShown>,
+    update: Option<UpdateStatus>,
     site_dialog: Option<SiteDialog>,
     title_bar: bool,
     recording: Option<PathBuf>,
@@ -83,6 +88,7 @@ fn parse(mut arguments: impl Iterator<Item = String>) -> Option<Request> {
     let mut selection = None;
     let mut settings = None;
     let mut settings_page = None;
+    let mut update = None;
     let mut site_dialog = None;
     let mut title_bar = false;
     let mut recording = None;
@@ -108,6 +114,7 @@ fn parse(mut arguments: impl Iterator<Item = String>) -> Option<Request> {
             "--settings" => settings = Some(PathBuf::from(arguments.next()?)),
             "--settings-page" => settings_page = Some(FirstShown::Appearance),
             "--program-update-page" => settings_page = Some(FirstShown::ProgramUpdate),
+            "--update" => update = Some(parse_update(&arguments.next()?)?),
             "--site-list" => site_dialog = Some(SiteDialog::List),
             "--site-form" => site_dialog = Some(SiteDialog::Form),
             "--site-removal" => site_dialog = Some(SiteDialog::Removal),
@@ -126,8 +133,14 @@ fn parse(mut arguments: impl Iterator<Item = String>) -> Option<Request> {
         }
     }
     let stops_without_a_recording = (until.is_some() || from.is_some()) && recording.is_none();
+    let updates_without_its_page =
+        update.is_some() && settings_page != Some(FirstShown::ProgramUpdate);
     let refuses_without_a_box = refusal.is_some() && !with_comment_box;
-    if stops_without_a_recording || refuses_without_a_box || !(0.5..=4.0).contains(&scale_factor) {
+    if stops_without_a_recording
+        || updates_without_its_page
+        || refuses_without_a_box
+        || !(0.5..=4.0).contains(&scale_factor)
+    {
         return None;
     }
     Some(Request {
@@ -137,6 +150,7 @@ fn parse(mut arguments: impl Iterator<Item = String>) -> Option<Request> {
         selection,
         settings,
         settings_page: site_dialog.map(|_| FirstShown::Sites).or(settings_page),
+        update,
         site_dialog,
         title_bar,
         recording,
@@ -148,6 +162,17 @@ fn parse(mut arguments: impl Iterator<Item = String>) -> Option<Request> {
         refusal,
         picture,
         path: path?,
+    })
+}
+
+fn parse_update(text: &str) -> Option<UpdateStatus> {
+    Some(match text {
+        "unchecked" => UpdateStatus::NotChecked,
+        "checking" => UpdateStatus::Checking,
+        "newest" => UpdateStatus::UpToDate,
+        "found" => UpdateStatus::Found(Version::new(1, 23, 0)),
+        "failed" => UpdateStatus::Failed(CheckFailed::Redirected),
+        _ => return None,
     })
 }
 
@@ -219,6 +244,7 @@ fn run(request: &Request) -> Result<()> {
             None => Settings::default(),
         },
         settings_page: request.settings_page,
+        update: request.update.clone(),
         site_dialog: request.site_dialog,
         title_bar: request.title_bar,
         scale_factor: request.scale_factor,

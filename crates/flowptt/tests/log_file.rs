@@ -12,10 +12,12 @@ use flowptt::live_window::{LiveWindow, SEND_PASSWORD_BUTTON};
 use flowptt::log_file;
 use flowptt::passwords::{Password, Passwords};
 use flowptt::passwords_in_memory::PasswordsInMemory;
+use flowptt::program_update::ProgramUpdate;
 use flowptt::session::{ConnectionStatus, Session};
 use flowptt::settings::Settings;
 use flowptt::settings_store::SettingsStore;
 use flowptt::site::Site;
+use gpui::http_client::{AsyncBody, FakeHttpClient, Response};
 use gpui::{AppContext, Entity, EntityInputHandler, Modifiers, TestAppContext};
 
 const TIMEOUT: Duration = Duration::from_secs(10);
@@ -111,9 +113,10 @@ fn send_a_saved_password(cx: &mut TestAppContext) {
     wait_for_status(&session, ConnectionStatus::Connected, cx);
     let store = cx.new(|_| SettingsStore::unsaved(Settings::default()));
     let passwords = cx.new(|_| saved);
+    let update = cx.new(|_| ProgramUpdate::default());
     let (_, window) = cx.add_window_view(|window, cx| {
         let mut live = LiveWindow::new(session, window, cx);
-        live.give_settings(store, passwords, cx);
+        live.give_settings(store, passwords, update, cx);
         live
     });
     window.run_until_parked();
@@ -144,9 +147,10 @@ fn log_in_automatically(cx: &mut TestAppContext) {
         })
     });
     let (settings, passwords) = (store.clone(), cx.new(|_| saved));
+    let update = cx.new(|_| ProgramUpdate::default());
     let (_, window) = cx.add_window_view(|window, cx| {
         let mut live = LiveWindow::new(session, window, cx);
-        live.give_settings(settings, passwords, cx);
+        live.give_settings(settings, passwords, update, cx);
         live.log_in_once(cx);
         live
     });
@@ -157,6 +161,25 @@ fn log_in_automatically(cx: &mut TestAppContext) {
         std::thread::sleep(Duration::from_millis(2));
     }
     server.wait_for_upstream(|bytes| bytes == b"batterystaple\rcorrecthorse\r", TIMEOUT);
+}
+
+fn fail_to_check_for_a_new_version(cx: &mut TestAppContext) {
+    for location in ["https://example.invalid/latest", ""] {
+        let client = FakeHttpClient::create(move |_| async move {
+            Ok(Response::builder()
+                .status(302)
+                .header("location", location)
+                .body(AsyncBody::empty())?)
+        });
+        let update = cx.new(|_| ProgramUpdate::of_a_build(true, false, client));
+        update.update(cx, |update, cx| update.check(cx));
+        cx.run_until_parked();
+    }
+    let client =
+        FakeHttpClient::create(|_| async { Err(std::io::Error::other("dns error").into()) });
+    let update = cx.new(|_| ProgramUpdate::of_a_build(true, false, client));
+    update.update(cx, |update, cx| update.check(cx));
+    cx.run_until_parked();
 }
 
 fn type_before_the_hang_up_shows(session: &Entity<Session>, log: &Path, cx: &mut TestAppContext) {
@@ -233,6 +256,7 @@ fn the_log_holds_errors_but_no_password_and_no_screen_content(cx: &mut TestAppCo
     type_password_in_the_window(&path, cx);
     send_a_saved_password(cx);
     log_in_automatically(cx);
+    fail_to_check_for_a_new_version(cx);
     panic_quoting_the_screen();
     let usual_panic_output = std::mem::take(&mut *usual_panic_output.lock().unwrap());
     assert_eq!(usual_panic_output.message, "cannot draw private-mail");
@@ -248,6 +272,8 @@ fn the_log_holds_errors_but_no_password_and_no_screen_content(cx: &mut TestAppCo
         "Connected",
         "Disconnected",
         "403 Forbidden",
+        "could not check for a new version: Redirected",
+        "could not check for a new version: NotReached",
         "device lost",
         "remembered its SSH host key",
         "draws-the-page",
@@ -279,6 +305,9 @@ fn the_log_holds_errors_but_no_password_and_no_screen_content(cx: &mut TestAppCo
         "8888",
         "chatty",
         "unvetted",
+        "github.com",
+        "example.invalid",
+        "https:",
     ] {
         assert!(!messages.contains(leaked), "{leaked:?} is in\n{log}");
     }

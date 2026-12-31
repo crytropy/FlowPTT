@@ -12,6 +12,7 @@ use flowptt::leave_out_prompt::{PASTING, ask_to_leave_out};
 use flowptt::live_window::LiveWindow;
 use flowptt::paint_plan::Visible;
 use flowptt::passwords::Passwords;
+use flowptt::program_update::ProgramUpdate;
 use flowptt::session::{ConnectionStatus, Session};
 use flowptt::settings::Settings;
 use flowptt::settings_page::{FirstShown, SettingsAccess};
@@ -64,6 +65,7 @@ impl Dialog {
         let access = SettingsAccess {
             store: cx.new(|_| SettingsStore::unsaved(Settings::default())),
             passwords: cx.new(|_| Passwords::default()),
+            update: cx.new(|_| ProgramUpdate::default()),
             connect_to: None,
         };
         match self {
@@ -138,10 +140,11 @@ impl TestWindow {
         let options = cx.update(|cx| titled_window::options(cx));
         let window = Self::open_showing(options, Rc::default(), cx, |window, cx| {
             let passwords = cx.new(|_| Passwords::default());
+            let update = cx.new(|_| ProgramUpdate::default());
             cx.new(|cx| {
                 let mut live = LiveWindow::new(session, window, cx);
                 if let Some(settings) = settings {
-                    live.give_settings(settings, passwords, cx);
+                    live.give_settings(settings, passwords, update, cx);
                 }
                 live
             })
