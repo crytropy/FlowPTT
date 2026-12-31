@@ -28,5 +28,8 @@ opt-level = 3
 [profile.dev.package.gpui_renderer_wgpu]
 opt-level = 3
 
+[profile.dev.package.sha2]
+opt-level = 3
+
 [profile.dev.package.ttf-parser]
 opt-level = 3

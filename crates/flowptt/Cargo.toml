@@ -23,6 +23,7 @@ reqwest = { version = "0.12.28", default-features = false, features = ["native-t
 semver = "1"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+sha2 = "0.11"
 tokio = { version = "1.54.2", features = ["rt", "net", "time"] }
 toml = "1.2"
 tracing = "0.1"

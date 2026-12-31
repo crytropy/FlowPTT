@@ -1,4 +1,5 @@
 use std::fs;
+use std::io::{self, Read};
 use std::ops::ControlFlow;
 use std::path::Path;
 
@@ -6,18 +7,66 @@ use flowptt::exe_swap::{ExeSwap, name_before_a_swap};
 use tempfile::TempDir;
 
 const THIS: &str = "this program";
+const RECORD: &str = "waiting-exe.toml";
+const SHA256_OF_NEWER: &str = "804f51f71254c4081e37e7c887073560f4a6fa6cdad202e9ac67e032c43ed1e1";
+const SHA256_OF_NOT_A_PROGRAM: &str =
+    "677c93aa613cf4ca6ad3b1083a7bbec27e691668a5eecb02e08a93ff55049589";
 
-fn folder_with(files: &[(&str, &str)]) -> TempDir {
-    let folder = tempfile::tempdir().unwrap();
-    fs::write(folder.path().join("flowptt.exe"), THIS).unwrap();
-    for (name, content) in files {
-        fs::write(folder.path().join(name), content).unwrap();
-    }
-    folder
+struct Computer {
+    programs: TempDir,
+    app_data: TempDir,
 }
 
-fn swap_in(folder: &TempDir, version: &str) -> ExeSwap {
-    ExeSwap::new(folder.path().join("flowptt.exe"), version.parse().unwrap())
+impl Computer {
+    fn with(files: &[(&str, &str)]) -> Self {
+        let computer = Self {
+            programs: tempfile::tempdir().unwrap(),
+            app_data: tempfile::tempdir().unwrap(),
+        };
+        computer.put("flowptt.exe", THIS);
+        for (name, content) in files {
+            computer.put(name, content);
+        }
+        computer
+    }
+
+    fn put(&self, name: &str, content: &str) {
+        fs::write(self.programs.path().join(name), content).unwrap();
+    }
+
+    fn and_the_record(self, version: &str, sha256: &str) -> Self {
+        let record = format!("version = \"{version}\"\nsha256 = \"{sha256}\"\n");
+        fs::write(self.app_data.path().join(RECORD), record).unwrap();
+        self
+    }
+
+    fn has_a_record(&self) -> bool {
+        self.app_data.path().join(RECORD).exists()
+    }
+
+    fn swap(&self, version: &str) -> ExeSwap {
+        ExeSwap::new(
+            self.programs.path().join("flowptt.exe"),
+            version.parse().unwrap(),
+            self.app_data.path().join(RECORD),
+        )
+    }
+
+    fn assert_files(&self, expected: &[(&str, &str)]) {
+        let expected: Vec<_> = expected
+            .iter()
+            .map(|(name, content)| (name.to_string(), content.to_string()))
+            .collect();
+        assert_eq!(files_in(self.programs.path()), expected);
+    }
+
+    fn assert_keeps_this_version(&self, files: &[(&str, &str)]) {
+        let start = self.swap("0.3.0").before_a_window_opens();
+        assert_eq!(start, ControlFlow::Continue(()));
+        self.assert_files(files);
+        self.swap("0.3.0").when_the_program_ends();
+        self.assert_files(files);
+    }
 }
 
 fn files_in(folder: &Path) -> Vec<(String, String)> {
@@ -35,71 +84,109 @@ fn files_in(folder: &Path) -> Vec<(String, String)> {
     files
 }
 
-fn assert_files(folder: &TempDir, expected: &[(&str, &str)]) {
-    let expected: Vec<_> = expected
-        .iter()
-        .map(|(name, content)| (name.to_string(), content.to_string()))
-        .collect();
-    assert_eq!(files_in(folder.path()), expected);
+#[test]
+fn a_newer_exe_that_matches_its_record_takes_the_name_when_the_program_ends() {
+    let computer = Computer::with(&[("flowptt.0.4.0.waiting.exe", "newer")])
+        .and_the_record("0.4.0", SHA256_OF_NEWER);
+
+    computer.swap("0.3.0").when_the_program_ends();
+
+    computer.assert_files(&[("flowptt.exe", "newer"), ("flowptt.old.exe", THIS)]);
+    assert!(!computer.has_a_record());
 }
 
 #[test]
-fn a_newer_exe_takes_the_name_when_the_program_ends() {
-    let folder = folder_with(&[("flowptt.0.4.0.waiting.exe", "newer")]);
+fn a_newer_exe_without_a_record_never_takes_the_name() {
+    let files = [
+        ("flowptt.0.4.0.waiting.exe", "newer"),
+        ("flowptt.exe", THIS),
+    ];
 
-    swap_in(&folder, "0.3.0").when_the_program_ends();
-
-    assert_files(
-        &folder,
-        &[("flowptt.exe", "newer"), ("flowptt.old.exe", THIS)],
-    );
+    Computer::with(&files).assert_keeps_this_version(&files);
 }
 
 #[test]
-fn the_newest_of_several_waiting_takes_the_name() {
-    let folder = folder_with(&[
-        ("flowptt.0.9.0.waiting.exe", "newer"),
-        ("flowptt.0.10.0.waiting.exe", "newest"),
+fn a_newer_exe_that_differs_from_its_record_never_takes_the_name() {
+    let files = [
+        ("flowptt.0.4.0.waiting.exe", "something else"),
+        ("flowptt.exe", THIS),
+    ];
+
+    Computer::with(&files)
+        .and_the_record("0.4.0", SHA256_OF_NEWER)
+        .assert_keeps_this_version(&files);
+}
+
+#[test]
+fn a_newer_exe_recorded_as_another_version_never_takes_the_name() {
+    let files = [
+        ("flowptt.0.4.0.waiting.exe", "newer"),
+        ("flowptt.exe", THIS),
+    ];
+
+    Computer::with(&files)
+        .and_the_record("0.5.0", SHA256_OF_NEWER)
+        .assert_keeps_this_version(&files);
+}
+
+#[test]
+fn a_record_that_cannot_be_read_keeps_this_version() {
+    let files = [
+        ("flowptt.0.4.0.waiting.exe", "newer"),
+        ("flowptt.exe", THIS),
+    ];
+
+    Computer::with(&files)
+        .and_the_record("0.4.0\nbroken", SHA256_OF_NEWER)
+        .assert_keeps_this_version(&files);
+}
+
+#[test]
+fn an_even_newer_exe_without_a_record_does_not_hold_back_the_recorded_one() {
+    let computer = Computer::with(&[
+        ("flowptt.0.10.0.waiting.exe", "saved by a browser"),
+        ("flowptt.0.4.0.waiting.exe", "newer"),
+    ])
+    .and_the_record("0.4.0", SHA256_OF_NEWER);
+
+    computer.swap("0.3.0").when_the_program_ends();
+
+    computer.assert_files(&[
+        ("flowptt.0.10.0.waiting.exe", "saved by a browser"),
+        ("flowptt.exe", "newer"),
+        ("flowptt.old.exe", THIS),
     ]);
-
-    swap_in(&folder, "0.3.0").when_the_program_ends();
-
-    assert_files(
-        &folder,
-        &[
-            ("flowptt.0.9.0.waiting.exe", "newer"),
-            ("flowptt.exe", "newest"),
-            ("flowptt.old.exe", THIS),
-        ],
-    );
 }
 
 #[test]
 fn an_exe_that_is_not_newer_never_takes_the_name() {
-    let files = [
-        ("flowptt.0.2.0.waiting.exe", "older"),
-        ("flowptt.0.3.0.waiting.exe", "the same"),
-        ("flowptt.exe", THIS),
-    ];
-    let folder = folder_with(&files);
+    for version in ["0.4.0", "0.10.0"] {
+        let files = [
+            ("flowptt.0.4.0.waiting.exe", "newer"),
+            ("flowptt.exe", THIS),
+        ];
+        let computer = Computer::with(&files).and_the_record("0.4.0", SHA256_OF_NEWER);
 
-    swap_in(&folder, "0.3.0").when_the_program_ends();
+        computer.swap(version).when_the_program_ends();
 
-    assert_files(&folder, &files);
+        computer.assert_files(&files);
+    }
 }
 
 #[test]
-fn starting_deletes_the_old_exe_and_those_that_are_not_newer() {
-    let folder = folder_with(&[
+fn starting_deletes_the_old_exe_and_those_that_are_not_newer_with_their_record() {
+    let computer = Computer::with(&[
         ("flowptt.0.2.0.waiting.exe", "older"),
-        ("flowptt.0.3.0.waiting.exe", "the same"),
+        ("flowptt.0.4.0.waiting.exe", "newer"),
         ("flowptt.old.exe", "replaced last time"),
-    ]);
+    ])
+    .and_the_record("0.4.0", SHA256_OF_NEWER);
 
-    let start = swap_in(&folder, "0.3.0").before_a_window_opens();
+    let start = computer.swap("0.4.0").before_a_window_opens();
 
     assert_eq!(start, ControlFlow::Continue(()));
-    assert_files(&folder, &[("flowptt.exe", THIS)]);
+    computer.assert_files(&[("flowptt.exe", THIS)]);
+    assert!(!computer.has_a_record());
 }
 
 #[test]
@@ -115,13 +202,8 @@ fn files_with_other_names_are_left_alone() {
         ("other.9.0.0.waiting.exe", "another program"),
         ("other.old.exe", "another program"),
     ];
-    let folder = folder_with(&files);
 
-    let start = swap_in(&folder, "0.3.0").before_a_window_opens();
-    swap_in(&folder, "0.3.0").when_the_program_ends();
-
-    assert_eq!(start, ControlFlow::Continue(()));
-    assert_files(&folder, &files);
+    Computer::with(&files).assert_keeps_this_version(&files);
 }
 
 #[test]
@@ -130,29 +212,67 @@ fn a_newer_exe_that_cannot_start_is_put_back_and_not_tried_again_by_this_program
         ("flowptt.0.4.0.waiting.exe", "not a program"),
         ("flowptt.exe", THIS),
     ];
-    let folder = folder_with(&files);
-    let mut swap = swap_in(&folder, "0.3.0");
+    let computer = Computer::with(&files).and_the_record("0.4.0", SHA256_OF_NOT_A_PROGRAM);
+    let mut swap = computer.swap("0.3.0");
 
     assert_eq!(swap.before_a_window_opens(), ControlFlow::Continue(()));
-    assert_files(&folder, &files);
+    computer.assert_files(&files);
     swap.when_the_program_ends();
-    assert_files(&folder, &files);
+    computer.assert_files(&files);
+    assert!(computer.has_a_record());
 }
 
 #[test]
-fn a_file_waiting_under_the_name_it_gives_out_takes_the_name() {
-    let folder = folder_with(&[]);
-    let swap = swap_in(&folder, "0.3.0");
-    let waiting = swap.waiting(&"0.4.0".parse().unwrap());
-    assert_eq!(waiting, folder.path().join("flowptt.0.4.0.waiting.exe"));
-    fs::write(waiting, "newer").unwrap();
+fn an_exe_kept_to_wait_takes_the_name_when_the_program_ends() {
+    let computer = Computer::with(&[]);
+    let swap = computer.swap("0.3.0");
 
+    swap.keep_waiting(&"0.4.0".parse().unwrap(), "newer".as_bytes())
+        .unwrap();
+
+    computer.assert_files(&[
+        ("flowptt.0.4.0.waiting.exe", "newer"),
+        ("flowptt.exe", THIS),
+    ]);
     swap.when_the_program_ends();
+    computer.assert_files(&[("flowptt.exe", "newer"), ("flowptt.old.exe", THIS)]);
+}
 
-    assert_files(
-        &folder,
-        &[("flowptt.exe", "newer"), ("flowptt.old.exe", THIS)],
-    );
+struct BreaksOff<'a>(&'a [u8]);
+
+impl Read for BreaksOff<'_> {
+    fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
+        match self.0.read(buffer)? {
+            0 => Err(io::ErrorKind::InvalidData.into()),
+            read => Ok(read),
+        }
+    }
+}
+
+#[test]
+fn an_exe_that_breaks_off_leaves_nothing_behind() {
+    let computer = Computer::with(&[]);
+
+    let kept = computer
+        .swap("0.3.0")
+        .keep_waiting(&"0.4.0".parse().unwrap(), BreaksOff(b"new"));
+
+    assert_eq!(kept.unwrap_err().kind(), io::ErrorKind::InvalidData);
+    computer.assert_files(&[("flowptt.exe", THIS)]);
+    assert!(!computer.has_a_record());
+}
+
+#[test]
+fn an_exe_that_cannot_be_recorded_leaves_nothing_behind() {
+    let computer = Computer::with(&[]);
+    fs::create_dir(computer.app_data.path().join(RECORD)).unwrap();
+
+    let kept = computer
+        .swap("0.3.0")
+        .keep_waiting(&"0.4.0".parse().unwrap(), "newer".as_bytes());
+
+    assert!(kept.is_err());
+    computer.assert_files(&[("flowptt.exe", THIS)]);
 }
 
 #[test]

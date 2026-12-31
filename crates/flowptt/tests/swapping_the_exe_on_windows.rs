@@ -16,6 +16,8 @@ use windows::Win32::System::Threading::{
 };
 use windows::core::PWSTR;
 
+use flowptt::exe_swap::ExeSwap;
+use semver::Version;
 use tempfile::TempDir;
 
 use flowptt_on_the_desktop::{
@@ -59,7 +61,18 @@ impl ProgramFolder {
     fn put_one_of_each(&self) {
         self.put("flowptt.old.exe", OLD_VERSION);
         self.put("flowptt.0.0.1.waiting.exe", OLDER);
-        self.put("flowptt.99.0.0.waiting.exe", NEWER);
+        self.keep_waiting(NEWER);
+    }
+
+    fn keep_waiting(&self, exe: impl Read) {
+        let record = self
+            .app_data
+            .path()
+            .join("ptt-gpui")
+            .join("waiting-exe.toml");
+        ExeSwap::new(self.file("flowptt.exe"), Version::new(0, 2, 0), record)
+            .keep_waiting(&Version::new(99, 0, 0), exe)
+            .unwrap();
     }
 
     fn start(&self) -> Running {
@@ -180,7 +193,7 @@ fn a_development_build_swaps_and_deletes_nothing() {
 
 #[cfg(feature = "published-build")]
 mod a_published_build {
-    use std::io::Write;
+    use std::io;
     use std::os::windows::fs::OpenOptionsExt;
     use std::process::{Command, Stdio};
 
@@ -194,16 +207,7 @@ mod a_published_build {
 
     impl ProgramFolder {
         fn put_a_newer_program(&self) {
-            let waiting = self.file("flowptt.99.0.0.waiting.exe");
-            let being_written = self.file("flowptt.99.0.0.waiting.exe.part");
-            fs::copy(env!("CARGO_BIN_EXE_flowptt"), &being_written).unwrap();
-            File::options()
-                .append(true)
-                .open(&being_written)
-                .unwrap()
-                .write_all(NEWER)
-                .unwrap();
-            fs::rename(being_written, waiting).unwrap();
+            self.keep_waiting(newer_program());
         }
 
         fn start_without_connecting(&self, arguments: &[&str]) -> Running {
@@ -283,6 +287,12 @@ mod a_published_build {
         fn drop(&mut self) {
             self.icacls(&["/remove:d", EVERYONE]);
         }
+    }
+
+    fn newer_program() -> impl Read {
+        File::open(env!("CARGO_BIN_EXE_flowptt"))
+            .unwrap()
+            .chain(NEWER)
     }
 
     fn command_line_of(process: u32) -> String {
@@ -417,6 +427,27 @@ mod a_published_build {
     }
 
     #[test]
+    fn a_newer_one_without_a_record_never_opens() {
+        let _desktop = one_at_a_time();
+        assert_nobody_is_using_the_connected_program();
+        let folder = ProgramFolder::new();
+        let mut saved_by_a_browser =
+            File::create(folder.file("flowptt.99.0.0.waiting.exe")).unwrap();
+        io::copy(&mut newer_program(), &mut saved_by_a_browser).unwrap();
+        drop(saved_by_a_browser);
+        let before = folder.endings_of_the_files();
+
+        let program = folder.start();
+
+        let window = window_of(&program);
+        assert_eq!(folder.windows(), [(program.0.id(), window)]);
+        close(window);
+        assert_ends_by_itself(program);
+        assert_eq!(folder.endings_of_the_files(), before);
+        assert!(folder.log().contains("no record"));
+    }
+
+    #[test]
     fn a_folder_that_cannot_be_written_keeps_the_version_it_has() {
         let _desktop = one_at_a_time();
         assert_nobody_is_using_the_connected_program();
@@ -462,7 +493,7 @@ mod a_published_build {
         let _desktop = one_at_a_time();
         assert_nobody_is_using_the_connected_program();
         let folder = ProgramFolder::new();
-        folder.put("flowptt.99.0.0.waiting.exe", NEWER);
+        folder.keep_waiting(NEWER);
         let before = folder.endings_of_the_files();
 
         let program = folder.start();
