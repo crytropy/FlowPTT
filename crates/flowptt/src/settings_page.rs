@@ -266,6 +266,18 @@ impl SettingsPage {
                     .description("關掉就只顯示第一格"),
                 ),
             )
+            .group(
+                SettingGroup::new().title("X").item(
+                    SettingItem::new(
+                        "X 貼文預覽",
+                        self.switch(
+                            |settings| settings.pictures.posts_on_x,
+                            |settings, shows| settings.pictures.posts_on_x = shows,
+                        ),
+                    )
+                    .description("內容由 FxTwitter 提供，它會看到你的 IP 和開了哪則貼文"),
+                ),
+            )
     }
 
     fn live_mode(&self, cx: &App) -> SettingPage {

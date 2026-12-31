@@ -24,6 +24,7 @@ body = "small"
 signature = "normal"
 comments = "off"
 animate = false
+posts_on_x = true
 
 [live]
 seconds_between_updates = 10
@@ -55,6 +56,7 @@ fn everything_changed() -> Settings {
             signature: PictureSize::Normal,
             comments: PictureSize::Off,
             animate: false,
+            posts_on_x: true,
         },
         live: LiveSettings {
             seconds_between_updates: 10,
@@ -268,7 +270,7 @@ fn a_site_that_cannot_be_used_stays_in_the_file() {
     let mut file = SettingsFile::at(folder.path.clone());
     file.load();
     let left = Some(Problem::UnusableSites {
-        first_line: 30,
+        first_line: 31,
         count: 4,
     });
     for _ in 0..2 {

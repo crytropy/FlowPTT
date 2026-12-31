@@ -53,9 +53,22 @@ impl PixelSize {
         self.scaled_by(self.scale_to_fit(room))
     }
 
+    pub fn scaled_to_cover(self, room: Self) -> Self {
+        let (across, down) = self.scales_to(room);
+        self.scaled_by(across.max(down))
+    }
+
     fn scale_to_fit(self, room: Self) -> f64 {
+        let (across, down) = self.scales_to(room);
+        across.min(down)
+    }
+
+    fn scales_to(self, room: Self) -> (f64, f64) {
         let ratio = |room: u32, side: u32| f64::from(room) / f64::from(side.max(1));
-        ratio(room.width, self.width).min(ratio(room.height, self.height))
+        (
+            ratio(room.width, self.width),
+            ratio(room.height, self.height),
+        )
     }
 
     fn scaled_by(self, scale: f64) -> Self {

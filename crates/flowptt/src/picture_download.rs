@@ -6,7 +6,7 @@ use gpui::http_client::{
     AsyncBody, HttpClient, HttpRequestExt, RedirectPolicy, Request, Response,
     http::{
         StatusCode,
-        header::{CONTENT_LENGTH, LOCATION},
+        header::{CONTENT_LENGTH, HeaderName, LOCATION},
     },
 };
 
@@ -36,7 +36,7 @@ pub async fn download(
 ) -> Result<Vec<u8>, NotOpened> {
     let mut address = address;
     for _ in 0..=MOST_REDIRECTS {
-        let response = ask_for(&client, &address, longest).await?;
+        let response = ask_for(&client, address.as_str(), &[], longest).await?;
         let status = response.status();
         if status.is_success() {
             return read_all(response, most_bytes, &progress).await;
@@ -62,18 +62,40 @@ pub async fn download(
     Err(NotOpened::Broken)
 }
 
+pub async fn download_an_answer(
+    client: Arc<dyn HttpClient>,
+    address: String,
+    headers: &[(HeaderName, &str)],
+    most_bytes: u64,
+    longest: Duration,
+) -> Result<Vec<u8>, NotOpened> {
+    let response = ask_for(&client, &address, headers, longest).await?;
+    let status = response.status();
+    if status != StatusCode::OK {
+        tracing::warn!("an answer was refused with {status}");
+        return Err(NotOpened::Broken);
+    }
+    let (progress, _) = async_channel::bounded(1);
+    read_all(response, most_bytes, &progress).await
+}
+
 async fn ask_for(
     client: &Arc<dyn HttpClient>,
-    address: &PictureAddress,
+    address: &str,
+    headers: &[(HeaderName, &str)],
     longest: Duration,
 ) -> Result<Response<AsyncBody>, NotOpened> {
-    let request = Request::get(address.as_str())
+    let mut request = Request::get(address);
+    for (name, value) in headers {
+        request = request.header(name, *value);
+    }
+    let request = request
         .follow_redirects(RedirectPolicy::NoFollow)
         .timeout(longest)
         .body(AsyncBody::empty())
         .map_err(|_| NotOpened::Broken)?;
     client.send(request).await.map_err(|error| {
-        tracing::warn!("a picture could not be asked for: {error:#}");
+        tracing::warn!("a download could not be asked for: {error:#}");
         NotOpened::Broken
     })
 }
@@ -95,7 +117,7 @@ async fn read_all(
     let mut part = vec![0; BYTES_READ_AT_ONCE];
     loop {
         let read = body.read(&mut part).await.map_err(|error| {
-            tracing::warn!("a picture stopped halfway: {error}");
+            tracing::warn!("a download stopped halfway: {error}");
             NotOpened::Broken
         })?;
         if read == 0 {

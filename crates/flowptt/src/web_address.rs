@@ -31,6 +31,10 @@ impl WebLink {
     }
 }
 
+pub fn names_only_a_host(url: &Url) -> bool {
+    url.port().is_none() && url.username().is_empty() && url.password().is_none()
+}
+
 pub fn addresses_in_text(text: &str) -> Vec<Range<usize>> {
     let mut found = Vec::new();
     let mut from = 0;

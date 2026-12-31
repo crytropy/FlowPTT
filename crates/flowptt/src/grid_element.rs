@@ -9,6 +9,7 @@ use gpui::{
 };
 
 use crate::article_page::ROWS_OF_TEXT;
+use crate::article_pictures::Placed;
 use crate::grid_placement::GridPlacement;
 use crate::grid_view::GridView;
 use crate::link_mark::LinkMark;
@@ -18,7 +19,6 @@ use crate::mouse_selection::{HIGHLIGHT_RGBA, follow_the_mouse};
 use crate::paint_plan::{
     PaintPlan, PaintedShape, PixelRect, PlacedCharacter, RoundedCorner, Shape, TextRun, Visible,
 };
-use crate::picture_element::PlacedPicture;
 use crate::web_address::WebLink;
 
 const CIRCLE_BEZIER_RATIO: f32 = 0.552_284_8;
@@ -39,25 +39,22 @@ impl GridElement {
 }
 
 impl GridElement {
-    fn prepaint_pictures(
+    fn prepaint_previews(
         &self,
-        placed: Vec<PlacedPicture>,
+        placed: Vec<Placed>,
         text_area: Bounds<Pixels>,
         window: &mut Window,
         cx: &mut App,
     ) -> Vec<AnyElement> {
-        let addresses: Vec<_> = placed
-            .iter()
-            .map(|picture| picture.preview.address.clone())
-            .collect();
+        let addresses: Vec<_> = placed.iter().flat_map(Placed::pictures).collect();
         let store = self.typed_into.read(cx).pictures().clone();
         store.update(cx, |store, cx| store.are_in_sight(&addresses, cx));
         window.with_content_mask(Some(ContentMask { bounds: text_area }), |window| {
             placed
                 .into_iter()
-                .filter_map(|picture| {
-                    let Bounds { origin, size } = picture.bounds;
-                    let mut element = picture.into_element(self.typed_into.clone())?;
+                .filter_map(|preview| {
+                    let Bounds { origin, size } = preview.bounds();
+                    let mut element = preview.into_element(self.typed_into.clone())?;
                     element.prepaint_as_root(
                         origin,
                         size.map(AvailableSpace::Definite),
@@ -222,7 +219,7 @@ impl Element for GridElement {
                 ]
             }
         };
-        let placed = view.pictures_in_sight(placement, cx);
+        let placed = view.previews_in_sight(placement, cx);
         let hitbox = window.insert_hitbox(bounds, HitboxBehavior::Normal);
         let links = link_areas
             .into_iter()
@@ -231,7 +228,7 @@ impl Element for GridElement {
         PreparedGrid {
             placement,
             parts,
-            pictures: self.prepaint_pictures(placed, text_area, window, cx),
+            pictures: self.prepaint_previews(placed, text_area, window, cx),
             text_area,
             hitbox,
             links,

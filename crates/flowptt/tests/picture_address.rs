@@ -1,9 +1,20 @@
-use flowptt::picture_address::{Preview, previews_in};
+use flowptt::picture_address::{PictureAddress, PicturePreview, Preview, previews_in};
+
+fn picture(preview: &Preview) -> &PicturePreview {
+    let Preview::Picture(picture) = preview else {
+        panic!("{preview:?} is not a picture");
+    };
+    picture
+}
+
+fn address_of_the_first(text: &str) -> PictureAddress {
+    picture(&previews_in(text, false)[0]).address.clone()
+}
 
 fn addresses(text: &str) -> Vec<String> {
     previews_in(text, false)
         .iter()
-        .map(|preview| preview.address.as_str().to_owned())
+        .map(|preview| picture(preview).address.as_str().to_owned())
         .collect()
 }
 
@@ -82,7 +93,6 @@ fn nothing_else_is_opened() {
         "https://i.meee.com.tw/w69IWMT",
         "https://urusai.cc/0iPEr.jpeg",
         "https://l.urusai.cc/9X8Sq",
-        "https://x.com/somebody/status/123",
         "https://pbs.twimg.com/profile_images/1/a.jpg",
         "https://video.twimg.com/media/a.mp4",
         "https://pbs.twimg.com/media/a.mp4",
@@ -134,7 +144,7 @@ fn an_address_cut_in_two_rows_is_not_opened() {
     let opened: Vec<_> = previews_in(first_row, true);
     assert_eq!(opened.len(), 1);
     assert_eq!(
-        opened[0].address.as_str(),
+        picture(&opened[0]).address.as_str(),
         "https://i.imgur.com/aaaaaaa.jpg"
     );
     assert_eq!(previews_in("https://imgur.com/bbbbbbb", true), []);
@@ -142,9 +152,7 @@ fn an_address_cut_in_two_rows_is_not_opened() {
 
 #[test]
 fn a_redirect_is_followed_only_to_a_listed_host() {
-    let address = previews_in("https://meee.com.tw/w69IWMT.jpg", false)
-        .remove(0)
-        .address;
+    let address = address_of_the_first("https://meee.com.tw/w69IWMT.jpg");
     let goes_to = |location: &str| {
         address
             .redirected_to(location)
@@ -187,7 +195,8 @@ fn a_video_on_youtube_shows_its_thumbnail_and_leads_to_the_address_as_written() 
         format!("https://www.youtube.com/shorts/{NAME}"),
         format!("https://www.youtube.com/live/{NAME}?feature=share"),
     ] {
-        let Preview { address, video } = previews_in(&written, false).remove(0);
+        let preview = previews_in(&written, false).remove(0);
+        let PicturePreview { address, video } = picture(&preview);
         let large = format!("https://i.ytimg.com/vi/{NAME}/hq720.jpg");
         assert_eq!(address.as_str(), large, "{written}");
         assert_eq!(video.as_deref(), Some(written.as_str()));

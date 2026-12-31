@@ -42,6 +42,7 @@ pub struct PictureSettings {
     pub signature: PictureSize,
     pub comments: PictureSize,
     pub animate: bool,
+    pub posts_on_x: bool,
 }
 
 impl Default for PictureSettings {
@@ -51,6 +52,7 @@ impl Default for PictureSettings {
             signature: PictureSize::Off,
             comments: PictureSize::Small,
             animate: true,
+            posts_on_x: false,
         }
     }
 }

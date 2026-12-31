@@ -1,23 +1,31 @@
-use std::collections::{BTreeMap, HashMap};
+use std::{
+    collections::{BTreeMap, HashMap},
+    sync::Arc,
+};
 
-use gpui::{App, AppContext, Context, Entity};
+use gpui::{AnyElement, App, AppContext, Bounds, Context, Entity, Pixels, RenderImage};
 
 use crate::{
     article_page::ROWS_OF_TEXT,
     grid_placement::GridPlacement,
+    grid_view::GridView,
     link_mark::LinkMark,
     long_page::{Link, LongPage},
     paint_plan::{CellMetrics, PixelRect},
-    picture_address::{PictureAddress, Preview},
+    picture_address::{PictureAddress, PicturePreview, Preview},
     picture_element::{PlacedPicture, Shown},
     picture_size::{PictureSize, PixelSize},
     picture_store::{PictureStore, Seen},
     settings::PictureSettings,
     web_address::WebLink,
+    x_post_card::XPostCard,
+    x_post_element::PlacedPost,
+    x_post_store::XPostStore,
 };
 
 pub struct ArticlePictures {
     store: Entity<PictureStore>,
+    posts: Entity<XPostStore>,
     settings: PictureSettings,
     opened: Vec<OpenedLink>,
     article: Option<usize>,
@@ -27,6 +35,35 @@ pub struct ArticlePictures {
 struct OpenedLink {
     link: Link,
     size: PictureSize,
+    card: Option<Arc<XPostCard>>,
+}
+
+pub enum Placed {
+    Picture(PlacedPicture),
+    Post(PlacedPost),
+}
+
+impl Placed {
+    pub fn bounds(&self) -> Bounds<Pixels> {
+        match self {
+            Self::Picture(picture) => picture.bounds,
+            Self::Post(post) => post.bounds,
+        }
+    }
+
+    pub fn pictures(&self) -> Vec<PictureAddress> {
+        match self {
+            Self::Picture(picture) => vec![picture.preview.address.clone()],
+            Self::Post(post) => post.card.pictures().map(|(address, _)| address).collect(),
+        }
+    }
+
+    pub fn into_element(self, grid: Entity<GridView>) -> Option<AnyElement> {
+        match self {
+            Self::Picture(picture) => picture.into_element(grid),
+            Self::Post(post) => Some(post.into_element(grid)),
+        }
+    }
 }
 
 struct Drawn {
@@ -35,13 +72,11 @@ struct Drawn {
     shown: Shown,
 }
 
-impl OpenedLink {
-    fn room(&self, metrics: CellMetrics) -> Option<PixelSize> {
-        room_for(&self.link.preview, self.size, metrics)
-    }
-}
-
-fn room_for(preview: &Preview, size: PictureSize, metrics: CellMetrics) -> Option<PixelSize> {
+fn room_for(
+    preview: &PicturePreview,
+    size: PictureSize,
+    metrics: CellMetrics,
+) -> Option<PixelSize> {
     if preview.video.is_some() {
         size.room_for_a_video(metrics)
     } else {
@@ -53,11 +88,16 @@ impl ArticlePictures {
     pub fn new(cx: &mut App) -> Self {
         Self {
             store: cx.new(|_| PictureStore::default()),
+            posts: cx.new(|_| XPostStore::default()),
             settings: PictureSettings::default(),
             opened: Vec::new(),
             article: None,
             metrics: None,
         }
+    }
+
+    pub fn posts(&self) -> &Entity<XPostStore> {
+        &self.posts
     }
 
     pub fn store(&self) -> &Entity<PictureStore> {
@@ -84,26 +124,57 @@ impl ArticlePictures {
         if self.article != number {
             self.article = number;
             self.opened.clear();
+            self.posts.update(cx, |store, cx| store.want_only(&[], cx));
         }
-        let mut sizes: HashMap<(usize, PictureAddress), PictureSize> = self
+        let mut sizes: HashMap<(usize, Preview), PictureSize> = self
             .opened
             .drain(..)
-            .map(|opened| ((opened.link.row, opened.link.preview.address), opened.size))
+            .map(|opened| ((opened.link.row, opened.link.preview), opened.size))
             .collect();
         let links = article.map_or_else(Vec::new, |(_, long)| long.links());
-        let mut wanted = Vec::new();
         for link in links {
             let size = sizes
-                .remove(&(link.row, link.preview.address.clone()))
+                .remove(&(link.row, link.preview.clone()))
                 .unwrap_or_else(|| self.settings.size_in(link.section));
-            let Some(room) = self
-                .metrics
-                .and_then(|metrics| room_for(&link.preview, size, metrics))
-            else {
-                continue;
-            };
-            wanted.push((link.preview.address.clone(), room));
-            self.opened.push(OpenedLink { link, size });
+            let is_a_post = link.preview.post().is_some();
+            if size != PictureSize::Off && (self.settings.posts_on_x || !is_a_post) {
+                self.opened.push(OpenedLink {
+                    link,
+                    size,
+                    card: None,
+                });
+            }
+        }
+        let posts: Vec<_> = self
+            .opened
+            .iter()
+            .filter_map(|opened| Some(opened.link.preview.post()?.id.clone()))
+            .collect();
+        self.posts
+            .update(cx, |store, cx| store.want_only(&posts, cx));
+        self.want_pictures(cx);
+    }
+
+    fn want_pictures<V>(&mut self, cx: &mut Context<V>) {
+        let Some(metrics) = self.metrics else {
+            return;
+        };
+        let mut wanted = Vec::new();
+        for opened in &mut self.opened {
+            match &opened.link.preview {
+                Preview::Picture(picture) => {
+                    let room = room_for(picture, opened.size, metrics);
+                    wanted.extend(room.map(|room| (picture.address.clone(), room)));
+                }
+                Preview::Post(post) => {
+                    let post = self.posts.read(cx).post(&post.id);
+                    let card = post.and_then(|post| {
+                        XPostCard::laid_out(post, opened.size, metrics, cx.text_system())
+                    });
+                    opened.card = card.map(Arc::new);
+                    wanted.extend(opened.card.iter().flat_map(|card| card.pictures()));
+                }
+            }
         }
         self.store
             .update(cx, |store, cx| store.want_only(&wanted, cx));
@@ -117,7 +188,10 @@ impl ArticlePictures {
             })
         };
         match Preview::of(&link.address) {
-            Some(preview) if is_open(&preview) => self.store.read(cx).mark(&preview.address),
+            Some(preview) if is_open(&preview) => match &preview {
+                Preview::Picture(picture) => self.store.read(cx).mark(&picture.address),
+                Preview::Post(post) => self.posts.read(cx).mark(&post.id),
+            },
             _ => LinkMark::Plain,
         }
     }
@@ -128,7 +202,7 @@ impl ArticlePictures {
             return below;
         };
         for opened in &self.opened {
-            let rows = self.drawn(opened, metrics, cx).rows;
+            let rows = self.rows_of(opened, metrics, cx);
             if rows > 0 {
                 *below.entry(opened.link.row).or_insert(0) += rows;
             }
@@ -142,7 +216,7 @@ impl ArticlePictures {
         top: f64,
         placement: GridPlacement,
         cx: &App,
-    ) -> Vec<PlacedPicture> {
+    ) -> Vec<Placed> {
         let metrics = placement.metrics;
         let mut placed = Vec::new();
         let mut last_row = None;
@@ -152,30 +226,92 @@ impl ArticlePictures {
             if last_row.replace(row) != Some(row) {
                 rows_above = 0;
             }
-            let Drawn { size, rows, shown } = self.drawn(opened, metrics, cx);
+            let rows = self.rows_of(opened, metrics, cx);
             let first = (long.height_down_to(row) + 1 + rows_above) as f64 - top;
             rows_above += rows;
             if rows == 0 || first + rows as f64 <= 0.0 || first >= ROWS_OF_TEXT as f64 {
                 continue;
             }
-            let bounds = placement.bounds(PixelRect {
-                x: (metrics.grid_width() - size.width as i32) / 2,
-                y: (first * f64::from(metrics.line_height)).round() as i32,
-                width: size.width as i32,
-                height: size.height as i32,
-            });
-            placed.push(PlacedPicture {
-                order,
-                preview: opened.link.preview.clone(),
-                line_height: placement.length(metrics.line_height),
-                bounds,
-                shown,
-            });
+            let y = (first * f64::from(metrics.line_height)).round() as i32;
+            match (&opened.link.preview, &opened.card) {
+                (Preview::Picture(preview), _) => {
+                    let Drawn { size, shown, .. } = self.drawn(preview, opened.size, metrics, cx);
+                    let bounds = placement.bounds(PixelRect {
+                        x: (metrics.grid_width() - size.width as i32) / 2,
+                        y,
+                        width: size.width as i32,
+                        height: size.height as i32,
+                    });
+                    placed.push(Placed::Picture(PlacedPicture {
+                        order,
+                        preview: preview.clone(),
+                        line_height: placement.length(metrics.line_height),
+                        bounds,
+                        shown,
+                    }));
+                }
+                (Preview::Post(preview), Some(card)) => {
+                    let bounds = placement.bounds(PixelRect {
+                        x: 0,
+                        y,
+                        width: metrics.grid_width(),
+                        height: rows as i32 * metrics.line_height,
+                    });
+                    let avatar = card.post.avatar.as_ref();
+                    placed.push(Placed::Post(PlacedPost {
+                        order,
+                        address: preview.address.clone(),
+                        card: card.clone(),
+                        placement,
+                        bounds,
+                        avatar: avatar.and_then(|address| self.image(address, cx)),
+                        tiles: card
+                            .tiles
+                            .iter()
+                            .map(|tile| self.shown(&tile.picture, cx))
+                            .collect(),
+                    }));
+                }
+                (Preview::Post(_), None) => {}
+            }
         }
         placed
     }
 
-    fn drawn(&self, opened: &OpenedLink, metrics: CellMetrics, cx: &App) -> Drawn {
+    fn image(&self, address: &PictureAddress, cx: &App) -> Option<Arc<RenderImage>> {
+        match self.store.read(cx).see(address) {
+            Seen::Picture { image, .. } => Some(image.clone()),
+            _ => None,
+        }
+    }
+
+    fn shown(&self, address: &PictureAddress, cx: &App) -> Shown {
+        match self.store.read(cx).see(address) {
+            Seen::NotYet | Seen::WithoutItsPicture { .. } => Shown::Nothing,
+            Seen::Picture { image, .. } => Shown::Picture {
+                image: image.clone(),
+                percent: 100,
+            },
+            Seen::TooLarge => Shown::TooLarge,
+            Seen::FarTooLarge => Shown::FarTooLarge,
+            Seen::Broken => Shown::Broken,
+        }
+    }
+
+    fn rows_of(&self, opened: &OpenedLink, metrics: CellMetrics, cx: &App) -> usize {
+        match &opened.link.preview {
+            Preview::Picture(picture) => self.drawn(picture, opened.size, metrics, cx).rows,
+            Preview::Post(_) => opened.card.as_ref().map_or(0, |card| card.rows),
+        }
+    }
+
+    fn drawn(
+        &self,
+        preview: &PicturePreview,
+        size: PictureSize,
+        metrics: CellMetrics,
+        cx: &App,
+    ) -> Drawn {
         let whole_row = PixelSize {
             width: metrics.grid_width() as u32,
             height: metrics.line_height as u32,
@@ -185,16 +321,17 @@ impl ArticlePictures {
             rows: 1,
             shown,
         };
+        let room = room_for(preview, size, metrics);
         let picture = |original: PixelSize| {
-            let size = match opened.room(metrics) {
-                Some(room) if opened.link.preview.video.is_some() => original.fitted_into(room),
+            let size = match room {
+                Some(room) if preview.video.is_some() => original.fitted_into(room),
                 Some(room) => original.shrunk_into(room),
                 None => whole_row,
             };
             let rows = size.height.div_ceil(whole_row.height) as usize;
             (size, rows)
         };
-        match self.store.read(cx).see(&opened.link.preview.address) {
+        match self.store.read(cx).see(&preview.address) {
             Seen::NotYet => Drawn {
                 size: PixelSize::default(),
                 rows: 0,

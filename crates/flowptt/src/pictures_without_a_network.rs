@@ -2,10 +2,14 @@ use std::{io::Cursor, sync::Arc};
 
 use futures::future::BoxFuture;
 use gpui::http_client::{AsyncBody, HttpClient, Request, Response, Url, http::HeaderValue};
+use serde_json::json;
+
 use image::{
     Delay, Frame, ImageFormat, Rgb, RgbImage, Rgba, RgbaImage,
     codecs::gif::{GifEncoder, Repeat},
 };
+
+use crate::x_post::HOST_OF_ANSWERS;
 
 const SIDE: u32 = 900;
 const GIF_SIZE: (u32, u32) = (600, 290);
@@ -44,6 +48,11 @@ impl HttpClient for PicturesWithoutANetwork {
     ) -> BoxFuture<'static, gpui::Result<Response<AsyncBody>>> {
         let file = self.file.clone();
         Box::pin(async move {
+            let asked_for = request.uri();
+            if asked_for.host() == Some(HOST_OF_ANSWERS) {
+                let post = post_made_from(asked_for.path());
+                return Ok(Response::new(AsyncBody::from(post)));
+            }
             let file = match file {
                 Some(file) => file.to_vec(),
                 None if request.uri().path().ends_with(".gif") => gif()?,
@@ -52,6 +61,49 @@ impl HttpClient for PicturesWithoutANetwork {
             Ok(Response::new(AsyncBody::from(file)))
         })
     }
+}
+
+fn post_made_from(path: &str) -> Vec<u8> {
+    let id = path.split('/').nth(3).unwrap_or_default();
+    let kind = id.bytes().last().unwrap_or(b'0');
+    let photo = |name: usize| {
+        json!({
+            "type": "photo",
+            "url": format!("https://pbs.twimg.com/media/{id}{name}.jpg"),
+            "width": 1600,
+            "height": 900
+        })
+    };
+    let media = match kind {
+        b'1'..=b'4' => (1..=usize::from(kind - b'0')).map(photo).collect(),
+        b'5' => vec![json!({
+            "type": "video",
+            "thumbnail_url": format!("https://pbs.twimg.com/amplify_video_thumb/{id}/img/a.jpg"),
+            "duration": 41.041,
+            "width": 1920,
+            "height": 1080
+        })],
+        _ => vec![],
+    };
+    let text = match kind {
+        b'9' => "一段很長的內文，用來看折行和截斷。The quick brown fox jumps over the lazy dog. "
+            .repeat(20),
+        _ => "年末のご挨拶。\n\n今年也謝謝大家 🎉 Happy new year!".to_owned(),
+    };
+    json!({"code": 200, "tweet": {
+        "text": text,
+        "created_timestamp": 1_798_727_440,
+        "views": 59450,
+        "author": {
+            "name": "路人甲／Somebody",
+            "screen_name": "somebody",
+            "avatar_url": format!("https://pbs.twimg.com/profile_images/{id}/a_200x200.jpg"),
+            "verification": {"verified": true}
+        },
+        "media": {"all": media}
+    }})
+    .to_string()
+    .into_bytes()
 }
 
 fn picture_made_from(address: &str) -> gpui::Result<Vec<u8>> {
