@@ -3,10 +3,10 @@
 mod flowptt_on_the_desktop;
 
 use std::collections::BTreeMap;
-use std::fs::{self, File};
-use std::io::{Read, Seek, SeekFrom};
+use std::fs;
+use std::io::Read;
 use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use windows::Win32::Foundation::{HANDLE, HWND};
 use windows::Win32::System::ProcessStatus::EnumProcesses;
@@ -31,7 +31,6 @@ use flowptt_on_the_desktop::{
 const MOST_PROCESSES: usize = 16_384;
 const LONGEST_PATH: usize = 32_768;
 const MILLISECONDS_TO_END: u32 = 10_000;
-const LONGEST_MARK_OF_A_VERSION: u64 = 16;
 const OLD_VERSION: &[u8] = b"replaced before";
 const OLDER: &[u8] = b"an older one";
 const NEWER: &[u8] = b"a newer one";
@@ -171,18 +170,6 @@ fn program_of(process: u32) -> Option<PathBuf> {
     Some(String::from_utf16(&path[..length as usize]).ok()?.into())
 }
 
-fn ending_of(path: &Path) -> Vec<u8> {
-    let mut file = File::open(path).unwrap();
-    let length = file.metadata().unwrap().len();
-    file.seek(SeekFrom::Start(
-        length.saturating_sub(LONGEST_MARK_OF_A_VERSION),
-    ))
-    .unwrap();
-    let mut ending = Vec::new();
-    file.read_to_end(&mut ending).unwrap();
-    ending
-}
-
 #[cfg(not(feature = "published-build"))]
 #[test]
 fn a_development_build_swaps_and_deletes_nothing() {
@@ -207,8 +194,10 @@ fn a_development_build_swaps_and_deletes_nothing() {
 
 #[cfg(feature = "published-build")]
 mod a_published_build {
-    use std::io;
+    use std::fs::File;
+    use std::io::{self, Seek, SeekFrom};
     use std::os::windows::fs::OpenOptionsExt;
+    use std::path::Path;
     use std::process::{Command, Stdio};
     use std::time::{Duration, Instant};
 
@@ -232,6 +221,7 @@ mod a_published_build {
     use flowptt::updates_without_a_network::DOWNLOADED_VERSION;
     use flowptt_on_the_desktop::assert_ends_without_a_window;
 
+    const LONGEST_MARK_OF_A_VERSION: u64 = 16;
     const NEWEST: &[u8] = b"the newest one";
     const EVERYONE_MAY_NOT_ADD_OR_REMOVE_FILES: &str = "*S-1-1-0:(WD,AD,DC)";
     const EVERYONE: &str = "*S-1-1-0";
@@ -374,6 +364,18 @@ mod a_published_build {
             )
         }
         .unwrap();
+    }
+
+    fn ending_of(path: &Path) -> Vec<u8> {
+        let mut file = File::open(path).unwrap();
+        let length = file.metadata().unwrap().len();
+        file.seek(SeekFrom::Start(
+            length.saturating_sub(LONGEST_MARK_OF_A_VERSION),
+        ))
+        .unwrap();
+        let mut ending = Vec::new();
+        file.read_to_end(&mut ending).unwrap();
+        ending
     }
 
     fn newer_program() -> impl Read {
