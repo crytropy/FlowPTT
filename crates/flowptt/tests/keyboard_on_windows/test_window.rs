@@ -21,10 +21,11 @@ use windows::Win32::UI::Input::Ime::{
 };
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     ActivateKeyboardLayout, GetFocus, GetKeyboardLayout, HKL, INPUT, INPUT_0, INPUT_KEYBOARD,
-    KEYBD_EVENT_FLAGS, KEYBDINPUT, KEYEVENTF_EXTENDEDKEY, KEYEVENTF_KEYUP, KLF_NOTELLSHELL,
-    KLF_SETFORPROCESS, LoadKeyboardLayoutW, MAPVK_VK_TO_VSC, MapVirtualKeyW, SendInput,
-    SetKeyboardState, UnloadKeyboardLayout, VIRTUAL_KEY, VK_CAPITAL, VK_CONTROL, VK_DOWN, VK_END,
-    VK_HOME, VK_LCONTROL, VK_LEFT, VK_MENU, VK_NEXT, VK_PRIOR, VK_RIGHT, VK_RMENU, VK_UP,
+    INPUT_MOUSE, KEYBD_EVENT_FLAGS, KEYBDINPUT, KEYEVENTF_EXTENDEDKEY, KEYEVENTF_KEYUP,
+    KLF_NOTELLSHELL, KLF_SETFORPROCESS, LoadKeyboardLayoutW, MAPVK_VK_TO_VSC, MapVirtualKeyW,
+    SendInput, SetKeyboardState, UnloadKeyboardLayout, VIRTUAL_KEY, VK_CAPITAL, VK_CONTROL,
+    VK_DOWN, VK_END, VK_HOME, VK_LCONTROL, VK_LEFT, VK_MENU, VK_NEXT, VK_PRIOR, VK_RIGHT, VK_RMENU,
+    VK_UP,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     GetForegroundWindow, MSG, PM_NOREMOVE, PeekMessageW, PostMessageW, SetForegroundWindow,
@@ -94,6 +95,7 @@ impl TestWindow {
         let window = Self::open(true, cx, build).await;
         wait_until("window in front with the keyboard", cx, |_| {
             if !window.is_in_front() {
+                count_as_the_program_with_the_last_input();
                 let _ = unsafe { SetForegroundWindow(window.win32) };
             }
             window.is_in_front() && unsafe { GetFocus() } == window.win32
@@ -287,6 +289,15 @@ pub async fn assert_bursts_keep_their_order(
         expected.escape_ascii(),
         out_of_order.join("\n")
     );
+}
+
+fn count_as_the_program_with_the_last_input() {
+    let mouse_that_stays_where_it_is = INPUT {
+        r#type: INPUT_MOUSE,
+        ..Default::default()
+    };
+    let accepted = unsafe { SendInput(&[mouse_that_stays_where_it_is], size_of::<INPUT>() as i32) };
+    assert_eq!(accepted, 1, "Windows refused the input");
 }
 
 fn key_event(key: VIRTUAL_KEY, flags: KEYBD_EVENT_FLAGS) -> INPUT {
