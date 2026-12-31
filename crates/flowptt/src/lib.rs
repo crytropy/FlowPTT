@@ -77,6 +77,7 @@ pub mod start_up;
 mod status_bar;
 #[cfg(windows)]
 mod system_menu;
+pub mod this_build;
 pub mod titled_window;
 pub mod typing_trial;
 pub mod upstream;

@@ -152,6 +152,14 @@ impl<'a> Program<'a> {
         })
     }
 
+    fn texts(&mut self) -> Vec<String> {
+        self.draw();
+        self.cx.update(|window, _| {
+            let texts = gpui_kit::base::test_support::texts(window);
+            texts.iter().map(|text| text.text().to_owned()).collect()
+        })
+    }
+
     fn settings(&self) -> Settings {
         self.store
             .read_with(self.cx, |store, _| store.settings().clone())
@@ -249,6 +257,24 @@ fn live_mode_has_a_page_of_its_own(cx: &mut TestAppContext) {
         .grid
         .read_with(program.cx, |grid, _| *grid.live_settings());
     assert_eq!(used, chosen);
+}
+
+#[gpui::test]
+fn the_last_page_tells_the_version_and_whether_this_build_updates_itself(cx: &mut TestAppContext) {
+    let mut program = Program::start(cx);
+    program.open_settings();
+    let pages = ["外觀", "連線", "圖片", "實況", "程式更新"];
+    let mut labels = program.labels();
+    labels.retain(|label| pages.contains(&label.as_str()));
+    assert_eq!(labels, pages);
+
+    program.click("程式更新");
+    let texts = program.texts();
+    let version = concat!("v", env!("CARGO_PKG_VERSION"));
+    assert!(texts.iter().any(|text| text == version), "{texts:?}");
+    let says_it_does_not = texts.iter().any(|text| text == "開發版本，不會自己更新");
+    let is_published = cfg!(feature = "published-build");
+    assert_eq!(says_it_does_not, !is_published, "{texts:?}");
 }
 
 #[gpui::test]

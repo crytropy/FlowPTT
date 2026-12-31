@@ -6,6 +6,7 @@ use gpui_kit::component::{
     Sizable, WindowExt,
     alert::Alert,
     button::Button,
+    label::Label,
     setting::{
         NumberFieldOptions, SelectIndex, SettingField, SettingGroup, SettingItem, SettingPage,
         Settings as SettingsView,
@@ -23,6 +24,7 @@ use crate::{
     settings::{FontSettings, SECONDS_BETWEEN_UPDATES, Settings},
     settings_store::{BROKEN_FILE, Problem, SettingsStore},
     site_list::{ConnectTo, SiteList},
+    this_build,
 };
 
 pub const SETTINGS_BUTTON: &str = "settings";
@@ -40,6 +42,7 @@ const FONT_SIZES: [u16; 12] = [12, 14, 16, 18, 20, 22, 24, 28, 32, 36, 40, 48];
 pub enum FirstShown {
     Appearance,
     Sites,
+    ProgramUpdate = 4,
 }
 
 #[derive(Clone)]
@@ -318,6 +321,18 @@ impl SettingsPage {
             )
     }
 
+    fn program_update(&self) -> SettingPage {
+        let version = SettingGroup::new().title("版本").item(SettingItem::new(
+            "目前版本",
+            SettingField::render(|_, _, _| Label::new(format!("v{}", this_build::VERSION))),
+        ));
+        SettingPage::new("程式更新").group(if this_build::is_published() {
+            version
+        } else {
+            version.description("開發版本，不會自己更新")
+        })
+    }
+
     fn seconds_between_updates(&self) -> SettingField<f64> {
         let (shown, changed) = (self.store.clone(), self.store.clone());
         let seconds = |settings: &Settings| f64::from(settings.live.seconds_between_updates);
@@ -408,7 +423,8 @@ impl Render for SettingsPage {
                         .page(self.appearance(cx))
                         .page(self.connection())
                         .page(self.pictures())
-                        .page(self.live_mode(cx)),
+                        .page(self.live_mode(cx))
+                        .page(self.program_update()),
                 ),
             )
     }

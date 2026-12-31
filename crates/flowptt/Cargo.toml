@@ -57,6 +57,7 @@ performance = [
     "bbs-net/replay",
     "dep:anyhow",
 ]
+published-build = []
 screenshot = [
     "bbs-net/replay",
     "dep:anyhow",
