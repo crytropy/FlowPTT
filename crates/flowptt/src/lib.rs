@@ -65,6 +65,7 @@ pub mod picture_store;
 #[cfg(any(feature = "performance", feature = "screenshot"))]
 pub mod pictures_without_a_network;
 pub mod program_update;
+pub mod release_zip;
 #[cfg(feature = "screenshot")]
 pub mod screenshot;
 pub mod session;

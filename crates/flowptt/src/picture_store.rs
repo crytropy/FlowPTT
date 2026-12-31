@@ -441,7 +441,7 @@ impl PictureStore {
                     State::TooLarge
                 }
                 Err(NotOpened::TooLarge) => State::FarTooLarge,
-                Err(NotOpened::Broken) => State::Broken,
+                Err(NotOpened::Broken | NotOpened::TimedOut) => State::Broken,
             };
             self.draw_again(address, cx);
         }

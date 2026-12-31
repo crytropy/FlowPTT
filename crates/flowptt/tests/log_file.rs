@@ -8,6 +8,7 @@ use bbs_net::recording::{Chunk, Recording};
 use bbs_net::test_support::{FakeServer, endpoint_at};
 use bbs_net::{ConnectOptions, Endpoint};
 use flowptt::destination::Destination;
+use flowptt::exe_swap::ExeSwap;
 use flowptt::live_window::{LiveWindow, SEND_PASSWORD_BUTTON};
 use flowptt::log_file;
 use flowptt::passwords::{Password, Passwords};
@@ -17,7 +18,8 @@ use flowptt::session::{ConnectionStatus, Session};
 use flowptt::settings::Settings;
 use flowptt::settings_store::SettingsStore;
 use flowptt::site::Site;
-use gpui::http_client::{AsyncBody, FakeHttpClient, Response};
+use flowptt::this_build;
+use gpui::http_client::{AsyncBody, FakeHttpClient, HttpClient, Response};
 use gpui::{AppContext, Entity, EntityInputHandler, Modifiers, TestAppContext};
 
 const TIMEOUT: Duration = Duration::from_secs(10);
@@ -163,6 +165,18 @@ fn log_in_automatically(cx: &mut TestAppContext) {
     server.wait_for_upstream(|bytes| bytes == b"batterystaple\rcorrecthorse\r", TIMEOUT);
 }
 
+fn check_for_a_new_version(client: Arc<dyn HttpClient>, cx: &mut TestAppContext) {
+    let folder = tempfile::tempdir().unwrap();
+    let place = ExeSwap::new(
+        folder.path().join("flowptt.exe"),
+        this_build::version(),
+        folder.path().join("waiting-exe.toml"),
+    );
+    let update = cx.new(|_| ProgramUpdate::of_a_build(true, false, client, Some(place)));
+    update.update(cx, |update, cx| update.check(cx));
+    cx.run_until_parked();
+}
+
 fn fail_to_check_for_a_new_version(cx: &mut TestAppContext) {
     for location in ["https://example.invalid/latest", ""] {
         let client = FakeHttpClient::create(move |_| async move {
@@ -171,15 +185,42 @@ fn fail_to_check_for_a_new_version(cx: &mut TestAppContext) {
                 .header("location", location)
                 .body(AsyncBody::empty())?)
         });
-        let update = cx.new(|_| ProgramUpdate::of_a_build(true, false, client));
-        update.update(cx, |update, cx| update.check(cx));
-        cx.run_until_parked();
+        check_for_a_new_version(client, cx);
     }
     let client =
         FakeHttpClient::create(|_| async { Err(std::io::Error::other("dns error").into()) });
-    let update = cx.new(|_| ProgramUpdate::of_a_build(true, false, client));
-    update.update(cx, |update, cx| update.check(cx));
-    cx.run_until_parked();
+    check_for_a_new_version(client, cx);
+}
+
+fn fail_to_download_a_new_version(cx: &mut TestAppContext) {
+    let zip = "https://github.com/crytropy/FlowPTT/releases/download/v99.0.0/FlowPTT-v99.0.0-windows-x64.zip";
+    for last in [(302, "https://example.invalid/zip"), (200, ""), (500, "")] {
+        let client = FakeHttpClient::create(move |request| async move {
+            let answer = Response::builder();
+            Ok(match request.uri().host() {
+                Some("api.github.com") => answer.body(AsyncBody::from(format!(
+                    r#"{{"tag_name": "v99.0.0", "assets": [{{
+                        "name": "FlowPTT-v99.0.0-windows-x64.zip",
+                        "browser_download_url": "{zip}",
+                        "digest": "sha256:{}"
+                    }}]}}"#,
+                    "0".repeat(64)
+                ))),
+                Some("github.com") => answer
+                    .status(302)
+                    .header(
+                        "location",
+                        "https://release-assets.githubusercontent.com/1?sig=signed-for-you",
+                    )
+                    .body(AsyncBody::empty()),
+                _ => answer
+                    .status(last.0)
+                    .header("location", last.1)
+                    .body(AsyncBody::from("another file")),
+            }?)
+        });
+        check_for_a_new_version(client, cx);
+    }
 }
 
 fn type_before_the_hang_up_shows(session: &Entity<Session>, log: &Path, cx: &mut TestAppContext) {
@@ -257,6 +298,7 @@ fn the_log_holds_errors_but_no_password_and_no_screen_content(cx: &mut TestAppCo
     send_a_saved_password(cx);
     log_in_automatically(cx);
     fail_to_check_for_a_new_version(cx);
+    fail_to_download_a_new_version(cx);
     panic_quoting_the_screen();
     let usual_panic_output = std::mem::take(&mut *usual_panic_output.lock().unwrap());
     assert_eq!(usual_panic_output.message, "cannot draw private-mail");
@@ -274,6 +316,9 @@ fn the_log_holds_errors_but_no_password_and_no_screen_content(cx: &mut TestAppCo
         "403 Forbidden",
         "could not check for a new version: Redirected",
         "could not check for a new version: NotReached",
+        "could not download 99.0.0: NoAnswer(Redirected)",
+        "could not download 99.0.0: Different",
+        "could not download 99.0.0: NoAnswer(Refused)",
         "device lost",
         "remembered its SSH host key",
         "draws-the-page",
@@ -306,6 +351,8 @@ fn the_log_holds_errors_but_no_password_and_no_screen_content(cx: &mut TestAppCo
         "chatty",
         "unvetted",
         "github.com",
+        "githubusercontent",
+        "signed-for-you",
         "example.invalid",
         "https:",
     ] {

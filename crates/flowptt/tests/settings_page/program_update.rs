@@ -4,8 +4,8 @@ use std::sync::{
 };
 
 use flowptt::{
-    program_update::{CheckFailed, ProgramUpdate},
-    settings_page::CHECK_FOR_UPDATES_BUTTON,
+    program_update::{CheckFailed, DownloadFailed, NoAnswer, ProgramUpdate},
+    settings_page::{CHECK_FOR_UPDATES_BUTTON, RELEASES_LINK},
     updates_without_a_network::{UpdatesWithoutANetwork, made_up_release},
 };
 use gpui::{TestAppContext, http_client::FakeHttpClient};
@@ -38,6 +38,19 @@ impl Program<'_> {
         button.disabled() != Some(true)
     }
 
+    fn shows_the_releases_link(&mut self) -> bool {
+        self.draw();
+        self.cx
+            .update(|window, _| window.try_find(RELEASES_LINK).is_some())
+    }
+
+    fn close_the_page(&mut self) {
+        self.press("escape");
+        std::thread::sleep(std::time::Duration::from_millis(400));
+        self.draw();
+        assert!(!self.dialogs_open());
+    }
+
     fn dialogs_open(&mut self) -> bool {
         self.cx.update(|window, cx| window.has_active_dialog(cx))
     }
@@ -50,10 +63,9 @@ fn the_button_checks_and_the_line_beside_it_tells_how_it_went(cx: &mut TestAppCo
     let mut program = Program::start_updating(update, cx);
     program.open_program_update();
     program.assert_says("尚未檢查");
-    let newer = made_up_release(Version::new(100, 2, 3));
+    assert!(!program.shows_the_releases_link());
     for (answer, told) in [
         (Ok(None), "已是最新版"),
-        (Ok(Some(newer)), "找到 v100.2.3"),
         (Err(CheckFailed::NotReached), "檢查失敗：連不到 GitHub"),
         (
             Err(CheckFailed::Limited),
@@ -85,10 +97,84 @@ fn the_button_checks_and_the_line_beside_it_tells_how_it_went(cx: &mut TestAppCo
         program.click_on(CHECK_FOR_UPDATES_BUTTON);
         assert_eq!(source.times_asked(), asked);
 
+        let failed = answer.is_err();
         source.answer(answer);
         program.assert_says(told);
+        assert_eq!(program.shows_the_releases_link(), failed);
     }
-    assert_eq!(source.times_asked(), 9);
+    assert_eq!(source.times_asked(), 8);
+}
+
+#[gpui::test]
+fn a_newer_version_is_downloaded_at_once_and_the_line_tells_how_far_it_is(cx: &mut TestAppContext) {
+    let source = UpdatesWithoutANetwork::default();
+    let update = ProgramUpdate::found_through(source.clone());
+    let mut program = Program::start_updating(update, cx);
+    program.open_program_update();
+    program.click_on(CHECK_FOR_UPDATES_BUTTON);
+    source.answer(Ok(Some(made_up_release(Version::new(100, 2, 3)))));
+    program.assert_says("正在下載 v100.2.3…");
+    assert!(!program.can_check());
+    source.download_reaches(9_056_000, Some(21_564_982));
+    program.assert_says("正在下載 v100.2.3（41%）");
+    assert!(!program.can_check());
+    source.download_ends(Ok(()));
+    program.assert_says("已下載 v100.2.3，結束程式時換上");
+    assert!(program.can_check());
+    assert!(!program.shows_the_releases_link());
+}
+
+#[gpui::test]
+fn a_failed_download_tells_why_beside_a_link_and_opens_no_dialog(cx: &mut TestAppContext) {
+    let source = UpdatesWithoutANetwork::default();
+    let update = ProgramUpdate::found_through(source.clone());
+    let mut program = Program::start_updating(update, cx);
+    program.open_program_update();
+    for (why, told) in [
+        (
+            DownloadFailed::FolderNotWritable,
+            "程式所在的資料夾不能寫入",
+        ),
+        (
+            NoAnswer::NotReached.into(),
+            "連不到 GitHub，或下載到一半斷線",
+        ),
+        (NoAnswer::TimedOut.into(), "等太久了"),
+        (NoAnswer::Limited.into(), "問 GitHub 太多次，請晚一點再試"),
+        (NoAnswer::Refused.into(), "GitHub 沒有給檔案"),
+        (
+            NoAnswer::Redirected.into(),
+            "GitHub 轉到不認得的網址，所以沒有連過去",
+        ),
+        (DownloadFailed::TooLarge, "檔案太大"),
+        (
+            DownloadFailed::Different,
+            "下載的檔案跟 GitHub 給的 SHA-256 不合",
+        ),
+        (DownloadFailed::Damaged, "下載的 zip 壞了，解不開"),
+        (DownloadFailed::NoExe, "下載的 zip 裡沒有 flowptt.exe"),
+        (DownloadFailed::NotSaved, "新版存不進程式所在的資料夾"),
+    ] {
+        program.click_on(CHECK_FOR_UPDATES_BUTTON);
+        source.answer(Ok(Some(made_up_release(Version::new(100, 2, 3)))));
+        source.download_ends(Err(why));
+        program.assert_says(&format!("下載 v100.2.3 失敗：{told}"));
+        assert!(program.shows_the_releases_link());
+        assert!(program.can_check());
+    }
+    program.click_on(RELEASES_LINK);
+    assert_eq!(
+        program.cx.opened_url().as_deref(),
+        Some("https://github.com/crytropy/FlowPTT/releases")
+    );
+    program.close_the_page();
+    program.open_program_update();
+    program.click_on(CHECK_FOR_UPDATES_BUTTON);
+    program.close_the_page();
+    source.answer(Ok(Some(made_up_release(Version::new(100, 2, 3)))));
+    source.download_ends(Err(DownloadFailed::Different));
+    program.draw();
+    assert!(!program.dialogs_open());
 }
 
 #[gpui::test]
@@ -98,10 +184,7 @@ fn a_failed_check_opens_no_dialog(cx: &mut TestAppContext) {
     let mut program = Program::start_updating(update, cx);
     program.open_program_update();
     program.click_on(CHECK_FOR_UPDATES_BUTTON);
-    program.press("escape");
-    std::thread::sleep(std::time::Duration::from_millis(400));
-    program.draw();
-    assert!(!program.dialogs_open());
+    program.close_the_page();
     source.answer(Err(CheckFailed::NotReached));
     program.draw();
     assert!(!program.dialogs_open());
@@ -121,7 +204,7 @@ fn a_build_that_may_not_check_says_so_and_sends_nothing(cx: &mut TestAppContext)
             asked.store(true, Ordering::SeqCst);
             async { Err(std::io::Error::other("nothing may be sent").into()) }
         });
-        let update = ProgramUpdate::of_a_build(is_published, true, client);
+        let update = ProgramUpdate::of_a_build(is_published, true, client, None);
         let mut program = Program::start_updating(update, cx);
         program.open_program_update();
         assert!(!program.can_check());

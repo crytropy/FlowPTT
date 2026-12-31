@@ -8,7 +8,7 @@ use bbs_screen::{COLUMNS, Position, ROWS, ScreenModel, Selection};
 use flowptt::{
     fake_page::fake_page,
     paint_plan::Visible,
-    program_update::{CheckFailed, UpdateStatus},
+    program_update::{CheckFailed, DownloadFailed, UpdateStatus},
     screenshot::{self, Shot, SiteDialog},
     settings::Settings,
     settings_page::FirstShown,
@@ -53,7 +53,8 @@ usage:
       With --settings-page, the settings page is open. With --program-update-page, it is open
       at the version of the program.
       With --update, that page is the one of a released build. STATUS is how its check for a new
-      version went: unchecked, checking, newest, found or failed. Nothing is asked for.
+      version went: unchecked, checking, newest, failed, or once one was found: downloading,
+      downloaded, not-downloaded or not-writable. Nothing is asked for.
       With --site-list, it is open at the sites. With --site-form or --site-removal, the
       dialog that changes or removes the first site is open over it.
       With --title-bar, the picture is the whole window with its title bar.";
@@ -166,12 +167,19 @@ fn parse(mut arguments: impl Iterator<Item = String>) -> Option<Request> {
 }
 
 fn parse_update(text: &str) -> Option<UpdateStatus> {
+    let version = Version::new(1, 23, 0);
     Some(match text {
         "unchecked" => UpdateStatus::NotChecked,
         "checking" => UpdateStatus::Checking,
         "newest" => UpdateStatus::UpToDate,
-        "found" => UpdateStatus::Found(Version::new(1, 23, 0)),
-        "failed" => UpdateStatus::Failed(CheckFailed::Redirected),
+        "failed" => UpdateStatus::CheckFailed(CheckFailed::Redirected),
+        "downloading" => UpdateStatus::Downloading {
+            version,
+            percent: Some(42),
+        },
+        "downloaded" => UpdateStatus::Downloaded(version),
+        "not-downloaded" => UpdateStatus::DownloadFailed(version, DownloadFailed::Different),
+        "not-writable" => UpdateStatus::DownloadFailed(version, DownloadFailed::FolderNotWritable),
         _ => return None,
     })
 }

@@ -235,11 +235,25 @@ fn update_at(status: UpdateStatus, cx: &mut Context<ProgramUpdate>) -> ProgramUp
     if status != UpdateStatus::NotChecked {
         update.check(cx);
     }
+    let find = |version| source.answer(Ok(Some(made_up_release(version))));
     match status {
         UpdateStatus::NotChecked | UpdateStatus::Checking => {}
         UpdateStatus::UpToDate => source.answer(Ok(None)),
-        UpdateStatus::Found(version) => source.answer(Ok(Some(made_up_release(version)))),
-        UpdateStatus::Failed(why) => source.answer(Err(why)),
+        UpdateStatus::CheckFailed(why) => source.answer(Err(why)),
+        UpdateStatus::Downloading { version, percent } => {
+            find(version);
+            if let Some(percent) = percent {
+                source.download_reaches(percent.into(), Some(100));
+            }
+        }
+        UpdateStatus::Downloaded(version) => {
+            find(version);
+            source.download_ends(Ok(()));
+        }
+        UpdateStatus::DownloadFailed(version, why) => {
+            find(version);
+            source.download_ends(Err(why));
+        }
     }
     update
 }

@@ -1,4 +1,4 @@
-use std::{sync::Arc, time::Duration};
+use std::{io, sync::Arc, time::Duration};
 
 use async_channel::Sender;
 use futures::AsyncReadExt;
@@ -24,6 +24,7 @@ pub struct Progress {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum NotOpened {
     TooLarge,
+    TimedOut,
     Broken,
 }
 
@@ -96,7 +97,9 @@ pub(crate) async fn ask_for(
         .map_err(|_| NotOpened::Broken)?;
     client.send(request).await.map_err(|error| {
         tracing::warn!("a download could not be asked for: {error:#}");
-        NotOpened::Broken
+        error
+            .downcast_ref::<io::Error>()
+            .map_or(NotOpened::Broken, why_it_broke)
     })
 }
 
@@ -118,7 +121,7 @@ pub(crate) async fn read_all(
     loop {
         let read = body.read(&mut part).await.map_err(|error| {
             tracing::warn!("a download stopped halfway: {error}");
-            NotOpened::Broken
+            why_it_broke(&error)
         })?;
         if read == 0 {
             break;
@@ -133,4 +136,12 @@ pub(crate) async fn read_all(
         return Err(NotOpened::TooLarge);
     }
     Ok(bytes)
+}
+
+fn why_it_broke(error: &io::Error) -> NotOpened {
+    if error.kind() == io::ErrorKind::TimedOut {
+        NotOpened::TimedOut
+    } else {
+        NotOpened::Broken
+    }
 }

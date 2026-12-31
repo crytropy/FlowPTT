@@ -5,7 +5,7 @@ use gpui::{
 use gpui_kit::component::{
     Disableable, Sizable, WindowExt,
     alert::Alert,
-    button::Button,
+    button::{Button, ButtonVariants},
     label::Label,
     setting::{
         NumberFieldOptions, SelectIndex, SettingField, SettingGroup, SettingItem, SettingPage,
@@ -21,7 +21,9 @@ use crate::{
     palette::Palette,
     passwords::Passwords,
     picture_size::PictureSize,
-    program_update::{CheckFailed, ProgramUpdate, Unsupported, UpdateStatus},
+    program_update::{
+        CheckFailed, DownloadFailed, NoAnswer, ProgramUpdate, Unsupported, UpdateStatus,
+    },
     settings::{FontSettings, SECONDS_BETWEEN_UPDATES, Settings},
     settings_store::{BROKEN_FILE, Problem, SettingsStore},
     site_list::{ConnectTo, SiteList},
@@ -31,8 +33,10 @@ use crate::{
 pub const SETTINGS_BUTTON: &str = "settings";
 pub const SITES_BUTTON: &str = "sites";
 pub const CHECK_FOR_UPDATES_BUTTON: &str = "check-for-updates";
+pub const RELEASES_LINK: &str = "releases";
 pub const PROBLEM: &str = "settings-problem";
 
+const RELEASES: &str = "https://github.com/crytropy/FlowPTT/releases";
 const WIDTH: f32 = 720.0;
 const SHORTEST: f32 = 120.0;
 const TALLEST: f32 = 460.0;
@@ -349,11 +353,22 @@ impl SettingsPage {
                 .disabled(!can_check)
                 .on_click(move |_, _, cx| checked.update(cx, |update, cx| update.check(cx)))
         });
-        SettingPage::new("程式更新").group(version).group(
-            SettingGroup::new()
-                .title("新版")
-                .item(SettingItem::new(update_status(update), button)),
-        )
+        let mut newer = SettingGroup::new()
+            .title("新版")
+            .item(SettingItem::new(update_status(update), button));
+        if let UpdateStatus::CheckFailed(_) | UpdateStatus::DownloadFailed(..) = update.status() {
+            newer = newer.item(SettingItem::new(
+                "可以自己下載新版",
+                SettingField::render(|_, _, _| {
+                    Button::new(RELEASES_LINK)
+                        .small()
+                        .link()
+                        .label("GitHub Releases")
+                        .on_click(|_, _, cx| cx.open_url(RELEASES))
+                }),
+            ));
+        }
+        SettingPage::new("程式更新").group(version).group(newer)
     }
 
     fn seconds_between_updates(&self) -> SettingField<f64> {
@@ -475,14 +490,28 @@ fn update_status(update: &ProgramUpdate) -> String {
         Some(Unsupported::StartedByAgentOrCi) => {
             return "由 agent 或 CI 開啟，不支援檢查更新".to_owned();
         }
+        Some(Unsupported::NowhereToKeep) => {
+            return "找不到放新版的地方，不支援檢查更新".to_owned();
+        }
         None => {}
     }
     match update.status() {
         UpdateStatus::NotChecked => "尚未檢查".to_owned(),
         UpdateStatus::Checking => "檢查中…".to_owned(),
         UpdateStatus::UpToDate => "已是最新版".to_owned(),
-        UpdateStatus::Found(version) => format!("找到 v{version}"),
-        UpdateStatus::Failed(why) => format!("檢查失敗：{}", why_the_check_failed(*why)),
+        UpdateStatus::Downloading {
+            version,
+            percent: Some(percent),
+        } => format!("正在下載 v{version}（{percent}%）"),
+        UpdateStatus::Downloading {
+            version,
+            percent: None,
+        } => format!("正在下載 v{version}…"),
+        UpdateStatus::Downloaded(version) => format!("已下載 v{version}，結束程式時換上"),
+        UpdateStatus::CheckFailed(why) => format!("檢查失敗：{}", why_the_check_failed(*why)),
+        UpdateStatus::DownloadFailed(version, why) => {
+            format!("下載 v{version} 失敗：{}", why_the_download_failed(*why))
+        }
     }
 }
 
@@ -495,6 +524,22 @@ fn why_the_check_failed(why: CheckFailed) -> &'static str {
         CheckFailed::Unreadable => "看不懂 GitHub 給的版本資料",
         CheckFailed::NoZip => "新版沒有附上可以下載的 zip",
         CheckFailed::NoDigest => "新版的 zip 沒有 SHA-256",
+    }
+}
+
+fn why_the_download_failed(why: DownloadFailed) -> &'static str {
+    match why {
+        DownloadFailed::FolderNotWritable => "程式所在的資料夾不能寫入",
+        DownloadFailed::NoAnswer(NoAnswer::NotReached) => "連不到 GitHub，或下載到一半斷線",
+        DownloadFailed::NoAnswer(NoAnswer::TimedOut) => "等太久了",
+        DownloadFailed::NoAnswer(NoAnswer::Limited) => "問 GitHub 太多次，請晚一點再試",
+        DownloadFailed::NoAnswer(NoAnswer::Refused) => "GitHub 沒有給檔案",
+        DownloadFailed::NoAnswer(NoAnswer::Redirected) => "GitHub 轉到不認得的網址，所以沒有連過去",
+        DownloadFailed::TooLarge => "檔案太大",
+        DownloadFailed::Different => "下載的檔案跟 GitHub 給的 SHA-256 不合",
+        DownloadFailed::Damaged => "下載的 zip 壞了，解不開",
+        DownloadFailed::NoExe => "下載的 zip 裡沒有 flowptt.exe",
+        DownloadFailed::NotSaved => "新版存不進程式所在的資料夾",
     }
 }
 

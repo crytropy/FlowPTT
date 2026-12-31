@@ -1,11 +1,15 @@
+use std::io;
 use std::sync::{Arc, Mutex};
 
 use flowptt::github_releases::GitHubReleases;
 use flowptt::program_update::{CheckFailed, Release, UpdateSource};
 use futures::executor::block_on;
+use futures::{StreamExt, TryStreamExt, stream};
 use gpui::http_client::{AsyncBody, FakeHttpClient, HttpClientWithUrl, Response};
 use semver::Version;
 use serde_json::{Value, json};
+
+use crate::computer::Computer;
 
 pub(crate) const LATEST: &str = "https://api.github.com/repos/crytropy/FlowPTT/releases/latest";
 const DIGEST: &str = "sha256:2a91e6d4b446401e330ad3a71d7f0bb5897f75cdf9f1626d31530925d3bd7a76";
@@ -18,9 +22,14 @@ pub(crate) enum Answer {
     Redirect(&'static str),
     Status(u16, &'static [(&'static str, &'static str)]),
     Unreachable,
+    TimedOut,
+    File(Vec<u8>),
+    Announced(u64),
+    Endless,
+    BreaksOff(Vec<u8>, io::ErrorKind),
+    Stalls(Vec<u8>, u64),
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
 struct Question {
     address: String,
     headers: Vec<(String, String)>,
@@ -30,6 +39,13 @@ struct Question {
 pub(crate) struct Asked(Arc<Mutex<Vec<Question>>>);
 
 impl Asked {
+    pub(crate) fn assert_told_only_the_name_of_the_program(&self) {
+        let told = vec![("user-agent".to_owned(), "flowptt".to_owned())];
+        for question in self.0.lock().unwrap().iter() {
+            assert_eq!(question.headers, told, "{}", question.address);
+        }
+    }
+
     pub(crate) fn addresses(&self) -> Vec<String> {
         let asked = self.0.lock().unwrap();
         asked
@@ -70,7 +86,28 @@ pub(crate) fn github(answers: &[Answer]) -> (Arc<HttpClientWithUrl>, Asked) {
                     })
                     .body(AsyncBody::empty()),
                 Answer::Unreachable => {
-                    return Err(std::io::Error::other("dns error").into());
+                    return Err(io::Error::other("dns error").into());
+                }
+                Answer::TimedOut => {
+                    return Err(io::Error::from(io::ErrorKind::TimedOut).into());
+                }
+                Answer::File(file) => head
+                    .header("content-length", file.len())
+                    .body(AsyncBody::from(file)),
+                Answer::Announced(bytes) => head
+                    .header("content-length", bytes)
+                    .body(AsyncBody::empty()),
+                Answer::Endless => head.body(AsyncBody::from_reader(futures::io::repeat(0))),
+                Answer::BreaksOff(start, kind) => head.body(AsyncBody::from_reader(
+                    stream::iter([Ok(start), Err(io::Error::from(kind))]).into_async_read(),
+                )),
+                Answer::Stalls(start, whole) => {
+                    head.header("content-length", whole)
+                        .body(AsyncBody::from_reader(
+                            stream::iter([Ok::<_, io::Error>(start)])
+                                .chain(stream::pending())
+                                .into_async_read(),
+                        ))
                 }
             }?)
         }
@@ -81,16 +118,21 @@ pub(crate) fn github(answers: &[Answer]) -> (Arc<HttpClientWithUrl>, Asked) {
 fn ask(answers: &[Answer]) -> (Result<Option<Release>, CheckFailed>, Asked) {
     let (client, asked) = github(answers);
     let current = Version::new(0, 2, 0);
-    let found = block_on(GitHubReleases::asked_through(client).newer_than(&current));
+    let place = Computer::new().swap();
+    let found = block_on(GitHubReleases::asked_through(client, place).newer_than(&current));
     (found, asked)
 }
 
 fn zip_of(version: &str) -> Value {
+    zip_with(version, DIGEST)
+}
+
+fn zip_with(version: &str, digest: &str) -> Value {
     let name = format!("FlowPTT-v{version}-windows-x64.zip");
     json!({
         "browser_download_url":
             format!("https://github.com/crytropy/FlowPTT/releases/download/v{version}/{name}"),
-        "digest": DIGEST,
+        "digest": digest,
         "name": name,
         "size": 21_564_982
     })
@@ -107,6 +149,11 @@ fn release(tag: &str, assets: Value) -> Answer {
 
 pub(crate) fn release_of(version: &str) -> Answer {
     release(&format!("v{version}"), json!([zip_of(version)]))
+}
+
+pub(crate) fn release_with(version: &str, sha256: &str) -> Answer {
+    let zip = zip_with(version, &format!("sha256:{sha256}"));
+    release(&format!("v{version}"), json!([zip]))
 }
 
 fn found_version(answer: Answer) -> Result<Option<String>, CheckFailed> {
@@ -205,10 +252,8 @@ fn a_release_that_is_not_newer_needs_no_zip() {
 #[test]
 fn one_request_is_sent_and_it_tells_only_the_name_of_the_program() {
     let (_, asked) = ask(&[release_of("0.3.0")]);
-    let asked = asked.0.lock().unwrap().clone();
-    let headers = vec![("user-agent".to_owned(), "flowptt".to_owned())];
-    let address = LATEST.to_owned();
-    assert_eq!(asked, [Question { address, headers }]);
+    asked.assert_told_only_the_name_of_the_program();
+    assert_eq!(asked.addresses(), [LATEST]);
 }
 
 #[test]
@@ -259,6 +304,7 @@ fn redirects_that_never_end_are_given_up() {
 fn each_way_github_can_turn_the_question_down_is_told_apart() {
     for (answer, why) in [
         (Answer::Unreachable, CheckFailed::NotReached),
+        (Answer::TimedOut, CheckFailed::NotReached),
         (Answer::Status(404, &[]), CheckFailed::Refused),
         (Answer::Status(500, &[]), CheckFailed::Refused),
         (Answer::Status(301, &[]), CheckFailed::Refused),
