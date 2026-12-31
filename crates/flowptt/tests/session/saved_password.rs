@@ -68,7 +68,7 @@ impl<'a> Client<'a> {
         (client, store)
     }
 
-    fn grid_has_the_keyboard(&mut self) -> bool {
+    pub(crate) fn grid_has_the_keyboard(&mut self) -> bool {
         self.cx.run_until_parked();
         let grid = self
             .live

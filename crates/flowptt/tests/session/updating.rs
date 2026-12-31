@@ -3,7 +3,7 @@ use flowptt::close_prompt::{CLOSE_BUTTON, KEEP_OPEN_BUTTON, PROMPT};
 use flowptt::live_window::{LIVE_MODE_BUTTON, UPDATE_BUTTON};
 use flowptt::passwords::Passwords;
 use flowptt::passwords_in_memory::PasswordsInMemory;
-use flowptt::program_update::ProgramUpdate;
+use flowptt::program_update::{CheckFailed, ProgramUpdate, UpdateStatus};
 use flowptt::settings_page::{
     RELEASE_NOTES_LINK, SETTINGS_BUTTON, UPDATE_BUTTON as UPDATE_BUTTON_IN_SETTINGS,
 };
@@ -264,4 +264,25 @@ fn updating_from_the_settings_in_live_mode_saves_the_place(cx: &mut TestAppConte
         (place.width_at_100_percent, place.height_at_100_percent),
         (820, 640)
     );
+}
+
+#[gpui::test]
+fn a_later_check_that_fails_leaves_the_offer_in_both_places(cx: &mut TestAppContext) {
+    let site = site_sending(&[(0, b"hello")]);
+    let mut updating = Updating::with_a_newer_version(&site, cx);
+    updating
+        .update
+        .update(updating.client.cx, |update, cx| update.check(cx));
+    updating.source.answer(Err(CheckFailed::NotReached));
+
+    assert!(updating.client.shows(UPDATE_BUTTON));
+    let status = updating
+        .update
+        .read_with(updating.client.cx, |update, _| update.status().clone());
+    assert_eq!(status, UpdateStatus::CheckFailed(CheckFailed::NotReached));
+    updating.open_the_update_page();
+    updating.click_on(RELEASE_NOTES_LINK);
+    assert!(updating.client.cx.opened_url().is_some());
+    updating.click_on(UPDATE_BUTTON_IN_SETTINGS);
+    assert!(updating.client.shows(PROMPT));
 }

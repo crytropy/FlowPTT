@@ -3,6 +3,7 @@ pub mod article_header;
 pub mod article_page;
 pub mod article_pictures;
 pub mod article_reader;
+pub mod automatic_check;
 pub mod blinking;
 pub mod bundled_font;
 pub mod close_prompt;

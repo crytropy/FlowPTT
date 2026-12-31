@@ -11,7 +11,7 @@ use std::{
 };
 
 use flowptt::{
-    app_data,
+    app_data, automatic_check,
     exe_swap::ExeSwap,
     failure_notice::{self, Failure},
     fake_page::fake_page,
@@ -48,6 +48,14 @@ fn open_window<V: Render>(
     build: impl FnOnce(&mut Window, &mut App) -> Entity<V> + 'static,
 ) -> Opening {
     titled_window::open(titled_window::options(cx), cx, build)
+}
+
+fn once_open(opening: Opening, act: impl FnOnce(&mut App) + 'static, cx: &mut App) -> Opening {
+    cx.spawn(async move |cx| {
+        let window = opening.await?;
+        cx.update(act);
+        Ok(window)
+    })
 }
 
 fn answer_the_doorbell_once_open(
@@ -223,6 +231,7 @@ fn run(
         let settings = cx.new(|_| SettingsStore::open(app_data::file("settings.toml")));
         let passwords = cx.new(|_| Passwords::of_this_computer());
         let update = cx.new(program_update);
+        let (checked, switched) = (update.clone(), settings.clone());
         let opening = match launch.mode {
             LaunchMode::FakePage => open_window(cx, move |_, cx| {
                 let model = cx.new(|_| fake_page());
@@ -256,6 +265,10 @@ fn run(
                 live
             }),
         };
+        let check = move |cx: &mut App| {
+            automatic_check::follows_the_switch(&checked, &switched, launch.mode, cx);
+        };
+        let opening = once_open(opening, check, cx);
         answer_the_doorbell_once_open(opening, doorbell, log, cx);
     });
 }

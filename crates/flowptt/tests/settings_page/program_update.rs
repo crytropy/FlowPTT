@@ -236,3 +236,23 @@ fn a_page_that_never_swaps_says_when_the_downloaded_version_is_used_and_offers_n
     assert!(!offers_to_update);
     assert!(links_to_the_notes);
 }
+
+#[gpui::test]
+fn the_switch_is_on_at_first_and_off_still_lets_the_button_check(cx: &mut TestAppContext) {
+    let source = UpdatesWithoutANetwork::default();
+    let update = ProgramUpdate::found_through(source.clone());
+    let mut program = Program::start_updating(update, cx);
+    program.open_program_update();
+    assert!(program.settings().app_update.automatic);
+    for automatic in [false, true, false] {
+        program.click("自動檢查並下載新版");
+        assert_eq!(program.settings().app_update.automatic, automatic);
+        assert_eq!(program.after_a_restart().app_update.automatic, automatic);
+    }
+    assert_eq!(source.times_asked(), 0);
+
+    program.click_on(CHECK_FOR_UPDATES_BUTTON);
+    assert_eq!(source.times_asked(), 1);
+    source.answer(Ok(None));
+    program.assert_says("已是最新版");
+}

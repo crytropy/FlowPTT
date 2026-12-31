@@ -43,6 +43,7 @@ pub const RELEASE_NOTES_LINK: &str = "release-notes";
 pub const PROBLEM: &str = "settings-problem";
 
 const RELEASES: &str = "https://github.com/crytropy/FlowPTT/releases";
+const WHAT_GITHUB_SEES: &str = "開程式時和之後每 24 小時，向 GitHub Releases 檢查並下載新版，結束程式時換上。GitHub 看得到你的 IP 和檢查的時間。";
 const WIDTH: f32 = 720.0;
 const SHORTEST: f32 = 120.0;
 const TALLEST: f32 = 460.0;
@@ -377,10 +378,17 @@ impl SettingsPage {
                 .disabled(!can_check)
                 .on_click(move |_, _, cx| checked.update(cx, |update, cx| update.check(cx)))
         });
-        let mut newer = SettingGroup::new().title("新版").item(SettingItem::new(
-            update_status(update, self.access.reopen.is_some()),
-            button,
-        ));
+        let automatic = self.switch(
+            |settings| settings.app_update.automatic,
+            |settings, automatic| settings.app_update.automatic = automatic,
+        );
+        let mut newer = SettingGroup::new()
+            .title("新版")
+            .item(SettingItem::new("自動檢查並下載新版", automatic).description(WHAT_GITHUB_SEES))
+            .item(SettingItem::new(
+                update_status(update, self.access.reopen.is_some()),
+                button,
+            ));
         if let Some(version) = update.waiting() {
             newer = self.offer(version, newer);
         }
