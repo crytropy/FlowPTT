@@ -746,6 +746,32 @@ mod a_published_build {
     }
 
     #[test]
+    fn starting_twice_at_once_beside_a_newer_one_opens_a_single_window() {
+        let _desktop = one_at_a_time();
+        for newer_one_starts in [true, false] {
+            assert_nobody_is_using_the_connected_program();
+            let folder = ProgramFolder::new();
+            if newer_one_starts {
+                folder.put_a_newer_program();
+            } else {
+                folder.keep_waiting(NEWER);
+            }
+            let before = folder.sha256_of_each_file();
+
+            let _both = [folder.start(), folder.start()];
+
+            let (process, window) = folder.wait_for_the_only_program();
+            assert_starting_again_brings_forward(window, process, || folder.start());
+            assert_eq!(folder.windows(), [(process, window)]);
+            if newer_one_starts {
+                folder.assert_the_newer_one_is_in_place();
+            } else {
+                assert_eq!(folder.sha256_of_each_file(), before);
+            }
+        }
+    }
+
+    #[test]
     fn programs_that_never_connect_swap_and_delete_nothing() {
         let _desktop = one_at_a_time();
         let folder = ProgramFolder::new();

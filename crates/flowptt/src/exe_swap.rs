@@ -27,6 +27,7 @@ pub struct ExeSwap {
     exe: PathBuf,
     version: Version,
     record: PathBuf,
+    was_renamed_since_its_start: bool,
     not_swapped: Option<NotSwapped>,
     out_of_place: Option<PathBuf>,
 }
@@ -70,11 +71,15 @@ impl ExeSwap {
             return None;
         }
         match std::env::current_exe() {
-            Ok(exe) => Some(Self::new(
-                exe,
-                this_build::version(),
-                app_data::file(RECORD_FILE)?,
-            )),
+            Ok(exe) => {
+                let record = app_data::file(RECORD_FILE)?;
+                Some(
+                    Self::new(exe, this_build::version(), record)
+                        .of_a_program_renamed_since_its_start(
+                            this_program_has_the_name_of_an_old_one(),
+                        ),
+                )
+            }
             Err(error) => {
                 tracing::error!("could not tell where this program is: {error}");
                 None
@@ -87,9 +92,15 @@ impl ExeSwap {
             exe,
             version,
             record,
+            was_renamed_since_its_start: false,
             not_swapped: None,
             out_of_place: None,
         }
+    }
+
+    pub fn of_a_program_renamed_since_its_start(mut self, was_renamed: bool) -> Self {
+        self.was_renamed_since_its_start = was_renamed;
+        self
     }
 
     pub fn not_swapped(&self) -> Option<&NotSwapped> {
@@ -167,8 +178,7 @@ impl ExeSwap {
             }
         }
         let recorded = self.recorded_version();
-        let has_nothing_to_put_back = recorded.is_none_or(|recorded| recorded <= self.version);
-        if has_nothing_to_put_back {
+        if recorded.is_none_or(|recorded| recorded <= self.version) {
             self.forget_the_record();
         }
         if waiting.iter().any(|waiting| *waiting > self.version)
@@ -176,7 +186,7 @@ impl ExeSwap {
         {
             return ControlFlow::Break(());
         }
-        if has_nothing_to_put_back {
+        if !self.was_renamed_since_its_start {
             delete_all_or_wait_until_they_end(self.old_ones());
         }
         ControlFlow::Continue(())
@@ -502,3 +512,14 @@ fn let_its_window_come_to_the_front(process: u32) {
 
 #[cfg(not(windows))]
 fn let_its_window_come_to_the_front(_process: u32) {}
+
+#[cfg(windows)]
+fn this_program_has_the_name_of_an_old_one() -> bool {
+    crate::single_instance::path_of_this_program()
+        .is_ok_and(|path| name_of_an_old_one(&path).is_some())
+}
+
+#[cfg(not(windows))]
+fn this_program_has_the_name_of_an_old_one() -> bool {
+    false
+}

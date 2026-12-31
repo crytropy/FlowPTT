@@ -326,7 +326,15 @@ fn user_of(process: HANDLE) -> io::Result<String> {
     sid.map_err(io::Error::other)
 }
 
+pub(crate) fn path_of_this_program() -> io::Result<String> {
+    path_of(unsafe { GetCurrentProcess() })
+}
+
 fn program_of(process: HANDLE) -> io::Result<String> {
+    Ok(name_before_a_swap(&path_of(process)?))
+}
+
+fn path_of(process: HANDLE) -> io::Result<String> {
     let mut path = vec![0u16; LONGEST_PATH];
     let mut length = path.len() as u32;
     unsafe {
@@ -337,6 +345,5 @@ fn program_of(process: HANDLE) -> io::Result<String> {
             &mut length,
         )
     }?;
-    let path = String::from_utf16_lossy(&path[..length as usize]).to_lowercase();
-    Ok(name_before_a_swap(&path))
+    Ok(String::from_utf16_lossy(&path[..length as usize]).to_lowercase())
 }

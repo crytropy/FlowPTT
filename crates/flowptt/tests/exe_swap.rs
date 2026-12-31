@@ -525,9 +525,12 @@ fn an_old_exe_still_in_use_does_not_hold_back_the_next_swap() {
 #[test]
 fn an_old_exe_stays_while_another_start_may_still_put_it_back() {
     let files = [("flowptt.exe", "newer"), ("flowptt.old.exe", THIS)];
-    let computer = Computer::with(&files).and_the_record("0.4.0", SHA256_OF_NEWER);
+    let computer = Computer::with(&files);
+    let mut swap = computer
+        .swap("0.3.0")
+        .of_a_program_renamed_since_its_start(true);
 
-    let start = computer.swap("0.3.0").before_a_window_opens(|| ());
+    let start = swap.before_a_window_opens(|| ());
 
     assert_eq!(start, ControlFlow::Continue(()));
     computer.assert_files(&files);

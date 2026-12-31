@@ -14,6 +14,8 @@ pub use door::{Door, Ring};
 use elsewhere::Knocker;
 #[cfg(windows)]
 use named_pipe::Knocker;
+#[cfg(windows)]
+pub(crate) use named_pipe::path_of_this_program;
 
 pub enum Claim {
     First(Doorbell),
