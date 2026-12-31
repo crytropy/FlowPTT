@@ -30,7 +30,7 @@
 
 ## zip 裡有什麼
 
-`FlowPTT-v<版本>-windows-x64.zip` 最上層是一個同名的資料夾，裡面有 `flowptt.exe`、`LICENSE-MIT`、`LICENSE-APACHE`、`THIRD-PARTY-LICENSES.txt`（[產生方式](third-party-licenses.md)）。**程式更新**照這個檔名和結構找新版，所以不能改。
+`FlowPTT-v<版本>-windows-x64.zip` 最上層是一個同名的資料夾，裡面有 `flowptt.exe`、`LICENSE-MIT`、`LICENSE-APACHE`、`THIRD-PARTY-LICENSES.txt`（[產生方式](third-party-licenses.md)）。**程式更新**照這個檔名和結構找新版，所以不能改。zip 也不能超過 100 MB，解開的 `flowptt.exe` 不能超過 256 MB，超過的話已經發出去的版本不會換（[ADR 0017](adr/0017-the-program-replaces-its-own-exe-when-it-ends.md)）。
 
 ## 試跑，不建 Release
 
