@@ -226,7 +226,7 @@ CI：`cargo fmt`、`clippy`、單元測試跑在 Windows runner。
 - 無障礙支援（只在驗證報告記一筆現況）。
 - PTT2 及其他 BBS 站。
 - 跟其他專案（Tauri 版工具）的數字對照，以及任何遷移決定。
-- 公開發布執行檔與程式碼簽章。
+- 程式碼簽章。執行檔從 v0.1.0 起公開發布在 GitHub Releases（2026-12-31 使用者要求）。
 
 ## Further Notes
 
