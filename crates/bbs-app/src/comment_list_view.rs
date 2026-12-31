@@ -10,7 +10,6 @@ use gpui_kit::component::{
 };
 
 use crate::{
-    article_pictures::mark_without_pictures,
     article_reader::LastPage,
     bundled_font,
     comment_list::{CommentList, FoldedRow, Gap},
@@ -19,6 +18,7 @@ use crate::{
     grid_placement::{GridPlacement, Room},
     grid_view::GridView,
     keys::{DOWN, END, HOME, PAGE_DOWN, PAGE_UP, UP, bytes_for_key},
+    link_mark::LinkMark,
     long_page::{LongPage, RowInSight},
     paint_plan::{PaintPlan, Visible},
     wheel::{RowsTurned, follow_the_wheel},
@@ -257,16 +257,10 @@ impl CommentListView {
                 number: on_screen,
             })
             .collect();
-        let links = underline_links(
-            &mut plan,
-            &numbered,
-            &links,
-            placement,
-            mark_without_pictures,
-        )
-        .into_iter()
-        .map(|(area, link)| (area.intersect(&bounds), link.address.clone()))
-        .collect::<Vec<_>>();
+        let links = underline_links(&mut plan, &numbered, &links, placement, |_| LinkMark::Plain)
+            .into_iter()
+            .map(|(area, link)| (area.intersect(&bounds), link.address.clone()))
+            .collect::<Vec<_>>();
         let hitbox = window.insert_hitbox(bounds, HitboxBehavior::Normal);
         Prepared {
             part: Part {

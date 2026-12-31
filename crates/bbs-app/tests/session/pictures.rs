@@ -640,7 +640,7 @@ fn a_click_on_the_thumbnail_of_a_video_opens_its_address(cx: &mut TestAppContext
     let mut client = site.reader(cx);
     client.settle();
     assert_eq!(host.asked(), [LARGE_THUMBNAIL, SMALL_THUMBNAIL]);
-    assert_eq!(client.marks(), [LinkMark::Plain]);
+    assert_eq!(client.marks(), [LinkMark::Shown]);
     assert!(!client.shows(ZOOM_BUTTON) && !client.shows(SHRUNK_TO));
     let left = client.middle_of(Position { row: 0, column: 0 });
     let right = client.middle_of(Position { row: 0, column: 32 });
@@ -700,18 +700,12 @@ fn a_link_says_whether_its_picture_is_shown(cx: &mut TestAppContext) {
         read: 100,
         whole: Some(400),
     });
-    let (plain, not_shown) = (LinkMark::Plain, LinkMark::NotShown);
-    assert_eq!(
-        client.marks(),
-        [plain, plain, loading, not_shown, not_shown, not_shown]
-    );
+    let (plain, shown) = (LinkMark::Plain, LinkMark::Shown);
+    assert_eq!(client.marks(), [plain, shown, loading, plain, plain, plain]);
     client.set_pictures(PictureSettings {
         body: PictureSize::Off,
         ..PictureSettings::default()
     });
     client.settle();
-    assert_eq!(
-        client.marks(),
-        [plain, not_shown, not_shown, not_shown, not_shown, not_shown]
-    );
+    assert_eq!(client.marks(), [plain; 6]);
 }

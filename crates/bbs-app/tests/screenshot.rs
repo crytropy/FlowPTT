@@ -432,7 +432,11 @@ struct SnapshotCell {
     background: [u8; 4],
 }
 
-const RED: [u8; 4] = [255, 0, 0, 255];
+const UNDER_A_LINK: SnapshotCell = SnapshotCell {
+    character: '_',
+    foreground: [0x34, 0x65, 0xa4, 255],
+    background: [0x34, 0x65, 0xa4, 255],
+};
 
 fn columns_of_links(text: &str) -> Vec<Range<usize>> {
     let column = |at: usize| text[..at].chars().count();
@@ -453,7 +457,9 @@ impl SnapshotCell {
         let line = if is_a_link { width as usize } else { 0 };
         let (above, line) = pixels.split_at(pixels.len() - line);
         let stray = above.iter().find(|pixel| !self.allows(**pixel));
-        stray.or(line.iter().find(|pixel| **pixel != RED)).copied()
+        stray
+            .or(line.iter().find(|pixel| !UNDER_A_LINK.allows(**pixel)))
+            .copied()
     }
 
     fn allows(&self, pixel: [u8; 4]) -> bool {

@@ -3,7 +3,7 @@ use gpui::http_client::Url;
 use crate::web_address::addresses_in_text;
 
 const HOST_OF_THUMBNAILS: &str = "i.ytimg.com";
-const HOSTS: [&str; 8] = [
+const HOSTS: [&str; 11] = [
     HOST_OF_THUMBNAILS,
     "i.imgur.com",
     "imgur.com",
@@ -12,6 +12,9 @@ const HOSTS: [&str; 8] = [
     "pbs.twimg.com",
     "i.urusai.cc",
     "l.urusai.cc",
+    "imgpoi.com",
+    "i.verb.tw",
+    "i.mopix.cc",
 ];
 const PICTURES: [&str; 5] = ["jpg", "jpeg", "png", "gif", "webp"];
 const LARGE_THUMBNAIL: &str = "hq720.jpg";
@@ -43,16 +46,6 @@ impl Preview {
             video: None,
         })
     }
-}
-
-pub fn leads_to_a_picture(text: &str) -> bool {
-    Preview::of(text).is_some()
-        || Url::parse(text).is_ok_and(|url| {
-            url.path()
-                .rsplit('/')
-                .next()
-                .is_some_and(has_the_extension_of_a_picture)
-        })
 }
 
 impl PictureAddress {
@@ -100,6 +93,9 @@ impl PictureAddress {
                     && !name.contains('/')
                     && (!name.contains('.') || has_the_extension_of_a_picture(name))
             }),
+            "imgpoi.com" => path
+                .strip_prefix("i/")
+                .is_some_and(|name| !name.contains('/') && has_the_extension_of_a_picture(name)),
             _ => is_a_picture,
         };
         is_shown.then_some(Self(url))

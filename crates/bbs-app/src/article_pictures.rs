@@ -8,7 +8,7 @@ use crate::{
     link_mark::LinkMark,
     long_page::{Link, LongPage},
     paint_plan::{CellMetrics, PixelRect},
-    picture_address::{PictureAddress, Preview, leads_to_a_picture},
+    picture_address::{PictureAddress, Preview},
     picture_element::{PlacedPicture, Shown},
     picture_size::{PictureSize, PixelSize},
     picture_store::{PictureStore, Seen},
@@ -46,14 +46,6 @@ fn room_for(preview: &Preview, size: PictureSize, metrics: CellMetrics) -> Optio
         size.room_for_a_video(metrics)
     } else {
         size.most_room(metrics)
-    }
-}
-
-pub fn mark_without_pictures(link: &WebLink) -> LinkMark {
-    if leads_to_a_picture(&link.address) {
-        LinkMark::NotShown
-    } else {
-        LinkMark::Plain
     }
 }
 
@@ -126,7 +118,7 @@ impl ArticlePictures {
         };
         match Preview::of(&link.address) {
             Some(preview) if is_open(&preview) => self.store.read(cx).mark(&preview.address),
-            _ => mark_without_pictures(link),
+            _ => LinkMark::Plain,
         }
     }
 
