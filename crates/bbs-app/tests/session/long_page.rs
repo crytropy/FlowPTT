@@ -1028,6 +1028,7 @@ fn a_status_row_that_does_not_add_up_leaves_everything_as_it_was(cx: &mut TestAp
     wrong[at..at + 5].copy_from_slice(b"01~19");
     client.page_gets(&wrong);
     assert_eq!(client.first_line(), "line 1");
+    site.stops_answering();
     client.key("up");
     client.key("space");
     let keys = || site.got(LINE_UP) + site.got(b" ");
