@@ -88,3 +88,7 @@ mod win32_handle;
 #[cfg(all(windows, any(feature = "performance", feature = "screenshot")))]
 pub mod win32_window;
 pub mod window_place;
+pub mod x_post;
+pub mod x_post_card;
+pub mod x_post_element;
+pub mod x_post_store;

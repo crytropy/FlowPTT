@@ -16,7 +16,7 @@ use gpui::{
 use crate::{
     article_header::ArticleHeader,
     article_page::{ROWS_OF_TEXT, has_a_wrap_mark},
-    article_pictures::ArticlePictures,
+    article_pictures::{ArticlePictures, Placed},
     article_reader::{ArticleReader, HeldKey, LastPage, Pressed, ScrollKey},
     blinking::Blinking,
     composition::Composition,
@@ -30,7 +30,7 @@ use crate::{
     mouse_selection::{CopySelection, KEY_CONTEXT, MouseSelection},
     paint_plan::{Visible, has_blinking_text},
     picture_address::PictureAddress,
-    picture_element::{PlacedPicture, zoomed_picture},
+    picture_element::zoomed_picture,
     picture_file,
     picture_player::{PlayedFrame, play},
     picture_size::PixelSize,
@@ -103,6 +103,7 @@ pub struct GridView {
     zoomed: Option<Zoomed>,
     _follows_the_site: Subscription,
     _follows_the_pictures: Subscription,
+    _follows_the_posts: Subscription,
 }
 
 impl GridView {
@@ -113,6 +114,7 @@ impl GridView {
             blinking: Blinking::new(model.read(cx).cursor()),
             _follows_the_site: cx.observe(&model, |this, _, cx| this.follow_the_site(cx)),
             _follows_the_pictures: cx.observe(pictures.store(), |this, _, cx| this.make_room(cx)),
+            _follows_the_posts: cx.observe(pictures.posts(), |this, _, cx| this.open_links(cx)),
             pictures,
             height_above_the_grid: Pixels::ZERO,
             zoomed: None,
@@ -333,11 +335,7 @@ impl GridView {
         cx.notify();
     }
 
-    pub(crate) fn pictures_in_sight(
-        &self,
-        placement: GridPlacement,
-        cx: &App,
-    ) -> Vec<PlacedPicture> {
+    pub(crate) fn pictures_in_sight(&self, placement: GridPlacement, cx: &App) -> Vec<Placed> {
         self.long_page(cx).map_or_else(Vec::new, |(long, top)| {
             self.pictures.in_sight(long, top, placement, cx)
         })

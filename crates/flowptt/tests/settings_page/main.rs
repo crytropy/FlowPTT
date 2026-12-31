@@ -210,11 +210,13 @@ fn picture_sizes_are_chosen_for_each_part_of_an_article(cx: &mut TestAppContext)
     program.click("推文: 迷你");
     program.click("不開");
     program.click("GIF 自動播放");
+    program.click("X 貼文預覽");
     let chosen = PictureSettings {
         body: PictureSize::Small,
         signature: PictureSize::Normal,
         comments: PictureSize::Off,
         animate: false,
+        posts_on_x: true,
     };
     assert_eq!(program.settings().pictures, chosen);
     assert_eq!(program.after_a_restart().pictures, chosen);

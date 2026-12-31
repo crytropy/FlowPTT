@@ -8,7 +8,11 @@ use gpui::{
 
 use gpui_kit::{assets::IconName, component::tooltip::Tooltip};
 
-use crate::{bundled_font, grid_view::GridView, picture_address::Preview};
+use crate::{
+    bundled_font,
+    grid_view::GridView,
+    picture_address::{PictureAddress, PicturePreview},
+};
 
 pub const PICTURE: &str = "picture";
 pub const VIDEO: &str = "video";
@@ -41,7 +45,7 @@ pub enum Shown {
 
 pub struct PlacedPicture {
     pub order: usize,
-    pub preview: Preview,
+    pub preview: PicturePreview,
     pub line_height: Pixels,
     pub bounds: Bounds<Pixels>,
     pub shown: Shown,
@@ -52,7 +56,7 @@ impl PlacedPicture {
         let size = self.bounds.size;
         let room = div().w(size.width).h(size.height);
         let line = self.line_height;
-        let Preview { address, video } = self.preview;
+        let PicturePreview { address, video } = self.preview;
         let element = match self.shown {
             Shown::Nothing => return None,
             Shown::Picture { image, percent } => {
@@ -114,39 +118,42 @@ impl PlacedPicture {
                         .into_any_element(),
                 }
             }
-            Shown::FarTooLarge => notice(
-                FAR_TOO_LARGE,
-                self.order,
-                "圖太大，開不了",
-                size.height,
-                |_, _, _| {},
-            ),
-            Shown::Broken => notice(
-                TRY_AGAIN,
-                self.order,
-                "開不了，點我重試",
-                size.height,
-                {
-                    move |_, _, cx| grid.update(cx, |grid, cx| grid.try_picture_again(&address, cx))
-                },
-            ),
-            Shown::TooLarge => notice(
-                LOAD_ANYWAY,
-                self.order,
-                "圖太大，點我下載",
-                size.height,
-                {
-                    move |_, _, cx| {
-                        grid.update(cx, |grid, cx| grid.load_large_picture(&address, cx))
-                    }
-                },
-            ),
+            shown => return notice_about(&shown, self.order, &address, size.height, grid),
         };
         Some(element)
     }
 }
 
-fn play_icon(line: Pixels) -> impl IntoElement {
+pub(crate) fn notice_about(
+    shown: &Shown,
+    order: usize,
+    address: &PictureAddress,
+    height: Pixels,
+    grid: Entity<GridView>,
+) -> Option<AnyElement> {
+    let address = address.clone();
+    let element = match shown {
+        Shown::Picture { .. } | Shown::Nothing => return None,
+        Shown::FarTooLarge => notice(FAR_TOO_LARGE, order, "圖太大，開不了", height, |_, _, _| {}),
+        Shown::Broken => notice(
+            TRY_AGAIN,
+            order,
+            "開不了，點我重試",
+            height,
+            move |_, _, cx| grid.update(cx, |grid, cx| grid.try_picture_again(&address, cx)),
+        ),
+        Shown::TooLarge => notice(
+            LOAD_ANYWAY,
+            order,
+            "圖太大，點我下載",
+            height,
+            move |_, _, cx| grid.update(cx, |grid, cx| grid.load_large_picture(&address, cx)),
+        ),
+    };
+    Some(element)
+}
+
+pub(crate) fn play_icon(line: Pixels) -> impl IntoElement {
     let triangle = canvas(
         |_, _, _| (),
         |bounds, (), window, _| {

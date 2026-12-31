@@ -9,6 +9,7 @@ use gpui::{
 };
 
 use crate::article_page::ROWS_OF_TEXT;
+use crate::article_pictures::Placed;
 use crate::grid_placement::GridPlacement;
 use crate::grid_view::GridView;
 use crate::link_mark::LinkMark;
@@ -18,7 +19,6 @@ use crate::mouse_selection::{HIGHLIGHT_RGBA, follow_the_mouse};
 use crate::paint_plan::{
     PaintPlan, PaintedShape, PixelRect, PlacedCharacter, RoundedCorner, Shape, TextRun, Visible,
 };
-use crate::picture_element::PlacedPicture;
 use crate::web_address::WebLink;
 
 const CIRCLE_BEZIER_RATIO: f32 = 0.552_284_8;
@@ -41,22 +41,19 @@ impl GridElement {
 impl GridElement {
     fn prepaint_pictures(
         &self,
-        placed: Vec<PlacedPicture>,
+        placed: Vec<Placed>,
         text_area: Bounds<Pixels>,
         window: &mut Window,
         cx: &mut App,
     ) -> Vec<AnyElement> {
-        let addresses: Vec<_> = placed
-            .iter()
-            .map(|picture| picture.preview.address.clone())
-            .collect();
+        let addresses: Vec<_> = placed.iter().flat_map(Placed::pictures).collect();
         let store = self.typed_into.read(cx).pictures().clone();
         store.update(cx, |store, cx| store.are_in_sight(&addresses, cx));
         window.with_content_mask(Some(ContentMask { bounds: text_area }), |window| {
             placed
                 .into_iter()
                 .filter_map(|picture| {
-                    let Bounds { origin, size } = picture.bounds;
+                    let Bounds { origin, size } = picture.bounds();
                     let mut element = picture.into_element(self.typed_into.clone())?;
                     element.prepaint_as_root(
                         origin,

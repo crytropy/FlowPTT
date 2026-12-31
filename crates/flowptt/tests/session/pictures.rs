@@ -23,10 +23,10 @@ use image::{Frame, ImageFormat, Rgba, RgbaImage, codecs::gif::GifEncoder};
 use crate::Client;
 use crate::long_page::{Pager, Site};
 
-const PICTURE_ROW: usize = 5;
+pub(crate) const PICTURE_ROW: usize = 5;
 
 #[derive(Clone)]
-enum Answer {
+pub(crate) enum Answer {
     File(Vec<u8>),
     Redirect(&'static str),
     Announced(u64),
@@ -36,14 +36,14 @@ enum Answer {
 }
 
 #[derive(Clone, Default)]
-struct Host {
+pub(crate) struct Host {
     answers: Arc<Mutex<HashMap<String, Answer>>>,
     asked: Arc<Mutex<Vec<String>>>,
-    headers: Arc<Mutex<Vec<String>>>,
+    pub(crate) headers: Arc<Mutex<Vec<String>>>,
 }
 
 impl Host {
-    fn serving(answers: &[(&str, Answer)], cx: &mut TestAppContext) -> Self {
+    pub(crate) fn serving(answers: &[(&str, Answer)], cx: &mut TestAppContext) -> Self {
         let host = Self::default();
         for (address, answer) in answers {
             host.answer(address, answer.clone());
@@ -85,14 +85,14 @@ impl Host {
         host
     }
 
-    fn answer(&self, address: &str, answer: Answer) {
+    pub(crate) fn answer(&self, address: &str, answer: Answer) {
         self.answers
             .lock()
             .unwrap()
             .insert(address.to_owned(), answer);
     }
 
-    fn asked(&self) -> Vec<String> {
+    pub(crate) fn asked(&self) -> Vec<String> {
         self.asked.lock().unwrap().clone()
     }
 }
@@ -109,7 +109,7 @@ impl AsyncRead for NeverArrives {
     }
 }
 
-fn png(width: u32, height: u32) -> Answer {
+pub(crate) fn png(width: u32, height: u32) -> Answer {
     let mut file = io::Cursor::new(Vec::new());
     RgbaImage::from_pixel(width, height, Rgba([200, 30, 30, 255]))
         .write_to(&mut file, ImageFormat::Png)
@@ -152,7 +152,7 @@ fn gif(frames: usize) -> Answer {
     Answer::File(file)
 }
 
-fn article(rows: &[(usize, &str)], count: usize) -> Site {
+pub(crate) fn article(rows: &[(usize, &str)], count: usize) -> Site {
     Site::with(Pager::new((1..=count).map(|number| {
         let text = rows.iter().find(|(row, _)| *row == number);
         vec![text.map_or(format!("line {number}"), |(_, text)| (*text).to_owned())]
@@ -160,22 +160,22 @@ fn article(rows: &[(usize, &str)], count: usize) -> Site {
 }
 
 impl Client<'_> {
-    fn row_of(&mut self, text: &str) -> Option<usize> {
+    pub(crate) fn row_of(&mut self, text: &str) -> Option<usize> {
         self.text().iter().position(|line| line == text)
     }
 
-    fn set_pictures(&mut self, settings: PictureSettings) {
+    pub(crate) fn set_pictures(&mut self, settings: PictureSettings) {
         self.with_grid(|grid, _, cx| grid.set_picture_settings(settings, cx));
     }
 
-    fn marks(&mut self) -> Vec<LinkMark> {
+    pub(crate) fn marks(&mut self) -> Vec<LinkMark> {
         self.with_grid(|grid, _, cx| {
             let links = grid.web_links(cx);
             links.iter().map(|link| grid.link_mark(link, cx)).collect()
         })
     }
 
-    fn line_height(&mut self) -> f32 {
+    pub(crate) fn line_height(&mut self) -> f32 {
         let one = self.middle_of(Position { row: 1, column: 0 });
         let other = self.middle_of(Position { row: 2, column: 0 });
         f32::from(other.y - one.y)
@@ -184,7 +184,14 @@ impl Client<'_> {
     fn drawn(&mut self) -> Option<Vec<u8>> {
         self.with_grid(|grid, _, cx| {
             let (long, _) = grid.long_page(cx).unwrap();
-            let address = long.links().remove(0).preview.address;
+            let address = long
+                .links()
+                .remove(0)
+                .preview
+                .picture()
+                .unwrap()
+                .address
+                .clone();
             match grid.pictures().read(cx).see(&address) {
                 Seen::Picture { image, .. } => image.as_bytes(0).map(|bytes| bytes[..4].to_vec()),
                 _ => None,
@@ -318,7 +325,7 @@ fn each_part_of_an_article_has_its_own_size_and_a_change_shows_at_once(cx: &mut 
         body: PictureSize::Off,
         signature: PictureSize::Normal,
         comments: PictureSize::Normal,
-        animate: true,
+        ..PictureSettings::default()
     });
     client.settle();
     assert_eq!(rows_of_pictures(&mut client), [normal, normal]);
@@ -338,7 +345,13 @@ fn the_line_being_read_stays_when_a_picture_above_it_opens(cx: &mut TestAppConte
     host.answer(ONE, png(500, 500));
     let address = client.with_grid(|grid, _, cx| {
         let (long, _) = grid.long_page(cx).unwrap();
-        long.links().remove(0).preview.address
+        long.links()
+            .remove(0)
+            .preview
+            .picture()
+            .unwrap()
+            .address
+            .clone()
     });
     client.with_grid(|grid, _, cx| {
         grid.pictures()
@@ -515,7 +528,14 @@ fn a_gif_too_long_to_keep_every_frame_still_plays(cx: &mut TestAppContext) {
     let shown = |client: &mut Client| {
         client.with_grid(|grid, _, cx| {
             let (long, _) = grid.long_page(cx).unwrap();
-            let address = long.links().remove(0).preview.address;
+            let address = long
+                .links()
+                .remove(0)
+                .preview
+                .picture()
+                .unwrap()
+                .address
+                .clone();
             match grid.pictures().read(cx).see(&address) {
                 Seen::Picture { image, .. } => image.id,
                 _ => panic!("the picture is there"),
