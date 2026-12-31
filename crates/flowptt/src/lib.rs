@@ -23,6 +23,7 @@ pub mod composition;
 pub mod credential_manager;
 pub mod destination;
 mod dialog_buttons;
+pub mod download;
 pub mod exe_swap;
 pub mod failure_notice;
 pub mod fake_page;

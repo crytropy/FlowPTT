@@ -1,6 +1,6 @@
+use flowptt::download::Progress;
 use flowptt::link_mark::{BLUE, GREEN, GREY, LinkMark, RED};
 use flowptt::paint_plan::{CellMetrics, PaintPlan};
-use flowptt::picture_download::Progress;
 
 fn loading(read: u64, whole: Option<u64>) -> LinkMark {
     LinkMark::Loading(Progress { read, whole })

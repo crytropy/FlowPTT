@@ -8,7 +8,7 @@ use bbs_screen::{COLUMNS, Position, ROWS, ScreenModel, Selection};
 use flowptt::{
     fake_page::fake_page,
     paint_plan::Visible,
-    program_update::{CheckFailed, DownloadFailed, UpdateStatus},
+    program_update::{DownloadFailed, NoAnswer, UpdateStatus},
     screenshot::{self, Shot, SiteDialog},
     settings::Settings,
     settings_page::FirstShown,
@@ -55,7 +55,7 @@ usage:
       With --status-bar, the status bar of a site that cannot be reached is drawn under the page.
       With --update, both are the ones of a released build. STATUS is how its check for a new
       version went: unchecked, checking, newest, failed, or once one was found: downloading,
-      downloaded, not-downloaded or not-writable. Nothing is asked for.
+      downloaded, in-place, not-swapped, not-downloaded or not-writable. Nothing is asked for.
       With --site-list, it is open at the sites. With --site-form or --site-removal, the
       dialog that changes or removes the first site is open over it.
       With --title-bar, the picture is the whole window with its title bar.";
@@ -177,12 +177,14 @@ fn parse_update(text: &str) -> Option<UpdateStatus> {
         "unchecked" => UpdateStatus::NotChecked,
         "checking" => UpdateStatus::Checking,
         "newest" => UpdateStatus::UpToDate,
-        "failed" => UpdateStatus::CheckFailed(CheckFailed::Redirected),
+        "failed" => UpdateStatus::CheckFailed(NoAnswer::Redirected.into()),
         "downloading" => UpdateStatus::Downloading {
             version,
             percent: Some(42),
         },
         "downloaded" => UpdateStatus::Downloaded(version),
+        "in-place" => UpdateStatus::AlreadyInPlace(version),
+        "not-swapped" => UpdateStatus::CannotSwapIn(version),
         "not-downloaded" => UpdateStatus::DownloadFailed(version, DownloadFailed::Different),
         "not-writable" => UpdateStatus::DownloadFailed(version, DownloadFailed::FolderNotWritable),
         _ => return None,

@@ -4,8 +4,11 @@ use std::sync::{
 };
 
 use flowptt::{
+    exe_swap::{NotSwapped, WhyNotSwapped},
     program_update::{CheckFailed, DownloadFailed, NoAnswer, ProgramUpdate},
-    settings_page::{CHECK_FOR_UPDATES_BUTTON, RELEASE_NOTES_LINK, RELEASES_LINK, UPDATE_BUTTON},
+    settings_page::{
+        CHECK_FOR_UPDATES_BUTTON, RELEASE_NOTES_LINK, RELEASES_LINK, UPDATE_FROM_SETTINGS_BUTTON,
+    },
     updates_without_a_network::{UpdatesWithoutANetwork, made_up_release},
 };
 use gpui::{TestAppContext, http_client::FakeHttpClient};
@@ -66,14 +69,17 @@ fn the_button_checks_and_the_line_beside_it_tells_how_it_went(cx: &mut TestAppCo
     assert!(!program.shows_the_releases_link());
     for (answer, told) in [
         (Ok(None), "已是最新版"),
-        (Err(CheckFailed::NotReached), "檢查失敗：連不到 GitHub"),
         (
-            Err(CheckFailed::Limited),
+            Err(NoAnswer::NotReached.into()),
+            "檢查失敗：連不到 GitHub，或連到一半斷線",
+        ),
+        (
+            Err(NoAnswer::Limited.into()),
             "檢查失敗：問 GitHub 太多次，請晚一點再試",
         ),
-        (Err(CheckFailed::Refused), "檢查失敗：GitHub 沒有給版本資料"),
+        (Err(NoAnswer::Refused.into()), "檢查失敗：GitHub 沒有給資料"),
         (
-            Err(CheckFailed::Redirected),
+            Err(NoAnswer::Redirected.into()),
             "檢查失敗：GitHub 轉到不認得的網址，所以沒有連過去",
         ),
         (
@@ -135,13 +141,10 @@ fn a_failed_download_tells_why_beside_a_link_and_opens_no_dialog(cx: &mut TestAp
             DownloadFailed::FolderNotWritable,
             "程式所在的資料夾不能寫入",
         ),
-        (
-            NoAnswer::NotReached.into(),
-            "連不到 GitHub，或下載到一半斷線",
-        ),
+        (NoAnswer::NotReached.into(), "連不到 GitHub，或連到一半斷線"),
         (NoAnswer::TimedOut.into(), "等太久了"),
         (NoAnswer::Limited.into(), "問 GitHub 太多次，請晚一點再試"),
-        (NoAnswer::Refused.into(), "GitHub 沒有給檔案"),
+        (NoAnswer::Refused.into(), "GitHub 沒有給資料"),
         (
             NoAnswer::Redirected.into(),
             "GitHub 轉到不認得的網址，所以沒有連過去",
@@ -178,6 +181,61 @@ fn a_failed_download_tells_why_beside_a_link_and_opens_no_dialog(cx: &mut TestAp
 }
 
 #[gpui::test]
+fn a_version_that_was_not_swapped_in_is_told_with_the_reason_and_no_offer(cx: &mut TestAppContext) {
+    let version = Version::new(100, 2, 3);
+    for (why, told) in [
+        (
+            WhyNotSwapped::NotRenamed,
+            "這次沒有換上 v100.2.3：程式的檔案改不了名，資料夾可能不能寫入",
+        ),
+        (
+            WhyNotSwapped::DidNotStart,
+            "這次沒有換上 v100.2.3：新版開不起來",
+        ),
+    ] {
+        let source = UpdatesWithoutANetwork::default();
+        let update =
+            ProgramUpdate::found_through(source.clone()).after_not_swapping(Some(NotSwapped {
+                version: version.clone(),
+                why,
+            }));
+        let mut program = Program::start_updating(update, cx);
+        program.open_program_update();
+        let assert_told = |program: &mut Program| {
+            program.assert_says(told);
+            assert!(program.shows_the_releases_link());
+        };
+        assert_told(&mut program);
+
+        program.click_on(CHECK_FOR_UPDATES_BUTTON);
+        source.answer(Ok(Some(made_up_release(version.clone()))));
+
+        program.assert_says("找到 v100.2.3，但這次換不上");
+        assert_told(&mut program);
+        let links_to_the_notes = program
+            .cx
+            .update(|window, _| window.try_find(RELEASE_NOTES_LINK).is_some());
+        assert!(!links_to_the_notes);
+        program.click_on(CHECK_FOR_UPDATES_BUTTON);
+        source.answer(Err(NoAnswer::NotReached.into()));
+        assert_told(&mut program);
+    }
+}
+
+#[gpui::test]
+fn a_version_already_in_place_is_said_to_open_next_time(cx: &mut TestAppContext) {
+    let source = UpdatesWithoutANetwork::default();
+    let update = ProgramUpdate::found_through(source.clone());
+    let mut program = Program::start_updating(update, cx);
+    program.open_program_update();
+    program.click_on(CHECK_FOR_UPDATES_BUTTON);
+    source.answer(Ok(Some(made_up_release(Version::new(100, 2, 3)))));
+    source.is_already_in_place();
+
+    program.assert_says("v100.2.3 已經換好，下次開程式就是這一版");
+}
+
+#[gpui::test]
 fn a_failed_check_opens_no_dialog(cx: &mut TestAppContext) {
     let source = UpdatesWithoutANetwork::default();
     let update = ProgramUpdate::found_through(source.clone());
@@ -185,11 +243,11 @@ fn a_failed_check_opens_no_dialog(cx: &mut TestAppContext) {
     program.open_program_update();
     program.click_on(CHECK_FOR_UPDATES_BUTTON);
     program.close_the_page();
-    source.answer(Err(CheckFailed::NotReached));
+    source.answer(Err(NoAnswer::NotReached.into()));
     program.draw();
     assert!(!program.dialogs_open());
     program.open_program_update();
-    program.assert_says("檢查失敗：連不到 GitHub");
+    program.assert_says("檢查失敗：連不到 GitHub，或連到一半斷線");
 }
 
 #[gpui::test]
@@ -229,7 +287,7 @@ fn a_page_that_never_swaps_says_when_the_downloaded_version_is_used_and_offers_n
     program.assert_says("已下載 v100.2.3，下次開啟連線的 FlowPTT 時換上");
     let (offers_to_update, links_to_the_notes) = program.cx.update(|window, _| {
         (
-            window.try_find(UPDATE_BUTTON).is_some(),
+            window.try_find(UPDATE_FROM_SETTINGS_BUTTON).is_some(),
             window.try_find(RELEASE_NOTES_LINK).is_some(),
         )
     });

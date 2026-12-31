@@ -6,7 +6,7 @@ use gpui::http_client::{
     AsyncBody, HttpClient, Response,
     http::{
         StatusCode,
-        header::{LOCATION, RETRY_AFTER, USER_AGENT},
+        header::{RETRY_AFTER, USER_AGENT},
     },
 };
 use semver::Version;
@@ -14,17 +14,15 @@ use serde::Deserialize;
 use sha2::{Digest, Sha256};
 
 use crate::{
+    download::{NotAnswered, NotDownloaded, Progress, ask_within_the_list, read_all},
     exe_swap::ExeSwap,
     github_address::GitHubAddress,
-    picture_download::{NotOpened, Progress, ask_for, read_all},
-    program_update::{CheckFailed, DownloadFailed, NoAnswer, Release, UpdateSource},
+    program_update::{CheckFailed, DownloadFailed, Kept, NoAnswer, Release, UpdateSource},
     release_zip::{self, ReleaseZip},
     this_build,
 };
 
-const LATEST_RELEASE: &str = "https://api.github.com/repos/crytropy/FlowPTT/releases/latest";
 const REQUESTS_LEFT: &str = "x-ratelimit-remaining";
-const MOST_REDIRECTS: usize = 5;
 const MOST_BYTES_IN_AN_ANSWER: u64 = 1024 * 1024;
 const MOST_BYTES_IN_A_ZIP: u64 = 100 * 1024 * 1024;
 const LONGEST_CHECK: Duration = Duration::from_secs(15);
@@ -51,14 +49,15 @@ impl UpdateSource for GitHubReleases {
     ) -> BoxFuture<'static, Result<Option<Release>, CheckFailed>> {
         let (client, current) = (self.client.clone(), current.clone());
         async move {
-            let latest = GitHubAddress::listed(LATEST_RELEASE).ok_or(CheckFailed::Redirected)?;
+            let latest = latest_release().ok_or(NoAnswer::Redirected)?;
             let response = ask(&client, latest, LONGEST_CHECK).await?;
             let (progress, _) = async_channel::bounded(1);
             let answer = read_all(response, MOST_BYTES_IN_AN_ANSWER, &progress)
                 .await
                 .map_err(|error| match error {
-                    NotOpened::TooLarge => CheckFailed::Unreadable,
-                    NotOpened::TimedOut | NotOpened::Broken => CheckFailed::NotReached,
+                    NotDownloaded::TooLarge => CheckFailed::Unreadable,
+                    NotDownloaded::TimedOut => NoAnswer::TimedOut.into(),
+                    NotDownloaded::Broken => NoAnswer::NotReached.into(),
                 })?;
             newer_release_in(&answer, &current)
         }
@@ -69,11 +68,14 @@ impl UpdateSource for GitHubReleases {
         &self,
         release: Release,
         progress: Sender<Progress>,
-    ) -> BoxFuture<'static, Result<(), DownloadFailed>> {
+    ) -> BoxFuture<'static, Result<Kept, DownloadFailed>> {
         let (client, place) = (self.client.clone(), self.place.clone());
         async move {
             if place.is_waiting(&release.version) {
-                return Ok(());
+                return Ok(Kept::Waiting);
+            }
+            if place.is_in_place(&release.version) {
+                return Ok(Kept::AlreadyInPlace);
             }
             place.make_room_for(&release.version).map_err(|error| {
                 tracing::warn!("the folder of this program takes no files: {error}");
@@ -83,11 +85,12 @@ impl UpdateSource for GitHubReleases {
             let zip = read_all(response, MOST_BYTES_IN_A_ZIP, &progress)
                 .await
                 .map_err(|error| match error {
-                    NotOpened::TooLarge => DownloadFailed::TooLarge,
-                    NotOpened::TimedOut => NoAnswer::TimedOut.into(),
-                    NotOpened::Broken => NoAnswer::NotReached.into(),
+                    NotDownloaded::TooLarge => DownloadFailed::TooLarge,
+                    NotDownloaded::TimedOut => NoAnswer::TimedOut.into(),
+                    NotDownloaded::Broken => NoAnswer::NotReached.into(),
                 })?;
-            keep_the_exe_in(zip, &release, &place)
+            keep_the_exe_in(zip, &release, &place)?;
+            Ok(Kept::Waiting)
         }
         .boxed()
     }
@@ -113,37 +116,32 @@ fn keep_the_exe_in(zip: Vec<u8>, release: &Release, place: &ExeSwap) -> Result<(
 
 async fn ask(
     client: &Arc<dyn HttpClient>,
-    mut address: GitHubAddress,
+    address: GitHubAddress,
     longest: Duration,
 ) -> Result<Response<AsyncBody>, NoAnswer> {
     let headers = [(USER_AGENT, this_build::NAME)];
-    for _ in 0..=MOST_REDIRECTS {
-        let response = ask_for(client, address.as_str(), &headers, longest)
-            .await
-            .map_err(|error| match error {
-                NotOpened::TimedOut => NoAnswer::TimedOut,
-                NotOpened::TooLarge | NotOpened::Broken => NoAnswer::NotReached,
-            })?;
-        let status = response.status();
-        if status.is_success() {
-            return Ok(response);
-        }
-        let location = response.headers().get(LOCATION);
-        let Some(location) = location.filter(|_| status.is_redirection()) else {
-            tracing::warn!("GitHub answered with {status}");
-            return Err(if is_limited(&response) {
-                NoAnswer::Limited
-            } else {
-                NoAnswer::Refused
-            });
-        };
-        address = location
-            .to_str()
-            .ok()
-            .and_then(|location| address.redirected_to(location))
-            .ok_or(NoAnswer::Redirected)?;
-    }
-    Err(NoAnswer::Redirected)
+    ask_within_the_list(client, address, &headers, longest)
+        .await
+        .map_err(|why| match why {
+            NotAnswered::NotReached(NotDownloaded::TimedOut) => NoAnswer::TimedOut,
+            NotAnswered::NotReached(_) => NoAnswer::NotReached,
+            NotAnswered::Redirected => NoAnswer::Redirected,
+            NotAnswered::Refused(response) => {
+                tracing::warn!("GitHub answered with {}", response.status());
+                if is_limited(&response) {
+                    NoAnswer::Limited
+                } else {
+                    NoAnswer::Refused
+                }
+            }
+        })
+}
+
+fn latest_release() -> Option<GitHubAddress> {
+    let name = this_build::REPOSITORY.strip_prefix("https://github.com/")?;
+    GitHubAddress::listed(&format!(
+        "https://api.github.com/repos/{name}/releases/latest"
+    ))
 }
 
 fn is_limited(response: &Response<AsyncBody>) -> bool {

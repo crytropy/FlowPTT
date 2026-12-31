@@ -7,8 +7,8 @@ use std::{
 use gpui::{AppContext, Context, Task, http_client::http::header::USER_AGENT};
 
 use crate::{
+    download::{NotDownloaded, Progress, download_an_answer},
     link_mark::LinkMark,
-    picture_download::{NotOpened, Progress, download_an_answer},
     this_build,
     x_post::{PostId, XPost},
 };
@@ -101,6 +101,6 @@ impl XPostStore {
     }
 }
 
-fn log_why(why: &NotOpened) {
+fn log_why(why: &NotDownloaded) {
     tracing::warn!("a post was not read: {why:?}");
 }

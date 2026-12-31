@@ -1,4 +1,4 @@
-use flowptt::program_update::{CheckFailed, ProgramUpdate, Unsupported, UpdateStatus};
+use flowptt::program_update::{NoAnswer, ProgramUpdate, Unsupported, UpdateStatus};
 use flowptt::updates_without_a_network::{UpdatesWithoutANetwork, made_up_release};
 use gpui::{AppContext, Entity, TestAppContext};
 use semver::Version;
@@ -24,8 +24,8 @@ fn a_check_ends_with_what_was_answered_and_can_be_repeated(cx: &mut TestAppConte
     let newer = Version::new(100, 0, 0);
     for (answer, expected) in [
         (
-            Err(CheckFailed::NotReached),
-            UpdateStatus::CheckFailed(CheckFailed::NotReached),
+            Err(NoAnswer::NotReached.into()),
+            UpdateStatus::CheckFailed(NoAnswer::NotReached.into()),
         ),
         (Ok(None), UpdateStatus::UpToDate),
         (
@@ -55,8 +55,8 @@ fn a_check_that_is_still_going_on_is_not_started_again(cx: &mut TestAppContext) 
 
 #[gpui::test]
 fn only_a_published_build_started_by_a_person_asks_github(cx: &mut TestAppContext) {
-    let computer = Computer::new();
-    let here = || Some(computer.swap());
+    let computer = Computer::of_this_build();
+    let here = || Some(computer.swap_of_this_build());
     for (is_published, by_agent_or_ci, place, unsupported) in [
         (true, false, here(), None),
         (true, false, None, Some(Unsupported::NowhereToKeep)),

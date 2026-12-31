@@ -20,6 +20,7 @@ use semver::Version;
 
 use crate::{
     bundled_font,
+    exe_swap::{NotSwapped, WhyNotSwapped},
     font_choices::InstalledFonts,
     long_page::Section,
     palette::Palette,
@@ -38,11 +39,11 @@ pub const SETTINGS_BUTTON: &str = "settings";
 pub const SITES_BUTTON: &str = "sites";
 pub const CHECK_FOR_UPDATES_BUTTON: &str = "check-for-updates";
 pub const RELEASES_LINK: &str = "releases";
-pub const UPDATE_BUTTON: &str = "update-and-reopen-from-settings";
+pub const UPDATE_FROM_SETTINGS_BUTTON: &str = "update-and-reopen-from-settings";
 pub const RELEASE_NOTES_LINK: &str = "release-notes";
 pub const PROBLEM: &str = "settings-problem";
 
-const RELEASES: &str = "https://github.com/crytropy/FlowPTT/releases";
+const RELEASES: &str = concat!(env!("CARGO_PKG_REPOSITORY"), "/releases");
 const WHAT_GITHUB_SEES: &str = "開程式時和之後每 24 小時，向 GitHub Releases 檢查並下載新版，結束程式時換上。GitHub 看得到你的 IP 和檢查的時間。";
 const WIDTH: f32 = 720.0;
 const SHORTEST: f32 = 120.0;
@@ -55,7 +56,9 @@ const FONT_SIZES: [u16; 12] = [12, 14, 16, 18, 20, 22, 24, 28, 32, 36, 40, 48];
 pub enum FirstShown {
     Appearance,
     Sites,
-    ProgramUpdate = 4,
+    Pictures,
+    LiveMode,
+    ProgramUpdate,
 }
 
 pub type Reopen = Rc<dyn Fn(&mut Window, &mut App)>;
@@ -392,7 +395,20 @@ impl SettingsPage {
         if let Some(version) = update.waiting() {
             newer = self.offer(version, newer);
         }
-        if let UpdateStatus::CheckFailed(_) | UpdateStatus::DownloadFailed(..) = update.status() {
+        if let Some(NotSwapped { version, why }) = update.not_swapped() {
+            newer = newer.item(
+                SettingItem::new(
+                    format!("這次沒有換上 v{version}：{}", why_it_was_not_swapped(*why)),
+                    SettingField::render(|_, _, _| div()),
+                )
+                .description("下次開程式會再試一次"),
+            );
+        }
+        let failed = matches!(
+            update.status(),
+            UpdateStatus::CheckFailed(_) | UpdateStatus::DownloadFailed(..)
+        );
+        if failed || update.not_swapped().is_some() {
             newer = newer.item(SettingItem::new(
                 "可以自己下載新版",
                 SettingField::render(|_, _, _| {
@@ -414,7 +430,7 @@ impl SettingsPage {
                 SettingItem::new(
                     "現在就換上新版",
                     SettingField::render(move |_, _, cx| {
-                        div().children(access.update_button(UPDATE_BUTTON, cx))
+                        div().children(access.update_button(UPDATE_FROM_SETTINGS_BUTTON, cx))
                     }),
                 )
                 .description("會關掉程式再重新開啟"),
@@ -500,6 +516,14 @@ impl SettingsPage {
 impl Render for SettingsPage {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let problem = self.store.read(cx).problem();
+        let pages = [
+            (FirstShown::Appearance, self.appearance(cx)),
+            (FirstShown::Sites, self.connection()),
+            (FirstShown::Pictures, self.pictures()),
+            (FirstShown::LiveMode, self.live_mode(cx)),
+            (FirstShown::ProgramUpdate, self.program_update(cx)),
+        ];
+        let first_shown = pages.iter().position(|(page, _)| *page == self.first_shown);
         div()
             .size_full()
             .flex()
@@ -518,14 +542,10 @@ impl Render for SettingsPage {
                         .searchable(false)
                         .sidebar_width(px(160.0))
                         .default_selected_index(SelectIndex {
-                            page_ix: self.first_shown as usize,
+                            page_ix: first_shown.unwrap_or_default(),
                             group_ix: None,
                         })
-                        .page(self.appearance(cx))
-                        .page(self.connection())
-                        .page(self.pictures())
-                        .page(self.live_mode(cx))
-                        .page(self.program_update(cx)),
+                        .pages(pages.map(|(_, page)| page)),
                 ),
             )
     }
@@ -576,6 +596,10 @@ fn update_status(update: &ProgramUpdate, swaps_when_it_ends: bool) -> String {
         UpdateStatus::Downloaded(version) => {
             format!("已下載 v{version}，下次開啟連線的 FlowPTT 時換上")
         }
+        UpdateStatus::AlreadyInPlace(version) => {
+            format!("v{version} 已經換好，下次開程式就是這一版")
+        }
+        UpdateStatus::CannotSwapIn(version) => format!("找到 v{version}，但這次換不上"),
         UpdateStatus::CheckFailed(why) => format!("檢查失敗：{}", why_the_check_failed(*why)),
         UpdateStatus::DownloadFailed(version, why) => {
             format!("下載 v{version} 失敗：{}", why_the_download_failed(*why))
@@ -585,24 +609,34 @@ fn update_status(update: &ProgramUpdate, swaps_when_it_ends: bool) -> String {
 
 fn why_the_check_failed(why: CheckFailed) -> &'static str {
     match why {
-        CheckFailed::NotReached => "連不到 GitHub",
-        CheckFailed::Limited => "問 GitHub 太多次，請晚一點再試",
-        CheckFailed::Refused => "GitHub 沒有給版本資料",
-        CheckFailed::Redirected => "GitHub 轉到不認得的網址，所以沒有連過去",
+        CheckFailed::NoAnswer(why) => why_there_was_no_answer(why),
         CheckFailed::Unreadable => "看不懂 GitHub 給的版本資料",
         CheckFailed::NoZip => "新版沒有附上可以下載的 zip",
         CheckFailed::NoDigest => "新版的 zip 沒有 SHA-256",
     }
 }
 
+fn why_there_was_no_answer(why: NoAnswer) -> &'static str {
+    match why {
+        NoAnswer::NotReached => "連不到 GitHub，或連到一半斷線",
+        NoAnswer::TimedOut => "等太久了",
+        NoAnswer::Limited => "問 GitHub 太多次，請晚一點再試",
+        NoAnswer::Refused => "GitHub 沒有給資料",
+        NoAnswer::Redirected => "GitHub 轉到不認得的網址，所以沒有連過去",
+    }
+}
+
+fn why_it_was_not_swapped(why: WhyNotSwapped) -> &'static str {
+    match why {
+        WhyNotSwapped::NotRenamed => "程式的檔案改不了名，資料夾可能不能寫入",
+        WhyNotSwapped::DidNotStart => "新版開不起來",
+    }
+}
+
 fn why_the_download_failed(why: DownloadFailed) -> &'static str {
     match why {
         DownloadFailed::FolderNotWritable => "程式所在的資料夾不能寫入",
-        DownloadFailed::NoAnswer(NoAnswer::NotReached) => "連不到 GitHub，或下載到一半斷線",
-        DownloadFailed::NoAnswer(NoAnswer::TimedOut) => "等太久了",
-        DownloadFailed::NoAnswer(NoAnswer::Limited) => "問 GitHub 太多次，請晚一點再試",
-        DownloadFailed::NoAnswer(NoAnswer::Refused) => "GitHub 沒有給檔案",
-        DownloadFailed::NoAnswer(NoAnswer::Redirected) => "GitHub 轉到不認得的網址，所以沒有連過去",
+        DownloadFailed::NoAnswer(why) => why_there_was_no_answer(why),
         DownloadFailed::TooLarge => "檔案太大",
         DownloadFailed::Different => "下載的檔案跟 GitHub 給的 SHA-256 不合",
         DownloadFailed::Damaged => "下載的 zip 壞了，解不開",

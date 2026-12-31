@@ -2,7 +2,7 @@ use std::time::Duration;
 
 use flowptt::automatic_check::follows_the_switch;
 use flowptt::launch::LaunchMode;
-use flowptt::program_update::{CheckFailed, ProgramUpdate, UpdateStatus};
+use flowptt::program_update::{NoAnswer, ProgramUpdate, UpdateStatus};
 use flowptt::settings::{AppUpdateSettings, Settings};
 use flowptt::settings_store::SettingsStore;
 use flowptt::updates_without_a_network::{UpdatesWithoutANetwork, made_up_release};
@@ -92,7 +92,7 @@ fn a_newer_version_is_found_and_downloaded_without_being_asked(cx: &mut TestAppC
 fn github_is_asked_only_when_all_four_conditions_hold(cx: &mut TestAppContext) {
     use LaunchMode::{Connected, FakePage, TypingTrial};
 
-    let computer = Computer::new();
+    let computer = Computer::of_this_build();
     for (is_published, mode, by_agent_or_ci, automatic, times) in [
         (true, Connected, false, true, 1),
         (false, Connected, false, true, 0),
@@ -103,7 +103,7 @@ fn github_is_asked_only_when_all_four_conditions_hold(cx: &mut TestAppContext) {
     ] {
         let answer = release_of(env!("CARGO_PKG_VERSION"));
         let (client, asked) = github(&[answer.clone(), answer]);
-        let place = Some(computer.swap());
+        let place = Some(computer.swap_of_this_build());
         let update = ProgramUpdate::of_a_build(is_published, by_agent_or_ci, client, place);
         let _opened = Opened::with(update, mode, automatic, cx);
         let case = (is_published, mode, by_agent_or_ci, automatic);
@@ -118,8 +118,8 @@ fn it_is_checked_again_every_24_hours_and_not_before(cx: &mut TestAppContext) {
     let source = UpdatesWithoutANetwork::default();
     let opened = Opened::connected(&source, true, cx);
     for days in 1..=3 {
-        let failed = UpdateStatus::CheckFailed(CheckFailed::NotReached);
-        source.answer(Err(CheckFailed::NotReached));
+        let failed = UpdateStatus::CheckFailed(NoAnswer::NotReached.into());
+        source.answer(Err(NoAnswer::NotReached.into()));
         assert_eq!(opened.status(cx), failed);
         assert_eq!(source.times_asked(), days);
         after(DAY - MOMENT, cx);
@@ -172,7 +172,7 @@ fn another_setting_starts_and_stops_nothing(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn switching_it_off_stops_the_download_and_leaves_no_file(cx: &mut TestAppContext) {
-    let computer = Computer::new();
+    let computer = Computer::of_this_build();
     let zip = release_zip("100.0.0", b"newer version");
     let answers = [
         release_with_zip("100.0.0", &zip),
@@ -181,7 +181,8 @@ fn switching_it_off_stops_the_download_and_leaves_no_file(cx: &mut TestAppContex
         Answer::File(zip),
     ];
     let (client, asked) = github(&answers);
-    let update = ProgramUpdate::of_a_build(true, false, client, Some(computer.swap()));
+    let update =
+        ProgramUpdate::of_a_build(true, false, client, Some(computer.swap_of_this_build()));
     let opened = Opened::with(update, LaunchMode::Connected, true, cx);
     let status = opened.status(cx);
     assert!(
@@ -200,11 +201,12 @@ fn switching_it_off_stops_the_download_and_leaves_no_file(cx: &mut TestAppContex
 
 #[gpui::test]
 fn switching_it_off_keeps_what_is_already_downloaded(cx: &mut TestAppContext) {
-    let computer = Computer::new();
+    let computer = Computer::of_this_build();
     let zip = release_zip("100.0.0", b"newer version");
     let answers = [release_with_zip("100.0.0", &zip), Answer::File(zip)];
     let (client, _) = github(&answers);
-    let update = ProgramUpdate::of_a_build(true, false, client, Some(computer.swap()));
+    let update =
+        ProgramUpdate::of_a_build(true, false, client, Some(computer.swap_of_this_build()));
     let opened = Opened::with(update, LaunchMode::Connected, true, cx);
     assert_eq!(opened.status(cx), UpdateStatus::Downloaded(newer()));
 

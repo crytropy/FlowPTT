@@ -7,8 +7,11 @@ use gpui::{App, AppContext, Context, Task, http_client::HttpClient};
 use semver::Version;
 
 use crate::{
-    exe_swap::ExeSwap, github_address::GitHubAddress, github_releases::GitHubReleases,
-    picture_download::Progress, this_build,
+    download::Progress,
+    exe_swap::{ExeSwap, NotSwapped},
+    github_address::GitHubAddress,
+    github_releases::GitHubReleases,
+    this_build,
 };
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -29,10 +32,7 @@ pub enum NoAnswer {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CheckFailed {
-    NotReached,
-    Limited,
-    Refused,
-    Redirected,
+    NoAnswer(NoAnswer),
     Unreadable,
     NoZip,
     NoDigest,
@@ -40,12 +40,7 @@ pub enum CheckFailed {
 
 impl From<NoAnswer> for CheckFailed {
     fn from(why: NoAnswer) -> Self {
-        match why {
-            NoAnswer::NotReached | NoAnswer::TimedOut => Self::NotReached,
-            NoAnswer::Limited => Self::Limited,
-            NoAnswer::Refused => Self::Refused,
-            NoAnswer::Redirected => Self::Redirected,
-        }
+        Self::NoAnswer(why)
     }
 }
 
@@ -66,6 +61,12 @@ impl From<NoAnswer> for DownloadFailed {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Kept {
+    Waiting,
+    AlreadyInPlace,
+}
+
 pub trait UpdateSource {
     fn newer_than(
         &self,
@@ -76,7 +77,7 @@ pub trait UpdateSource {
         &self,
         release: Release,
         progress: Sender<Progress>,
-    ) -> BoxFuture<'static, Result<(), DownloadFailed>>;
+    ) -> BoxFuture<'static, Result<Kept, DownloadFailed>>;
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -96,6 +97,8 @@ pub enum UpdateStatus {
         percent: Option<u8>,
     },
     Downloaded(Version),
+    AlreadyInPlace(Version),
+    CannotSwapIn(Version),
     CheckFailed(CheckFailed),
     DownloadFailed(Version, DownloadFailed),
 }
@@ -104,6 +107,7 @@ pub struct ProgramUpdate {
     source: Result<Box<dyn UpdateSource>, Unsupported>,
     status: UpdateStatus,
     waiting: Option<Version>,
+    not_swapped: Option<NotSwapped>,
     going_on: Option<GoingOn>,
 }
 
@@ -115,7 +119,7 @@ struct GoingOn {
 struct Download {
     version: Version,
     progress: Receiver<Progress>,
-    ended: Task<Option<Result<(), DownloadFailed>>>,
+    ended: Task<Option<Result<Kept, DownloadFailed>>>,
 }
 
 impl Default for ProgramUpdate {
@@ -164,6 +168,7 @@ impl ProgramUpdate {
             source,
             status: UpdateStatus::NotChecked,
             waiting: None,
+            not_swapped: None,
             going_on: None,
         }
     }
@@ -178,6 +183,15 @@ impl ProgramUpdate {
 
     pub fn waiting(&self) -> Option<&Version> {
         self.waiting.as_ref()
+    }
+
+    pub fn after_not_swapping(mut self, not_swapped: Option<NotSwapped>) -> Self {
+        self.not_swapped = not_swapped;
+        self
+    }
+
+    pub fn not_swapped(&self) -> Option<&NotSwapped> {
+        self.not_swapped.as_ref()
     }
 
     pub fn can_check(&self) -> bool {
@@ -223,6 +237,14 @@ impl ProgramUpdate {
         stopped: Receiver<Infallible>,
         cx: &mut Context<Self>,
     ) -> Option<Download> {
+        if let Some(Ok(Some(Release { version, .. }))) = &answer
+            && self
+                .not_swapped()
+                .is_some_and(|not| not.version == *version)
+        {
+            self.rest(UpdateStatus::CannotSwapIn(version.clone()), cx);
+            return None;
+        }
         if let (Some(Ok(Some(release))), Ok(source)) = (&answer, &self.source) {
             let version = release.version.clone();
             let (sender, progress) = async_channel::bounded(1);
@@ -267,11 +289,12 @@ impl ProgramUpdate {
     fn finish(
         &mut self,
         version: Version,
-        ended: Option<Result<(), DownloadFailed>>,
+        ended: Option<Result<Kept, DownloadFailed>>,
         cx: &mut Context<Self>,
     ) {
         let status = match ended {
-            Some(Ok(())) => {
+            Some(Ok(Kept::AlreadyInPlace)) => UpdateStatus::AlreadyInPlace(version),
+            Some(Ok(Kept::Waiting)) => {
                 tracing::info!("{version} waits for this program to end");
                 self.waiting = Some(version.clone());
                 UpdateStatus::Downloaded(version)

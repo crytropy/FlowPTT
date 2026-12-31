@@ -1,7 +1,7 @@
 use std::io::{Cursor, ErrorKind, Write};
 use std::sync::{Arc, Mutex};
 
-use flowptt::exe_swap::ExeSwap;
+use flowptt::exe_swap::{ExeSwap, NotSwapped, WhyNotSwapped};
 use flowptt::program_update::{DownloadFailed, NoAnswer, ProgramUpdate, UpdateStatus};
 use flowptt::updates_without_a_network::{UpdatesWithoutANetwork, made_up_release};
 use gpui::{AppContext, Entity, TestAppContext};
@@ -111,14 +111,14 @@ fn failed(why: DownloadFailed) -> UpdateStatus {
 fn a_newer_version_is_downloaded_and_takes_the_place_of_this_one_at_the_end(
     cx: &mut TestAppContext,
 ) {
-    let computer = Computer::new();
+    let computer = Computer::of_this_build();
     let zip = release_zip("100.0.0", b"newer version");
     let answers = [
         release_of("100.0.0", &zip),
         Answer::Redirect(STORED_AT),
         Answer::File(zip),
     ];
-    let (update, asked) = update_through(&answers, computer.swap(), cx);
+    let (update, asked) = update_through(&answers, computer.swap_of_this_build(), cx);
 
     assert_eq!(check(&update, cx), NEWER);
 
@@ -130,7 +130,7 @@ fn a_newer_version_is_downloaded_and_takes_the_place_of_this_one_at_the_end(
         ("flowptt.100.0.0.waiting.exe", "newer version"),
         ("flowptt.exe", "this version"),
     ]);
-    computer.swap().when_the_program_ends();
+    computer.swap_of_this_build().when_the_program_ends();
     computer.assert_files(&[
         ("LICENSE-APACHE", "newer Apache"),
         ("LICENSE-MIT", "newer MIT"),
@@ -142,12 +142,12 @@ fn a_newer_version_is_downloaded_and_takes_the_place_of_this_one_at_the_end(
 
 #[gpui::test]
 fn a_zip_without_licences_is_used_and_the_ones_here_stay(cx: &mut TestAppContext) {
-    let computer = Computer::new();
+    let computer = Computer::of_this_build();
     let zip = zip_of(&[(&format!("{FOLDER}/flowptt.exe"), b"newer version")]);
     let answers = [release_of("100.0.0", &zip), Answer::File(zip)];
-    let (update, _) = update_through(&answers, computer.swap(), cx);
+    let (update, _) = update_through(&answers, computer.swap_of_this_build(), cx);
     assert_eq!(check(&update, cx), NEWER);
-    computer.swap().when_the_program_ends();
+    computer.swap_of_this_build().when_the_program_ends();
     computer.assert_files(&[
         ("LICENSE-MIT", "MIT of this version"),
         ("flowptt.exe", "newer version"),
@@ -204,9 +204,9 @@ fn a_zip_without_a_usable_exe_leaves_nothing_and_tells_why(cx: &mut TestAppConte
 }
 
 fn assert_fails(zip: &[u8], answer: Answer, why: DownloadFailed, cx: &mut TestAppContext) {
-    let computer = Computer::new();
+    let computer = Computer::of_this_build();
     let answers = [release_of("100.0.0", zip), answer];
-    let (update, _) = update_through(&answers, computer.swap(), cx);
+    let (update, _) = update_through(&answers, computer.swap_of_this_build(), cx);
     assert_eq!(check(&update, cx), failed(why));
     assert_eq!(waiting(&update, cx), None);
     computer.assert_nothing_waits();
@@ -214,14 +214,14 @@ fn assert_fails(zip: &[u8], answer: Answer, why: DownloadFailed, cx: &mut TestAp
 
 #[gpui::test]
 fn a_zip_on_a_host_that_is_not_listed_is_never_asked_for(cx: &mut TestAppContext) {
-    let computer = Computer::new();
+    let computer = Computer::of_this_build();
     let zip = release_zip("100.0.0", b"newer version");
     let answers = [
         release_of("100.0.0", &zip),
         Answer::Redirect("https://example.invalid/FlowPTT.zip"),
         Answer::File(zip),
     ];
-    let (update, asked) = update_through(&answers, computer.swap(), cx);
+    let (update, asked) = update_through(&answers, computer.swap_of_this_build(), cx);
     assert_eq!(check(&update, cx), failed(NoAnswer::Redirected.into()));
     assert_eq!(asked.addresses(), [LATEST, ZIP]);
     computer.assert_nothing_waits();
@@ -229,7 +229,7 @@ fn a_zip_on_a_host_that_is_not_listed_is_never_asked_for(cx: &mut TestAppContext
 
 #[gpui::test]
 fn nothing_is_downloaded_into_a_folder_that_takes_no_files(cx: &mut TestAppContext) {
-    let computer = Computer::new();
+    let computer = Computer::of_this_build();
     let zip = release_zip("100.0.0", b"newer version");
     let answers = [release_of("100.0.0", &zip), Answer::File(zip)];
     let place = computer.swap_in_a_folder_that_takes_no_files();
@@ -244,7 +244,7 @@ fn nothing_is_downloaded_into_a_folder_that_takes_no_files(cx: &mut TestAppConte
 
 #[gpui::test]
 fn an_even_newer_version_replaces_the_waiting_one_once_it_is_whole(cx: &mut TestAppContext) {
-    let computer = Computer::new();
+    let computer = Computer::of_this_build();
     let first = release_zip("100.0.0", b"newer version");
     let second = release_zip("101.0.0", b"newest version");
     let answers = [
@@ -255,7 +255,7 @@ fn an_even_newer_version_replaces_the_waiting_one_once_it_is_whole(cx: &mut Test
         release_of("101.0.0", &second),
         Answer::File(second),
     ];
-    let (update, _) = update_through(&answers, computer.swap(), cx);
+    let (update, _) = update_through(&answers, computer.swap_of_this_build(), cx);
     let licence = ("LICENSE-MIT", "MIT of this version");
     let this = ("flowptt.exe", "this version");
     assert_eq!(check(&update, cx), NEWER);
@@ -285,11 +285,11 @@ fn an_even_newer_version_replaces_the_waiting_one_once_it_is_whole(cx: &mut Test
 
 #[gpui::test]
 fn a_version_that_already_waits_is_not_downloaded_again(cx: &mut TestAppContext) {
-    let computer = Computer::new();
+    let computer = Computer::of_this_build();
     let zip = release_zip("100.0.0", b"newer version");
     let release = release_of("100.0.0", &zip);
     let answers = [release.clone(), Answer::File(zip), release];
-    let (update, asked) = update_through(&answers, computer.swap(), cx);
+    let (update, asked) = update_through(&answers, computer.swap_of_this_build(), cx);
     for _ in 0..2 {
         assert_eq!(check(&update, cx), NEWER);
     }
@@ -297,8 +297,51 @@ fn a_version_that_already_waits_is_not_downloaded_again(cx: &mut TestAppContext)
 }
 
 #[gpui::test]
+fn a_version_already_in_place_is_neither_downloaded_nor_offered_again(cx: &mut TestAppContext) {
+    let computer = Computer::of_this_build();
+    let zip = release_zip("100.0.0", b"newer version");
+    let answers = [release_of("100.0.0", &zip), Answer::File(zip)];
+    let (update, _) = update_through(&answers, computer.swap_of_this_build(), cx);
+    check(&update, cx);
+    computer.swap_of_this_build().when_the_program_ends();
+
+    let (still_open, asked) = update_through(&answers, computer.swap_of_this_build(), cx);
+
+    let version = Version::new(100, 0, 0);
+    assert_eq!(
+        check(&still_open, cx),
+        UpdateStatus::AlreadyInPlace(version)
+    );
+    assert_eq!(waiting(&still_open, cx), None);
+    assert_eq!(asked.addresses(), [LATEST]);
+}
+
+#[gpui::test]
+fn a_version_this_run_could_not_swap_in_is_neither_downloaded_nor_offered(cx: &mut TestAppContext) {
+    let (version, even_newer) = (Version::new(100, 0, 0), Version::new(101, 0, 0));
+    let source = UpdatesWithoutANetwork::default();
+    let not_swapped = NotSwapped {
+        version: version.clone(),
+        why: WhyNotSwapped::DidNotStart,
+    };
+    let update = cx.new(|_| {
+        ProgramUpdate::found_through(source.clone()).after_not_swapping(Some(not_swapped))
+    });
+    source.answer(Ok(Some(made_up_release(version.clone()))));
+
+    assert_eq!(check(&update, cx), UpdateStatus::CannotSwapIn(version));
+
+    assert_eq!(waiting(&update, cx), None);
+    assert!(source.downloads().is_empty());
+    source.answer(Ok(Some(made_up_release(even_newer.clone()))));
+    source.download_ends(Ok(()));
+    check(&update, cx);
+    assert_eq!(waiting(&update, cx), Some(even_newer));
+}
+
+#[gpui::test]
 fn a_stopped_download_leaves_nothing_and_can_be_started_again(cx: &mut TestAppContext) {
-    let computer = Computer::new();
+    let computer = Computer::of_this_build();
     let zip = release_zip("100.0.0", b"newer version");
     let answers = [
         release_of("100.0.0", &zip),
@@ -306,7 +349,7 @@ fn a_stopped_download_leaves_nothing_and_can_be_started_again(cx: &mut TestAppCo
         release_of("100.0.0", &zip),
         Answer::File(zip),
     ];
-    let (update, _) = update_through(&answers, computer.swap(), cx);
+    let (update, _) = update_through(&answers, computer.swap_of_this_build(), cx);
     let UpdateStatus::Downloading { version, percent } = check(&update, cx) else {
         panic!("it did not start");
     };

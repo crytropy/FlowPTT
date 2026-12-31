@@ -3,10 +3,8 @@ use flowptt::close_prompt::{CLOSE_BUTTON, KEEP_OPEN_BUTTON, PROMPT};
 use flowptt::live_window::{LIVE_MODE_BUTTON, UPDATE_BUTTON};
 use flowptt::passwords::Passwords;
 use flowptt::passwords_in_memory::PasswordsInMemory;
-use flowptt::program_update::{CheckFailed, ProgramUpdate, UpdateStatus};
-use flowptt::settings_page::{
-    RELEASE_NOTES_LINK, SETTINGS_BUTTON, UPDATE_BUTTON as UPDATE_BUTTON_IN_SETTINGS,
-};
+use flowptt::program_update::{NoAnswer, ProgramUpdate, UpdateStatus};
+use flowptt::settings_page::{RELEASE_NOTES_LINK, SETTINGS_BUTTON, UPDATE_FROM_SETTINGS_BUTTON};
 use flowptt::settings_store::{SettingsFile, SettingsStore};
 use flowptt::updates_without_a_network::{UpdatesWithoutANetwork, made_up_release};
 use gpui::Focusable;
@@ -221,7 +219,7 @@ fn the_settings_page_offers_the_same_update_and_its_release_notes(cx: &mut TestA
     let site = site_sending(&[(0, b"hello")]);
     let mut updating = Updating::of(&site, cx);
     updating.open_the_update_page();
-    for id in [UPDATE_BUTTON_IN_SETTINGS, RELEASE_NOTES_LINK] {
+    for id in [UPDATE_FROM_SETTINGS_BUTTON, RELEASE_NOTES_LINK] {
         let is_shown = updating
             .client
             .cx
@@ -236,7 +234,7 @@ fn the_settings_page_offers_the_same_update_and_its_release_notes(cx: &mut TestA
         updating.client.cx.opened_url().as_deref(),
         Some("https://github.com/crytropy/FlowPTT/releases/tag/v100.2.3")
     );
-    updating.click_on(UPDATE_BUTTON_IN_SETTINGS);
+    updating.click_on(UPDATE_FROM_SETTINGS_BUTTON);
     assert!(updating.client.shows(PROMPT));
     updating.client.click(CLOSE_BUTTON);
     assert!(!updating.window_is_open());
@@ -252,7 +250,7 @@ fn updating_from_the_settings_in_live_mode_saves_the_place(cx: &mut TestAppConte
     assert!(updating.client.is_live());
     updating.client.resize_the_window(820.0, 640.0);
     updating.open_the_update_page();
-    updating.click_on(UPDATE_BUTTON_IN_SETTINGS);
+    updating.click_on(UPDATE_FROM_SETTINGS_BUTTON);
 
     updating.client.click(CLOSE_BUTTON);
 
@@ -273,16 +271,19 @@ fn a_later_check_that_fails_leaves_the_offer_in_both_places(cx: &mut TestAppCont
     updating
         .update
         .update(updating.client.cx, |update, cx| update.check(cx));
-    updating.source.answer(Err(CheckFailed::NotReached));
+    updating.source.answer(Err(NoAnswer::NotReached.into()));
 
     assert!(updating.client.shows(UPDATE_BUTTON));
     let status = updating
         .update
         .read_with(updating.client.cx, |update, _| update.status().clone());
-    assert_eq!(status, UpdateStatus::CheckFailed(CheckFailed::NotReached));
+    assert_eq!(
+        status,
+        UpdateStatus::CheckFailed(NoAnswer::NotReached.into())
+    );
     updating.open_the_update_page();
     updating.click_on(RELEASE_NOTES_LINK);
     assert!(updating.client.cx.opened_url().is_some());
-    updating.click_on(UPDATE_BUTTON_IN_SETTINGS);
+    updating.click_on(UPDATE_FROM_SETTINGS_BUTTON);
     assert!(updating.client.shows(PROMPT));
 }

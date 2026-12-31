@@ -9,17 +9,20 @@ use gpui::Context;
 use semver::Version;
 
 use crate::{
+    download::Progress,
+    exe_swap::{NotSwapped, WhyNotSwapped},
     github_address::GitHubAddress,
-    picture_download::Progress,
     program_update::{
-        CheckFailed, DownloadFailed, NoAnswer, ProgramUpdate, Release, UpdateSource, UpdateStatus,
+        CheckFailed, DownloadFailed, Kept, NoAnswer, ProgramUpdate, Release, UpdateSource,
+        UpdateStatus,
     },
+    release_zip, this_build,
 };
 
 pub const DOWNLOADED_VERSION: &str = "FLOWPTT_TEST_DOWNLOADED_VERSION";
 
 type Answer = Result<Option<Release>, CheckFailed>;
-type Ending = Result<(), DownloadFailed>;
+type Ending = Result<Kept, DownloadFailed>;
 
 enum Step {
     Progress(Progress),
@@ -64,8 +67,12 @@ impl UpdatesWithoutANetwork {
         self.go_on_with(Step::Progress(Progress { read, whole }));
     }
 
-    pub fn download_ends(&self, ending: Ending) {
-        self.go_on_with(Step::Ending(ending));
+    pub fn download_ends(&self, ending: Result<(), DownloadFailed>) {
+        self.go_on_with(Step::Ending(ending.map(|()| Kept::Waiting)));
+    }
+
+    pub fn is_already_in_place(&self) {
+        self.go_on_with(Step::Ending(Ok(Kept::AlreadyInPlace)));
     }
 
     pub fn downloads(&self) -> Vec<Version> {
@@ -81,7 +88,13 @@ impl UpdateSource for UpdatesWithoutANetwork {
     fn newer_than(&self, _: &Version) -> BoxFuture<'static, Answer> {
         self.times_asked.fetch_add(1, Ordering::SeqCst);
         let answers = self.not_given_yet.clone();
-        async move { answers.recv().await.unwrap_or(Err(CheckFailed::NotReached)) }.boxed()
+        async move {
+            answers
+                .recv()
+                .await
+                .unwrap_or(Err(NoAnswer::NotReached.into()))
+        }
+        .boxed()
     }
 
     fn download(&self, release: Release, progress: Sender<Progress>) -> BoxFuture<'static, Ending> {
@@ -131,6 +144,18 @@ pub fn update_at(status: UpdateStatus, cx: &mut Context<ProgramUpdate>) -> Progr
             find(version);
             source.download_ends(Ok(()));
         }
+        UpdateStatus::AlreadyInPlace(version) => {
+            find(version);
+            source.is_already_in_place();
+        }
+        UpdateStatus::CannotSwapIn(version) => {
+            let why = WhyNotSwapped::DidNotStart;
+            update = update.after_not_swapping(Some(NotSwapped {
+                version: version.clone(),
+                why,
+            }));
+            find(version);
+        }
         UpdateStatus::DownloadFailed(version, why) => {
             find(version);
             source.download_ends(Err(why));
@@ -141,7 +166,9 @@ pub fn update_at(status: UpdateStatus, cx: &mut Context<ProgramUpdate>) -> Progr
 
 pub fn made_up_release(version: Version) -> Release {
     let zip = format!(
-        "https://github.com/crytropy/FlowPTT/releases/download/v{version}/FlowPTT-v{version}-windows-x64.zip"
+        "{}/releases/download/v{version}/{}",
+        this_build::REPOSITORY,
+        release_zip::name_of(&version)
     );
     Release {
         version,

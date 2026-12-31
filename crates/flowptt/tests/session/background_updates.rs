@@ -2,7 +2,7 @@ use flowptt::automatic_check::follows_the_switch;
 use flowptt::launch::LaunchMode;
 use flowptt::passwords::Passwords;
 use flowptt::passwords_in_memory::PasswordsInMemory;
-use flowptt::program_update::{CheckFailed, DownloadFailed, ProgramUpdate, UpdateStatus};
+use flowptt::program_update::{DownloadFailed, NoAnswer, ProgramUpdate, UpdateStatus};
 use flowptt::settings::Settings;
 use flowptt::settings_store::SettingsStore;
 use flowptt::updates_without_a_network::{UpdatesWithoutANetwork, made_up_release};
@@ -28,7 +28,7 @@ impl Ending {
 
     fn status(self) -> UpdateStatus {
         match self {
-            Self::CheckFails => UpdateStatus::CheckFailed(CheckFailed::NotReached),
+            Self::CheckFails => UpdateStatus::CheckFailed(NoAnswer::NotReached.into()),
             Self::DownloadFails => {
                 UpdateStatus::DownloadFailed(VERSION, DownloadFailed::FolderNotWritable)
             }
@@ -90,7 +90,7 @@ impl Updating {
         assert_undisturbed(client);
         assert_eq!(self.status(client), UpdateStatus::Checking);
         match ending {
-            Ending::CheckFails => self.source.answer(Err(CheckFailed::NotReached)),
+            Ending::CheckFails => self.source.answer(Err(NoAnswer::NotReached.into())),
             Ending::DownloadFails | Ending::Downloads => {
                 self.source.answer(Ok(Some(made_up_release(VERSION))));
                 self.source.download_reaches(50, Some(100));

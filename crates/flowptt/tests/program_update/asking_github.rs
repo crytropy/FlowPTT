@@ -1,8 +1,9 @@
 use std::io;
 use std::sync::{Arc, Mutex};
 
+use flowptt::download::ListedAddress;
 use flowptt::github_releases::GitHubReleases;
-use flowptt::program_update::{CheckFailed, Release, UpdateSource};
+use flowptt::program_update::{CheckFailed, NoAnswer, Release, UpdateSource};
 use futures::executor::block_on;
 use futures::{StreamExt, TryStreamExt, stream};
 use gpui::http_client::{AsyncBody, FakeHttpClient, HttpClientWithUrl, Response};
@@ -13,7 +14,10 @@ use crate::computer::Computer;
 
 pub(crate) const LATEST: &str = "https://api.github.com/repos/crytropy/FlowPTT/releases/latest";
 const DIGEST: &str = "sha256:2a91e6d4b446401e330ad3a71d7f0bb5897f75cdf9f1626d31530925d3bd7a76";
-const FIRST_AND_LAST_OF_THE_DIGEST: [u8; 2] = [0x2a, 0x76];
+const BYTES_OF_THE_DIGEST: [u8; 32] = [
+    0x2a, 0x91, 0xe6, 0xd4, 0xb4, 0x46, 0x40, 0x1e, 0x33, 0x0a, 0xd3, 0xa7, 0x1d, 0x7f, 0x0b, 0xb5,
+    0x89, 0x7f, 0x75, 0xcd, 0xf9, 0xf1, 0x62, 0x6d, 0x31, 0x53, 0x09, 0x25, 0xd3, 0xbd, 0x7a, 0x76,
+];
 
 #[derive(Clone)]
 pub(crate) enum Answer {
@@ -118,7 +122,7 @@ pub(crate) fn github(answers: &[Answer]) -> (Arc<HttpClientWithUrl>, Asked) {
 fn ask(answers: &[Answer]) -> (Result<Option<Release>, CheckFailed>, Asked) {
     let (client, asked) = github(answers);
     let current = Version::new(0, 2, 0);
-    let place = Computer::new().swap();
+    let place = Computer::of_this_build().swap_of_this_build();
     let found = block_on(GitHubReleases::asked_through(client, place).newer_than(&current));
     (found, asked)
 }
@@ -194,8 +198,7 @@ fn a_newer_release_comes_with_its_zip_and_the_digest_of_it() {
         release.zip.as_str(),
         "https://github.com/crytropy/FlowPTT/releases/download/v0.3.0/FlowPTT-v0.3.0-windows-x64.zip"
     );
-    let digest = release.sha256;
-    assert_eq!([digest[0], digest[31]], FIRST_AND_LAST_OF_THE_DIGEST);
+    assert_eq!(release.sha256, BYTES_OF_THE_DIGEST);
 }
 
 #[test]
@@ -288,7 +291,7 @@ fn a_redirect_anywhere_else_is_not_followed() {
         "https://",
     ] {
         let (found, asked) = ask(&[Answer::Redirect(to), release_of("0.3.0")]);
-        assert_eq!(found, Err(CheckFailed::Redirected), "{to}");
+        assert_eq!(found, Err(NoAnswer::Redirected.into()), "{to}");
         assert_eq!(asked.addresses(), [LATEST], "{to}");
     }
 }
@@ -296,32 +299,32 @@ fn a_redirect_anywhere_else_is_not_followed() {
 #[test]
 fn redirects_that_never_end_are_given_up() {
     let (found, asked) = ask(&[Answer::Redirect(LATEST)]);
-    assert_eq!(found, Err(CheckFailed::Redirected));
+    assert_eq!(found, Err(NoAnswer::Redirected.into()));
     assert_eq!(asked.addresses().len(), 6);
 }
 
 #[test]
 fn each_way_github_can_turn_the_question_down_is_told_apart() {
     for (answer, why) in [
-        (Answer::Unreachable, CheckFailed::NotReached),
-        (Answer::TimedOut, CheckFailed::NotReached),
-        (Answer::Status(404, &[]), CheckFailed::Refused),
-        (Answer::Status(500, &[]), CheckFailed::Refused),
-        (Answer::Status(301, &[]), CheckFailed::Refused),
-        (Answer::Status(403, &[]), CheckFailed::Refused),
+        (Answer::Unreachable, NoAnswer::NotReached.into()),
+        (Answer::TimedOut, NoAnswer::TimedOut.into()),
+        (Answer::Status(404, &[]), NoAnswer::Refused.into()),
+        (Answer::Status(500, &[]), NoAnswer::Refused.into()),
+        (Answer::Status(301, &[]), NoAnswer::Refused.into()),
+        (Answer::Status(403, &[]), NoAnswer::Refused.into()),
         (
             Answer::Status(403, &[("x-ratelimit-remaining", "59")]),
-            CheckFailed::Refused,
+            NoAnswer::Refused.into(),
         ),
         (
             Answer::Status(403, &[("x-ratelimit-remaining", "0")]),
-            CheckFailed::Limited,
+            NoAnswer::Limited.into(),
         ),
         (
             Answer::Status(403, &[("retry-after", "60")]),
-            CheckFailed::Limited,
+            NoAnswer::Limited.into(),
         ),
-        (Answer::Status(429, &[]), CheckFailed::Limited),
+        (Answer::Status(429, &[]), NoAnswer::Limited.into()),
         (Answer::Text("<html>".to_owned()), CheckFailed::Unreadable),
         (
             Answer::Text(" ".repeat(2 * 1024 * 1024)),

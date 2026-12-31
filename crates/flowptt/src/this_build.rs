@@ -1,6 +1,7 @@
 use semver::Version;
 
 pub const NAME: &str = "flowptt";
+pub const REPOSITORY: &str = env!("CARGO_PKG_REPOSITORY");
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
 pub const fn is_published() -> bool {
