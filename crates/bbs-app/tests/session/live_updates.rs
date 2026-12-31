@@ -20,8 +20,6 @@ const PAGE_UP: &[u8] = b"\x1b[5~";
 const PAGE_DOWN: &[u8] = b"\x1b[6~";
 pub(crate) const INTERVAL: Duration = Duration::from_secs(3);
 const MOMENT: Duration = Duration::from_millis(100);
-const WAITS: &str = "每 3 秒更新";
-pub(crate) const UPDATES: &str = "更新中";
 pub(crate) const PAUSED: &str = "已暫停";
 
 pub(crate) fn one_update() -> Vec<u8> {
@@ -58,9 +56,18 @@ impl Site {
 }
 
 impl Client<'_> {
+    pub(crate) fn is_updating(&mut self) -> bool {
+        self.cx.run_until_parked();
+        self.live.read_with(self.cx, |window, cx| {
+            window
+                .live_mode()
+                .is_some_and(|live| live.read(cx).is_updating())
+        })
+    }
+
     pub(crate) fn finish_the_update(&mut self) {
         let deadline = Instant::now() + TIMEOUT;
-        while self.shows(UPDATES) {
+        while self.is_updating() {
             assert!(Instant::now() < deadline, "the update never ends");
             std::thread::sleep(Duration::from_millis(2));
         }
@@ -82,7 +89,7 @@ impl Client<'_> {
 fn new_comments_are_added_every_three_seconds(cx: &mut TestAppContext) {
     let site = Site::with(long_thread());
     let mut client = live(&site, cx);
-    assert!(client.shows(WAITS));
+    assert!(!client.is_updating());
     for last in [61, 63] {
         let before = site.sent_since_entering();
         let first = if last == 61 { 61 } else { 62 };
@@ -92,7 +99,7 @@ fn new_comments_are_added_every_three_seconds(cx: &mut TestAppContext) {
         assert_eq!(site.sent_since_entering(), before);
         client.pass(MOMENT);
         client.finish_the_update();
-        assert!(client.shows(WAITS));
+        assert!(!client.is_updating());
         assert_eq!(site.sent_since_entering(), [before, one_update()].concat());
         assert_eq!(client.whole_list(), numbered(38..=last));
         assert_eq!(client.listed().last(), numbered(last..=last).last());
@@ -367,10 +374,10 @@ fn a_late_answer_is_waited_for_and_no_key_is_sent_twice(cx: &mut TestAppContext)
         sent.extend_from_slice(key);
         for _ in 0..3 {
             client.settle();
-            assert!(client.shows(UPDATES));
+            assert!(client.is_updating());
             client.pass(PATIENCE);
             assert!(client.is_live());
-            assert!(client.shows(WAITS));
+            assert!(!client.is_updating());
             client.pass(INTERVAL);
         }
         client.settle();
@@ -378,7 +385,7 @@ fn a_late_answer_is_waited_for_and_no_key_is_sent_twice(cx: &mut TestAppContext)
         client.page_gets(&site.would_answer(key));
     }
     assert_eq!(client.whole_list(), numbered(38..=61));
-    assert!(client.shows(WAITS));
+    assert!(!client.is_updating());
     site.answers_again();
     client.wait_for_an_update();
     assert_eq!(
@@ -685,7 +692,6 @@ impl Client<'_> {
 }
 
 pub(crate) const MINUTE: Duration = Duration::from_secs(60);
-pub(crate) const WAITS_A_MINUTE: &str = "每 60 秒更新";
 
 pub(crate) fn live_with_a_minute_between_updates<'a>(
     site: &Site,
@@ -704,7 +710,7 @@ fn half_an_hour_without_a_new_comment_pauses(cx: &mut TestAppContext) {
     client.update_until(HALF_AN_HOUR - MINUTE * 2);
     site.gets_comments(4..=4);
     client.update_until(HALF_AN_HOUR);
-    assert!(client.shows(WAITS_A_MINUTE));
+    assert!(!client.shows(PAUSED));
     assert!(!client.shows(PAUSED_FOR_WANT_OF_COMMENTS));
     client.update_until(MINUTE * 2);
     assert!(client.shows(PAUSED_FOR_WANT_OF_COMMENTS));
@@ -721,7 +727,7 @@ fn half_an_hour_without_a_new_comment_pauses(cx: &mut TestAppContext) {
     assert!(client.listed().last().unwrap().contains("comment 5"));
     assert!(!client.shows(PAUSED_FOR_WANT_OF_COMMENTS));
     client.update_until(MINUTE * 5);
-    assert!(client.shows(WAITS_A_MINUTE));
+    assert!(!client.shows(PAUSED));
 }
 
 #[gpui::test]
@@ -772,7 +778,7 @@ fn restoring_the_window_ends_a_pause_for_want_of_comments(cx: &mut TestAppContex
     }
     client.finish_the_update();
     assert_eq!(site.server.upstream(), [sent, one_update()].concat());
-    assert!(client.shows(WAITS_A_MINUTE));
+    assert!(!client.shows(PAUSED));
 }
 
 #[gpui::test]
@@ -807,7 +813,6 @@ fn another_interval_counts_from_the_next_update(cx: &mut TestAppContext) {
     let site = Site::with(long_thread());
     let mut client = live(&site, cx);
     client.choose(|settings| settings.seconds_between_updates = 20);
-    assert!(client.shows("每 20 秒更新"));
     client.wait_for_the_first_update();
     assert_eq!(site.sent_since_entering(), one_update());
     client.pass(Duration::from_secs(19));

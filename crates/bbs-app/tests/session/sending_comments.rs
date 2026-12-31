@@ -15,7 +15,7 @@ use crate::big5::big5;
 use crate::comment_prompts::{CommentPrompts, Offers, Refuses};
 use crate::live_mode::{TOGGLE, live, long_thread, numbered};
 use crate::live_updates::{
-    HALF_AN_HOUR, INTERVAL, MINUTE, PAUSED, PAUSED_FOR_WANT_OF_COMMENTS, UPDATES, WAITS_A_MINUTE,
+    HALF_AN_HOUR, INTERVAL, MINUTE, PAUSED, PAUSED_FOR_WANT_OF_COMMENTS,
     live_with_a_minute_between_updates, one_update,
 };
 use crate::long_page::Site;
@@ -61,10 +61,7 @@ pub(crate) fn one_comment(kind: &[u8], content: &str) -> Vec<u8> {
 impl Client<'_> {
     pub(crate) fn finish_sending(&mut self) {
         let deadline = Instant::now() + TIMEOUT;
-        while [SENDS, SENDS_AND_THEN_LEAVES, UPDATES]
-            .into_iter()
-            .any(|status| self.shows(status))
-        {
+        while self.is_updating() || self.shows(SENDS) || self.shows(SENDS_AND_THEN_LEAVES) {
             assert!(
                 Instant::now() < deadline,
                 "still sending at\n{}",
@@ -527,7 +524,7 @@ fn a_comment_ends_a_pause_for_want_of_comments(cx: &mut TestAppContext) {
     assert!(client.shows(PAUSED_FOR_WANT_OF_COMMENTS));
     client.send_a_comment("a word");
     assert_eq!(client.last_listed(), "推 somebody: a word");
-    assert!(client.shows(WAITS_A_MINUTE));
+    assert!(!client.shows(PAUSED));
     assert!(!client.shows(PAUSED_FOR_WANT_OF_COMMENTS));
 }
 

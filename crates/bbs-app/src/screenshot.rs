@@ -14,7 +14,7 @@ use crate::{
     comment_sending::Refusal,
     following_settings::grid_follows,
     grid_view::{GridView, INITIAL_HEIGHT, INITIAL_WIDTH},
-    live_mode::{pause_button, told, under_the_comments, updates_every},
+    live_mode::{pause_button, told, under_the_comments},
     long_page::LongPage,
     paint_plan::Visible,
     passwords::{Password, Passwords},
@@ -106,7 +106,6 @@ fn window_content(
     }
     let store = cx.new(|_| SettingsStore::unsaved(shot.settings));
     grid_follows(&grid, &store, true, cx);
-    let seconds_between_updates = grid.read(cx).live_settings().seconds_between_updates;
     if shot.with_settings_page {
         window.defer(cx, move |window, cx| {
             open_dialogs(&store, shot.site_dialog, window, cx);
@@ -140,7 +139,6 @@ fn window_content(
                 comments,
                 comment_box,
                 refusal: shot.refusal.map(|why| Refusal::BySite { why: Some(why) }),
-                seconds_between_updates,
             });
             root(both, shot.title_bar, window, cx)
         } else {
@@ -155,7 +153,6 @@ struct CommentsAndTheBox {
     comments: Entity<CommentListView>,
     comment_box: Entity<CommentBox>,
     refusal: Option<Refusal>,
-    seconds_between_updates: u16,
 }
 
 impl Render for CommentsAndTheBox {
@@ -170,7 +167,7 @@ impl Render for CommentsAndTheBox {
             .child(under_the_comments(
                 refusal.map(|refusal| told(refusal, most_columns)),
                 &self.comment_box,
-                updates_every(self.seconds_between_updates),
+                None,
                 pause_button(false),
                 cx,
             ))

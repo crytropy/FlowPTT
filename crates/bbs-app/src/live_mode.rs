@@ -160,6 +160,14 @@ impl LiveMode {
         }
     }
 
+    pub fn is_updating(&self) -> bool {
+        !self.is_held()
+            && matches!(
+                self.phase,
+                Phase::WaitingForTheLastPage | Phase::Updating { .. }
+            )
+    }
+
     pub fn comments(&self) -> &Entity<CommentListView> {
         &self.comments
     }
@@ -587,15 +595,13 @@ impl LiveMode {
         self.grid.read(cx).live_settings().seconds_between_updates
     }
 
-    fn status(&self, cx: &App) -> String {
-        match self.phase {
-            _ if self.comment.is_some() && self.leaves_after_the_comment => {
-                "送出中，送完就離開".to_owned()
-            }
-            _ if self.comment.is_some() => "送出中".to_owned(),
-            _ if self.is_held() => "已暫停".to_owned(),
-            Phase::Resting { .. } => updates_every(self.seconds_between_updates(cx)),
-            _ => "更新中".to_owned(),
+    fn status(&self) -> Option<&'static str> {
+        if self.comment.is_some() && self.leaves_after_the_comment {
+            Some("送出中，送完就離開")
+        } else if self.comment.is_some() {
+            Some("送出中")
+        } else {
+            self.is_held().then_some("已暫停")
         }
     }
 }
@@ -630,7 +636,7 @@ impl Render for LiveMode {
             .child(under_the_comments(
                 self.notice_of_the_refusal(cx),
                 &self.comment_box,
-                self.status(cx),
+                self.status(),
                 pause,
                 cx,
             ))
@@ -644,10 +650,6 @@ pub(crate) fn pause_button(is_paused: bool) -> Button {
         .debug_selector(|| PAUSE_BUTTON.to_owned())
 }
 
-pub(crate) fn updates_every(seconds: u16) -> String {
-    format!("每 {seconds} 秒更新")
-}
-
 pub(crate) fn told(refusal: &Refusal, most_columns: usize) -> String {
     match refusal {
         Refusal::BySite { why: Some(why) } => format!("推文送不出去：{why}"),
@@ -659,11 +661,10 @@ pub(crate) fn told(refusal: &Refusal, most_columns: usize) -> String {
 pub(crate) fn under_the_comments(
     refusal: Option<String>,
     comment_box: &Entity<CommentBox>,
-    status: String,
+    status: Option<&'static str>,
     pause: Button,
     cx: &App,
 ) -> impl IntoElement + use<> {
-    let selector = status.clone();
     div()
         .flex()
         .flex_col()
@@ -681,5 +682,10 @@ pub(crate) fn under_the_comments(
             )
         })
         .child(comment_box.clone())
-        .child(status_bar(div().debug_selector(move || selector).child(status)).right(pause))
+        .child(
+            status_bar(div().when_some(status, |bar, status| {
+                bar.debug_selector(|| status.to_owned()).child(status)
+            }))
+            .right(pause),
+        )
 }
