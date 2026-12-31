@@ -211,7 +211,7 @@ gh run view $run -R crytropy/ptt-gpui --json headSha -q '.headSha'
 
 ### 第一輪，設定頁（2026-12-17，#19）
 
-設定頁是一個對話框，從狀態列的「設定」按鈕打開。怎麼用、設定檔長什麼樣子在 `README.md`「設定」。這一輪的「連線」那一頁只有一個位址欄，#20 換成**站台**清單，下面講位址欄的是當時的做法。
+設定頁是一個對話框，從狀態列的「設定」按鈕打開。這一輪的「連線」那一頁只有一個位址欄，#20 換成**站台**清單，下面講位址欄的是當時的做法。
 
 #### 用到的 gpui-kit 1.0.0 元件
 
@@ -251,7 +251,7 @@ Windows 11 的 Parallels 虛擬機（dev profile）：`scripts/windows-vm.sh` �
 
 ### 站台清單和密碼（2026-12-17，#20）
 
-怎麼用在 `README.md`「站台和密碼」，密碼怎麼存、什麼時候送在 `docs/adr/0005-a-saved-password-belongs-to-an-address.md`。
+密碼怎麼存、什麼時候送見 [ADR 0005](../adr/0005-a-saved-password-belongs-to-an-address.md)。
 
 #### 新增用到的 gpui-kit 元件
 
