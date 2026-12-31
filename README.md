@@ -71,4 +71,5 @@ cargo build --locked --release -p flowptt
 ## 字型與授權
 
 - 內附字型：[更紗等寬黑體 TC](https://github.com/be5invis/Sarasa-Gothic) v1.0.44（SIL OFL 1.1）
+- 第三方授權：發布的 zip 附 `THIRD-PARTY-LICENSES.txt`，產生方式見 [`docs/third-party-licenses.md`](docs/third-party-licenses.md)
 - 專案授權：[MIT](LICENSE-MIT) 或 [Apache-2.0](LICENSE-APACHE) 雙授權
