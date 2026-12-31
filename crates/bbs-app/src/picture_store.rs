@@ -201,13 +201,13 @@ impl PictureStore {
             Some(Entry {
                 state: State::Kept(_),
                 ..
-            }) => LinkMark::Plain,
+            }) => LinkMark::Shown,
             Some(Entry {
                 state: State::Waiting | State::Loading,
                 progress,
                 ..
             }) => LinkMark::Loading(*progress),
-            _ => LinkMark::NotShown,
+            _ => LinkMark::Plain,
         }
     }
 

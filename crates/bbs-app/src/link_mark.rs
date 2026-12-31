@@ -3,7 +3,7 @@ use std::ops::Range;
 use crate::picture_download::Progress;
 
 pub const RED: u32 = 0xff_0000;
-pub const ORANGE: u32 = 0xff_8000;
+pub const BLUE: u32 = 0x34_65a4;
 pub const GREEN: u32 = 0x00_ff00;
 pub const GREY: u32 = 0x44_4444;
 const BYTES_PER_PASS: u64 = 512 * 1024;
@@ -11,15 +11,15 @@ const BYTES_PER_PASS: u64 = 512 * 1024;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum LinkMark {
     Plain,
-    NotShown,
+    Shown,
     Loading(Progress),
 }
 
 impl LinkMark {
     pub fn lines(self, width: i32) -> Vec<(Range<i32>, u32)> {
         match self {
-            Self::Plain => vec![(0..width, RED)],
-            Self::NotShown => vec![(0..width, ORANGE)],
+            Self::Plain => vec![(0..width, BLUE)],
+            Self::Shown => vec![(0..width, RED)],
             Self::Loading(progress) => {
                 let green = loaded_part(progress, width);
                 let mut lines = vec![

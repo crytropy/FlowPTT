@@ -1,4 +1,4 @@
-use bbs_app::picture_address::{Preview, leads_to_a_picture, previews_in};
+use bbs_app::picture_address::{Preview, previews_in};
 
 fn addresses(text: &str) -> Vec<String> {
     previews_in(text, false)
@@ -47,6 +47,18 @@ fn pictures_on_the_listed_hosts_are_opened_over_https() {
             "https://i.urusai.cc/0iPEr.jpeg",
         ),
         (
+            "https://imgpoi.com/i/7BTR09G.png",
+            "https://imgpoi.com/i/7BTR09G.png",
+        ),
+        (
+            "https://i.verb.tw/ud2u3BWX.jpg",
+            "https://i.verb.tw/ud2u3BWX.jpg",
+        ),
+        (
+            "https://i.mopix.cc/U1xCVC.jpg",
+            "https://i.mopix.cc/U1xCVC.jpg",
+        ),
+        (
             "https://pbs.twimg.com/media/HZQKToGaUAAQHj_.jpg",
             "https://pbs.twimg.com/media/HZQKToGaUAAQHj_.jpg",
         ),
@@ -74,6 +86,10 @@ fn nothing_else_is_opened() {
         "https://pbs.twimg.com/profile_images/1/a.jpg",
         "https://video.twimg.com/media/a.mp4",
         "https://pbs.twimg.com/media/a.mp4",
+        "https://imgpoi.com/7BTR09G.png",
+        "https://imgpoi.com/i/a/7BTR09G.png",
+        "https://imgpoi.com/i/7BTR09G",
+        "https://verb.tw/ud2u3BWX.jpg",
         "https://i.imgur.com.example/CzXTtJV.jpg",
         "https://evil-i.imgur.com/CzXTtJV.jpg",
         "https://example.com/i.imgur.com/CzXTtJV.jpg",
@@ -190,19 +206,5 @@ fn a_video_on_youtube_shows_its_thumbnail_and_leads_to_the_address_as_written() 
         "https://youtube.com.example/watch?v=dQw4w9WgXcQ",
     ] {
         assert_eq!(previews_in(written, false), [], "{written}");
-    }
-}
-
-#[test]
-fn a_picture_on_any_host_is_told_from_a_page_by_its_extension() {
-    for (written, is_a_picture) in [
-        ("https://example.com/a/photo.JPG?size=large", true),
-        ("https://imgur.com/CzXTtJV", true),
-        ("https://youtu.be/dQw4w9WgXcQ", true),
-        ("https://example.com/photo", false),
-        ("https://www.ptt.cc/bbs/C_Chat/index.html", false),
-        ("https://example.com/?a=b.jpg", false),
-    ] {
-        assert_eq!(leads_to_a_picture(written), is_a_picture, "{written}");
     }
 }

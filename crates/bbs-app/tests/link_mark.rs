@@ -1,4 +1,4 @@
-use bbs_app::link_mark::{GREEN, GREY, LinkMark, ORANGE, RED};
+use bbs_app::link_mark::{BLUE, GREEN, GREY, LinkMark, RED};
 use bbs_app::paint_plan::{CellMetrics, PaintPlan};
 use bbs_app::picture_download::Progress;
 
@@ -7,9 +7,9 @@ fn loading(read: u64, whole: Option<u64>) -> LinkMark {
 }
 
 #[test]
-fn a_link_is_red_or_orange_along_its_whole_width() {
-    assert_eq!(LinkMark::Plain.lines(80), [(0..80, RED)]);
-    assert_eq!(LinkMark::NotShown.lines(80), [(0..80, ORANGE)]);
+fn a_link_is_blue_or_red_along_its_whole_width() {
+    assert_eq!(LinkMark::Plain.lines(80), [(0..80, BLUE)]);
+    assert_eq!(LinkMark::Shown.lines(80), [(0..80, RED)]);
 }
 
 #[test]

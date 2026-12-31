@@ -16,7 +16,7 @@ use gpui::{
 use crate::{
     article_header::ArticleHeader,
     article_page::{ROWS_OF_TEXT, has_a_wrap_mark},
-    article_pictures::{ArticlePictures, mark_without_pictures},
+    article_pictures::ArticlePictures,
     article_reader::{ArticleReader, HeldKey, LastPage, Pressed, ScrollKey},
     blinking::Blinking,
     composition::Composition,
@@ -246,7 +246,7 @@ impl GridView {
         if self.long_page(cx).is_some() {
             self.pictures.mark(link, cx)
         } else {
-            mark_without_pictures(link)
+            LinkMark::Plain
         }
     }
 
