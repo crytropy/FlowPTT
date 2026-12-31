@@ -40,7 +40,7 @@ impl Client<'_> {
         self.in_the_comment_box(|field, _, _| field.value().to_string())
     }
 
-    fn is_composing_a_comment(&mut self) -> bool {
+    pub(crate) fn is_composing_a_comment(&mut self) -> bool {
         self.in_the_comment_box(|field, _, _| field.is_composing())
     }
 }

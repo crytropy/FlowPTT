@@ -29,7 +29,7 @@ fn zip_of(files: &[(&str, &[u8])]) -> Vec<u8> {
     zip.finish().unwrap().into_inner()
 }
 
-fn release_zip(version: &str, exe: &[u8]) -> Vec<u8> {
+pub(crate) fn release_zip(version: &str, exe: &[u8]) -> Vec<u8> {
     let inside = |name: &str| format!("FlowPTT-v{version}-windows-x64/{name}");
     zip_of(&[
         (&inside("flowptt.exe"), exe),
@@ -68,7 +68,7 @@ fn sha256_of(file: &[u8]) -> String {
     hash.iter().map(|byte| format!("{byte:02x}")).collect()
 }
 
-fn release_of(version: &str, zip: &[u8]) -> Answer {
+pub(crate) fn release_of(version: &str, zip: &[u8]) -> Answer {
     release_with(version, &sha256_of(zip))
 }
 
