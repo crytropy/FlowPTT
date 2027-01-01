@@ -16,7 +16,8 @@ use windows::Win32::UI::Input::KeyboardAndMouse::*;
 use windows::Win32::UI::WindowsAndMessaging::{SendMessageW, WM_PAINT};
 
 use crate::test_window::{
-    ALTGR, GermanLayout, TestWindow, connected_session, wait_until, window_typing_into,
+    ALTGR, GermanLayout, TestWindow, connected_session, wait_for_posted_keys, wait_for_upstream,
+    wait_until, window_typing_into,
 };
 
 type Press = (VIRTUAL_KEY, Vec<VIRTUAL_KEY>);
@@ -31,11 +32,12 @@ async fn assert_sent(
     for ((key, held), bytes) in keys {
         window.post(*key, held);
         expected.extend(*bytes);
-        wait_until(&format!("{}", bytes.escape_ascii()), cx, |_| {
-            site.upstream().len() >= expected.len()
-        })
-        .await;
-        assert_eq!(site.upstream(), expected, "after {key:?} with {held:?}");
+        let upstream =
+            wait_for_upstream(&format!("{}", bytes.escape_ascii()), site, cx, |upstream| {
+                upstream.len() >= expected.len()
+            })
+            .await;
+        assert_eq!(upstream, expected, "after {key:?} with {held:?}");
     }
 }
 
@@ -228,18 +230,14 @@ pub async fn reserved_keys_send_nothing(cx: &mut AsyncApp) {
         let already_sent = site.upstream().len();
         window.post(*key, held);
         let handled = format!("end of handling {key:?} with {held:?}");
-        wait_until(&handled, cx, |_| {
-            !window.has_key_or_character_messages_waiting()
-        })
-        .await;
+        wait_for_posted_keys(&handled, &window, cx).await;
         window.post(VK_RETURN, &[]);
         window.post(VK_UP, &[]);
         let confirmed = format!("Enter then Up after {key:?} with {held:?}");
-        wait_until(&confirmed, cx, |_| {
-            site.upstream()[already_sent..].ends_with(ENTER_THEN_UP)
+        let upstream = wait_for_upstream(&confirmed, &site, cx, |upstream| {
+            upstream[already_sent..].ends_with(ENTER_THEN_UP)
         })
         .await;
-        let upstream = site.upstream();
         let sent = &upstream[already_sent..upstream.len() - ENTER_THEN_UP.len()];
         if !sent.is_empty() {
             leaked.push(format!("{key:?} with {held:?}: {}", sent.escape_ascii()));
