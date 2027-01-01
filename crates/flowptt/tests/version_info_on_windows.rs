@@ -5,7 +5,9 @@ use std::process::Command;
 fn version_info_of_the_exe(property: &str) -> String {
     let output = Command::new("powershell.exe")
         .args(["-NoProfile", "-NonInteractive", "-Command"])
-        .arg(format!("(Get-Item $env:EXE).VersionInfo.{property}"))
+        .arg(format!(
+            "[string](Get-Item $env:EXE).VersionInfo.{property}"
+        ))
         .env("EXE", env!("CARGO_BIN_EXE_flowptt"))
         .output()
         .unwrap();
