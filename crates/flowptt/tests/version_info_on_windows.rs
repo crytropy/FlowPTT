@@ -1,18 +1,12 @@
 #![cfg(windows)]
 
-use std::process::Command;
+mod powershell;
 
 fn version_info_of_the_exe(property: &str) -> String {
-    let output = Command::new("powershell.exe")
-        .args(["-NoProfile", "-NonInteractive", "-Command"])
-        .arg(format!(
-            "[string](Get-Item $env:EXE).VersionInfo.{property}"
-        ))
-        .env("EXE", env!("CARGO_BIN_EXE_flowptt"))
-        .output()
-        .unwrap();
-    assert!(output.status.success(), "{output:?}");
-    String::from_utf8(output.stdout).unwrap().trim().to_owned()
+    let exe = env!("CARGO_BIN_EXE_flowptt");
+    powershell::answer_to(&format!(
+        "[string](Get-Item -LiteralPath '{exe}').VersionInfo.{property}"
+    ))
 }
 
 #[test]
@@ -28,7 +22,7 @@ fn the_exe_says_which_version_it_is() {
 }
 
 #[test]
-fn the_numbers_explorer_shows_are_the_same_version() {
+fn the_version_numbers_say_the_same() {
     let numbers = concat!(
         env!("CARGO_PKG_VERSION_MAJOR"),
         ".",
