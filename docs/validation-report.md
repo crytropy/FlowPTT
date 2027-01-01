@@ -60,4 +60,4 @@
 | [04 效能和執行](validation-report/04-runtime-and-performance.md) | V-04、V-05、V-11、附錄：SSH 加 UTF-8 | 幀率、記憶體、CPU 的數字 |
 | [05 開發體驗](validation-report/05-dev-and-ai-experience.md) | V-07、V-10 | 編譯時間；**agent 寫 GPUI 的錯誤率** |
 | [06 API 問題清單](validation-report/06-api-issues.md) | V-10 | **GPUI 和 gpui-kit 的 33 個問題**，分 5 組 |
-| [07 真人測試和範圍](validation-report/07-manual-checks-and-scope.md) | 附錄：無障礙、Windows 10、第一次連正式**站台**、手動測試清單 | 真人在實體 Windows 上走過的流程；還沒驗的範圍 |
+| [07 真人測試和範圍](validation-report/07-manual-checks-and-scope.md) | 附錄：無障礙、Windows 10、第一次連正式**站台**、手動測試清單、**實況模式**、從 GitHub 做**程式更新** | 真人在實體 Windows 上走過的流程；還沒驗的範圍 |
