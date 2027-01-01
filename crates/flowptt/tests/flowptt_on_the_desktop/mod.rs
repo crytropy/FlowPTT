@@ -1,7 +1,8 @@
+use std::net::TcpListener;
 use std::os::windows::io::AsRawHandle;
 use std::path::Path;
 use std::process::{Child, Command};
-use std::sync::{Mutex, MutexGuard};
+use std::sync::{LazyLock, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
 use windows::Win32::Foundation::{HANDLE, HWND, LPARAM, WAIT_TIMEOUT, WPARAM};
@@ -24,10 +25,20 @@ use tempfile::TempDir;
 pub const LONG_ENOUGH_TO_START: Duration = Duration::from_secs(30);
 const LONG_ENOUGH_TO_COME_FORWARD: Duration = Duration::from_secs(10);
 const LONG_ENOUGH_TO_GIVE_UP_CONNECTING_AND_CLOSE: Duration = Duration::from_secs(30);
-const PAUSE_BETWEEN_CLOSES: Duration = Duration::from_millis(500);
-const NOBODY_LISTENS_HERE: &str = "wss://127.0.0.1:1/bbs";
+const PAUSE_BETWEEN_CLOSES: Duration = Duration::from_millis(50);
+const POLL_INTERVAL: Duration = Duration::from_millis(15);
 
 static THE_DESKTOP: Mutex<()> = Mutex::new(());
+static SITE_THAT_HANGS_UP: LazyLock<String> = LazyLock::new(|| {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = listener.local_addr().unwrap();
+    std::thread::spawn(move || {
+        for incoming in listener.incoming() {
+            drop(incoming);
+        }
+    });
+    format!("wss://{address}/bbs")
+});
 
 pub fn one_at_a_time() -> MutexGuard<'static, ()> {
     THE_DESKTOP
@@ -47,7 +58,7 @@ impl Drop for Running {
 pub fn folder_listing_only_an_unreachable_site() -> TempDir {
     let folder = tempfile::tempdir().unwrap();
     let settings = Settings {
-        sites: vec![Site::websocket(NOBODY_LISTENS_HERE).unwrap()],
+        sites: vec![Site::websocket(&SITE_THAT_HANGS_UP).unwrap()],
         ..Default::default()
     };
     SettingsFile::at(folder.path().join("ptt-gpui").join("settings.toml"))
@@ -108,7 +119,7 @@ pub fn wait_until(what: &str, within: Duration, mut done: impl FnMut() -> bool) 
     let deadline = Instant::now() + within;
     while !done() {
         assert!(Instant::now() < deadline, "{what} never happened");
-        std::thread::sleep(Duration::from_millis(50));
+        std::thread::sleep(POLL_INTERVAL);
     }
 }
 

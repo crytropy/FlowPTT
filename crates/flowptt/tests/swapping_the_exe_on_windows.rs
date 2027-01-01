@@ -5,7 +5,7 @@ mod flowptt_on_the_desktop;
 mod powershell;
 
 use std::collections::BTreeMap;
-use std::fs;
+use std::fs::{self, File};
 use std::io::Read;
 use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
 use std::path::PathBuf;
@@ -94,11 +94,21 @@ impl ProgramFolder {
     }
 
     fn sha256_of_each_file(&self) -> BTreeMap<String, String> {
+        let mut buffer = vec![0u8; 64 * 1024];
         fs::read_dir(self.programs.path())
             .unwrap()
             .map(|entry| {
                 let entry = entry.unwrap();
-                let sha256 = Sha256::digest(fs::read(entry.path()).unwrap());
+                let mut file = File::open(entry.path()).unwrap();
+                let mut hasher = Sha256::new();
+                loop {
+                    let read = file.read(&mut buffer).unwrap();
+                    if read == 0 {
+                        break;
+                    }
+                    hasher.update(&buffer[..read]);
+                }
+                let sha256 = hasher.finalize();
                 (
                     entry.file_name().into_string().unwrap(),
                     sha256.iter().map(|byte| format!("{byte:02x}")).collect(),
@@ -196,7 +206,6 @@ fn a_development_build_swaps_and_deletes_nothing() {
 
 #[cfg(feature = "published-build")]
 mod a_published_build {
-    use std::fs::File;
     use std::io::{self, Seek, SeekFrom};
     use std::os::windows::fs::OpenOptionsExt;
     use std::path::Path;
@@ -229,7 +238,8 @@ mod a_published_build {
     const EVERYONE: &str = "*S-1-1-0";
     const FROM_THE_BOTTOM_TO_THE_STATUS_BAR: i32 = 16;
     const NARROWER_THAN_A_BUTTON: usize = 24;
-    const LONG_ENOUGH_TO_ANSWER_A_CLICK: Duration = Duration::from_millis(100);
+    const LONG_ENOUGH_TO_ANSWER_A_CLICK: Duration = Duration::from_millis(25);
+    const LONG_ENOUGH_TO_CLOSE_A_DIALOG: Duration = Duration::from_millis(50);
     const LONG_ENOUGH_TO_FIND_THE_BUTTON: Duration = Duration::from_secs(60);
 
     impl ProgramFolder {
@@ -249,7 +259,12 @@ mod a_published_build {
         }
 
         fn names(&self) -> Vec<String> {
-            self.sha256_of_each_file().into_keys().collect()
+            let mut names: Vec<_> = fs::read_dir(self.programs.path())
+                .unwrap()
+                .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+                .collect();
+            names.sort();
+            names
         }
 
         fn assert_the_newer_one_is_in_place(&self) {
@@ -414,7 +429,7 @@ mod a_published_build {
     fn close_any_dialog(window: HWND) {
         post(window, WM_KEYDOWN, VK_ESCAPE.0.into(), 1);
         post(window, WM_KEYUP, VK_ESCAPE.0.into(), 1);
-        std::thread::sleep(Duration::from_millis(500));
+        std::thread::sleep(LONG_ENOUGH_TO_CLOSE_A_DIALOG);
     }
 
     fn click_along_the_status_bar_until_the_window_closes(window: HWND) {
