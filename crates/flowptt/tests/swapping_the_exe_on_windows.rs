@@ -1,6 +1,8 @@
 #![cfg(windows)]
 
 mod flowptt_on_the_desktop;
+#[cfg(feature = "published-build")]
+mod powershell;
 
 use std::collections::BTreeMap;
 use std::fs;
@@ -385,20 +387,9 @@ mod a_published_build {
     }
 
     fn command_line_of(process: u32) -> String {
-        let mut asking = Command::new("powershell")
-            .args(["-NoProfile", "-NonInteractive", "-Command"])
-            .arg(format!(
-                "(Get-CimInstance Win32_Process -Filter 'ProcessId = {process}').CommandLine"
-            ))
-            .stdout(Stdio::piped())
-            .spawn()
-            .unwrap();
-        wait_until("the command line", LONG_ENOUGH_TO_START, || {
-            asking.try_wait().unwrap().is_some()
-        });
-        let mut said = String::new();
-        asking.stdout.unwrap().read_to_string(&mut said).unwrap();
-        said.trim().to_owned()
+        powershell::answer_to(&format!(
+            "(Get-CimInstance Win32_Process -Filter 'ProcessId = {process}').CommandLine"
+        ))
     }
 
     fn post(window: HWND, message: u32, wparam: usize, lparam: i32) {
