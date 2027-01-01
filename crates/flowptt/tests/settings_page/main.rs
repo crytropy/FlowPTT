@@ -283,7 +283,7 @@ fn live_mode_has_a_page_of_its_own(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn the_last_page_tells_the_version_and_whether_this_build_updates_itself(cx: &mut TestAppContext) {
+fn the_last_page_tells_the_version_and_whether_this_is_a_published_build(cx: &mut TestAppContext) {
     let mut program = Program::start(cx);
     program.open_settings();
     let pages = ["外觀", "連線", "圖片", "實況", "程式更新"];
