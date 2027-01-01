@@ -7,6 +7,7 @@ use bbs_net::test_support::FakeServer;
 use flowptt::close_prompt::{Question, ask_to_close};
 use flowptt::destination::Destination;
 use flowptt::fake_page::fake_page;
+use flowptt::following_settings::grid_follows;
 use flowptt::grid_view::GridView;
 use flowptt::leave_out_prompt::{PASTING, ask_to_leave_out};
 use flowptt::live_window::LiveWindow;
@@ -142,13 +143,17 @@ impl TestWindow {
         let window = Self::open_showing(options, Rc::default(), cx, |window, cx| {
             let passwords = cx.new(|_| Passwords::default());
             let update = cx.new(|_| ProgramUpdate::default());
-            cx.new(|cx| {
+            let live = cx.new(|cx| {
                 let mut live = LiveWindow::new(session, window, cx);
-                if let Some(settings) = settings {
+                if let Some(settings) = settings.clone() {
                     live.give_settings(settings, passwords, update, cx);
                 }
                 live
-            })
+            });
+            if let Some(settings) = settings {
+                grid_follows(&live.read(cx).grid().clone(), &settings, true, cx);
+            }
+            live
         })
         .await;
         window.bring_to_front(cx).await;

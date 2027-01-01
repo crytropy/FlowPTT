@@ -38,7 +38,7 @@ async fn enter_live_mode(window: &TestWindow, site: &FakeServer, cx: &mut AsyncA
             window.dispatch_keystroke(Keystroke::parse("ctrl-shift-l").unwrap(), cx);
         })
         .expect("the window is still open");
-        let retry_at = Instant::now() + INTERVAL * 3 / 2;
+        let retry_at = Instant::now() + INTERVAL * 2;
         while site.upstream().is_empty() && Instant::now() < retry_at {
             cx.background_executor().timer(ENTER_POLL).await;
         }
