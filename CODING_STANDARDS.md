@@ -17,3 +17,7 @@ For changes to `docs/validation-report.md` and `docs/validation-report/`:
 For changes to any Markdown file:
 
 7. **A domain concept goes by its `GLOSSARY.md` term.** Text that means the 80×24 data, its drawing, a PTT page, a connection setting or a validation attempt uses **畫面模型**, **格子畫面**, **頁面**（登入頁、看板列表）, **站台** or **輪**. The same characters in another sense stay as they are: a physical 螢幕, an SSH 主機金鑰. That split takes judgement, so it is a review rule, not a check in `scripts/check.sh`.
+
+For changes to tests that run only on Windows:
+
+8. **Every wait gives up by itself.** A test that waits for a window, a process or a thread puts a deadline on it: `wait_until` with an `assert!` on the time, and `is_finished()` polled before `JoinHandle::join`. A wait that never returns holds the CI job until its time limit, and FS024 for every session queued behind it.
