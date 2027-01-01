@@ -328,7 +328,7 @@ fn choosing_a_site_in_the_list_leaves_the_old_one_and_connects(cx: &mut TestAppC
     let (mut client, store) = Client::open_with_passwords(at(&server, SITE), &kept, &sites, cx);
     client.wait_for_page_with("hello");
     client.click(SITES_BUTTON);
-    std::thread::sleep(Duration::from_millis(400));
+    client.pass(Duration::from_millis(400));
     client.cx.update(|window, cx| window.render_frame(cx));
     client
         .cx

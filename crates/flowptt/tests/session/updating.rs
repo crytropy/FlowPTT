@@ -80,7 +80,7 @@ impl<'a> Updating<'a> {
 
     fn open_the_update_page(&mut self) {
         self.client.click(SETTINGS_BUTTON);
-        std::thread::sleep(LONG_ENOUGH_FOR_A_DIALOG_TO_MOVE);
+        self.client.pass(LONG_ENOUGH_FOR_A_DIALOG_TO_MOVE);
         self.draw();
         let page = self.client.cx.update(|window, _| {
             let page = window.try_find_by_label("程式更新").expect("the page");

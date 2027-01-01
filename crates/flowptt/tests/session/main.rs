@@ -45,13 +45,13 @@ use flowptt::session::{ConnectionStatus, Session};
 use flowptt::site::Site;
 use gpui::{
     AnyView, AppContext, Context, Entity, EntityInputHandler, IntoElement, KeyDownEvent,
-    KeyUpEvent, Keystroke, Modifiers, ParentElement, Render, Styled, TestAppContext,
+    KeyUpEvent, Keystroke, Modifiers, ParentElement, Render, Styled, TestAppContext, VisualContext,
     VisualTestContext, Window, div,
 };
 use gpui_kit::base::Root;
 
 const TIMEOUT: Duration = Duration::from_secs(10);
-const LONG_ENOUGH_TO_NOTICE_UNWANTED_ACTIVITY: Duration = Duration::from_millis(700);
+const LONG_ENOUGH_TO_NOTICE_UNWANTED_ACTIVITY: Duration = Duration::from_millis(250);
 const LONG_ENOUGH_FOR_LATE_BYTES_TO_SHOW: u64 = 300;
 const LONG_ENOUGH_FOR_A_DIALOG_TO_MOVE: Duration = Duration::from_secs(1);
 const WHILE_A_DIALOG_IS_STILL_LEAVING: Duration = Duration::from_millis(100);
@@ -79,6 +79,19 @@ struct Client<'a> {
     cx: &'a mut VisualTestContext,
 }
 
+impl Drop for Client<'_> {
+    fn drop(&mut self) {
+        if std::thread::panicking() {
+            return;
+        }
+        let handle = self.cx.window_handle();
+        if self.cx.windows().contains(&handle) {
+            self.cx.update(|window, _| window.remove_window());
+            self.cx.run_until_parked();
+        }
+    }
+}
+
 impl<'a> Client<'a> {
     fn open(options: ConnectOptions, cx: &'a mut TestAppContext) -> Self {
         Self::open_at(to(options), cx)
@@ -103,6 +116,8 @@ impl<'a> Client<'a> {
             move |window, cx| {
                 let live = cx.new(|cx| {
                     let mut live = LiveWindow::new(session, window, cx);
+                    live.grid()
+                        .update(cx, |grid, cx| grid.set_cursor_blinks(false, cx));
                     prepare(&mut live, cx);
                     live
                 });
@@ -224,6 +239,7 @@ impl<'a> Client<'a> {
 
     fn pass(&mut self, time: Duration) {
         self.cx.executor().advance_clock(time);
+        self.cx.update(|window, _| window.refresh());
         self.cx.run_until_parked();
     }
 

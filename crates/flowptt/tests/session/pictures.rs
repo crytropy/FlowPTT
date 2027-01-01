@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 use std::io;
 use std::pin::Pin;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, LazyLock, Mutex};
 use std::task;
 use std::time::Duration;
 
@@ -20,7 +20,8 @@ use flowptt::settings::PictureSettings;
 use futures::{AsyncRead, AsyncReadExt, io::Cursor};
 use gpui::http_client::{AsyncBody, FakeHttpClient, Response};
 use gpui::{EntityInputHandler, Modifiers, TestAppContext, point, px};
-use image::{Frame, ImageFormat, Rgba, RgbaImage, codecs::gif::GifEncoder};
+use image::codecs::png::{CompressionType, FilterType, PngEncoder};
+use image::{ExtendedColorType, Frame, ImageEncoder, Rgba, RgbaImage, codecs::gif::GifEncoder};
 
 use crate::Client;
 use crate::long_page::{Pager, Site};
@@ -119,11 +120,18 @@ fn address_of_the_first(long: &LongPage) -> PictureAddress {
 }
 
 pub(crate) fn png(width: u32, height: u32) -> Answer {
-    let mut file = io::Cursor::new(Vec::new());
-    RgbaImage::from_pixel(width, height, Rgba([200, 30, 30, 255]))
-        .write_to(&mut file, ImageFormat::Png)
+    type PngCache = HashMap<(u32, u32), Vec<u8>>;
+    static PNGS: LazyLock<Mutex<PngCache>> = LazyLock::new(|| Mutex::new(HashMap::new()));
+    if let Some(bytes) = PNGS.lock().unwrap().get(&(width, height)).cloned() {
+        return Answer::File(bytes);
+    }
+    let pixels = vec![128u8; (width as usize) * (height as usize)];
+    let mut file = Vec::new();
+    PngEncoder::new_with_quality(&mut file, CompressionType::Fast, FilterType::NoFilter)
+        .write_image(&pixels, width, height, ExtendedColorType::L8)
         .unwrap();
-    Answer::File(file.into_inner())
+    PNGS.lock().unwrap().insert((width, height), file.clone());
+    Answer::File(file)
 }
 
 fn padded_png(bytes: usize) -> Answer {
