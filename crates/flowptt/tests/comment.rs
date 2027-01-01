@@ -1,4 +1,4 @@
-mod big5;
+use crate::big5;
 
 use bbs_codec::Decoder;
 use bbs_screen::{Row, ScreenModel};

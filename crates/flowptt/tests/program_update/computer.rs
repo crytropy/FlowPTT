@@ -1,8 +1,8 @@
 use flowptt::exe_swap::ExeSwap;
 use flowptt::this_build;
 
-pub(crate) use crate::shared_computer::Computer;
-use crate::shared_computer::THIS;
+pub(crate) use super::shared_computer::Computer;
+use super::shared_computer::THIS;
 
 impl Computer {
     pub(crate) fn of_this_build() -> Self {

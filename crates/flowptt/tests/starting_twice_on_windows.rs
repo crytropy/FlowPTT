@@ -1,6 +1,4 @@
-#![cfg(windows)]
-
-mod flowptt_on_the_desktop;
+use crate::flowptt_on_the_desktop;
 
 use std::io::{BufRead, BufReader};
 use std::path::Path;

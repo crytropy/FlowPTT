@@ -5,6 +5,7 @@ edition.workspace = true
 license.workspace = true
 repository.workspace = true
 publish.workspace = true
+autotests = false
 
 [dependencies]
 bbs-codec = { path = "../bbs-codec", optional = true }
@@ -32,6 +33,10 @@ required-features = ["cli"]
 name = "ptt-replay"
 path = "src/bin/ptt-replay.rs"
 required-features = ["replay"]
+
+[[test]]
+name = "bbs_net"
+path = "tests/bbs_net/main.rs"
 
 [dev-dependencies]
 bbs-net = { path = ".", features = ["cli", "replay", "test-support"] }

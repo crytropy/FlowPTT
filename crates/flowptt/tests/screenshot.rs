@@ -1,4 +1,4 @@
-mod big5;
+use crate::big5;
 
 use std::collections::HashMap;
 use std::io::{Read, Seek};

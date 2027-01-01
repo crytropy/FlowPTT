@@ -9,8 +9,8 @@ use semver::Version;
 use sha2::{Digest, Sha256};
 use zip::{ZipWriter, write::SimpleFileOptions};
 
-use crate::asking_github::{Answer, Asked, LATEST, github, release_with};
-use crate::computer::Computer;
+use super::asking_github::{Answer, Asked, LATEST, github, release_with};
+use super::computer::Computer;
 
 const FOLDER: &str = "FlowPTT-v100.0.0-windows-x64";
 const ZIP: &str = "https://github.com/crytropy/FlowPTT/releases/download/v100.0.0/FlowPTT-v100.0.0-windows-x64.zip";

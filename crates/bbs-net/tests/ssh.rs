@@ -656,11 +656,19 @@ fn a_site_with_several_remembered_host_keys_may_show_any_of_them() {
 fn an_agent_cannot_connect_to_a_real_site_over_ssh() {
     if std::env::var_os("CLAUDECODE").is_none() {
         let as_an_agent = Command::new(std::env::current_exe().unwrap())
-            .args(["--exact", "an_agent_cannot_connect_to_a_real_site_over_ssh"])
+            .args([
+                "--exact",
+                "ssh::an_agent_cannot_connect_to_a_real_site_over_ssh",
+            ])
             .env("CLAUDECODE", "1")
-            .status()
+            .output()
             .unwrap();
-        assert!(as_an_agent.success());
+        assert!(as_an_agent.status.success());
+        assert!(
+            String::from_utf8_lossy(&as_an_agent.stdout).contains("1 passed"),
+            "{}",
+            String::from_utf8_lossy(&as_an_agent.stdout)
+        );
         return;
     }
     let reserved_for_documentation = SshEndpoint::new("192.0.2.1", 22, "bbsu");

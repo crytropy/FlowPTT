@@ -1,6 +1,4 @@
-#![cfg(windows)]
-
-mod powershell;
+use crate::powershell;
 
 fn version_info_of_the_exe(property: &str) -> String {
     let exe = env!("CARGO_BIN_EXE_flowptt");
