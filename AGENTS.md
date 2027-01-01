@@ -12,7 +12,7 @@ Development happens on a Mac; the product targets Windows 11.
 - CI is the Windows check for a change: push the branch and read its `check`, `windows-exe` and `screenshots` jobs, which all run on Windows.
 - FS024 is a Windows 11 computer next to the Mac kept for tests. `scripts/windows-test.sh` runs the tests there on the pushed branch; pass a PowerShell command to run that instead. Use it for what CI cannot show:
   - a change to keys or the input method, before merging: the CI runner cannot open Microsoft Bopomofo, so CI stays green with those tests skipped;
-  - a performance number. It is real x64 Windows with a slow processor and Intel UHD Graphics: say so with every number;
+  - a performance number, which only a large refactor or a complex feature calls for. It is real x64 Windows with a slow processor and Intel UHD Graphics: say so with every number;
   - anything the person asks to see on a real computer.
 
   The output comes at the end. Runs from different sessions share one clone there and queue by themselves. How it is set up and what must not change: `~/dev/index-home/docs/agents/windows-test-machine.md`.
