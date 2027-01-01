@@ -14,10 +14,11 @@ use windows::Win32::UI::WindowsAndMessaging::SetCursorPos;
 
 use crate::test_window::wait_until;
 
-const BETWEEN_STEPS: Duration = Duration::from_millis(40);
+const BETWEEN_STEPS: Duration = Duration::from_millis(15);
 const LONGER_THAN_A_DOUBLE_CLICK: Duration = Duration::from_millis(700);
+const DOUBLE_CLICK_DISTANCE: i32 = 16;
 
-static LAST_RELEASE: Mutex<Option<Instant>> = Mutex::new(None);
+static LAST_LEFT_RELEASE: Mutex<Option<(Instant, POINT)>> = Mutex::new(None);
 
 #[derive(Clone, Copy)]
 enum Step {
@@ -58,29 +59,62 @@ fn key(key: VIRTUAL_KEY, flags: KEYBD_EVENT_FLAGS) -> INPUT {
     }
 }
 
-fn release(button: MOUSE_EVENT_FLAGS) {
+fn release(button: MOUSE_EVENT_FLAGS, at: Option<POINT>) {
     send(mouse(button));
-    *LAST_RELEASE.lock().unwrap() = Some(Instant::now());
+    if button == MOUSEEVENTF_LEFTUP
+        && let Some(at) = at
+    {
+        *LAST_LEFT_RELEASE.lock().unwrap() = Some((Instant::now(), at));
+    }
 }
 
-async fn wait_out_the_rest_of_the_double_click_time(cx: &mut AsyncApp) {
-    let last_release = *LAST_RELEASE.lock().unwrap();
+fn near(a: POINT, b: POINT) -> bool {
+    (a.x - b.x).abs() <= DOUBLE_CLICK_DISTANCE && (a.y - b.y).abs() <= DOUBLE_CLICK_DISTANCE
+}
+
+fn first_left_press_point(steps: &[Step]) -> Option<POINT> {
+    let mut position = None;
+    for step in steps {
+        match *step {
+            Step::MoveTo(x, y) => position = Some(POINT { x, y }),
+            Step::Press => return position,
+            _ => {}
+        }
+    }
+    None
+}
+
+async fn wait_out_the_rest_of_the_double_click_time(steps: &[Step], cx: &mut AsyncApp) {
+    let Some(target) = first_left_press_point(steps) else {
+        return;
+    };
+    let last_release = *LAST_LEFT_RELEASE.lock().unwrap();
+    let Some((released, where_released)) = last_release else {
+        return;
+    };
+    if !near(target, where_released) {
+        return;
+    }
     wait_until("end of the time for a double click", cx, || {
-        last_release.is_none_or(|released| released.elapsed() >= LONGER_THAN_A_DOUBLE_CLICK)
+        released.elapsed() >= LONGER_THAN_A_DOUBLE_CLICK
     })
     .await;
 }
 
 async fn perform(steps: Vec<Step>, cx: &mut AsyncApp) {
-    wait_out_the_rest_of_the_double_click_time(cx).await;
+    wait_out_the_rest_of_the_double_click_time(&steps, cx).await;
     let hand = thread::spawn(move || {
+        let mut position = None;
         for step in steps {
             match step {
-                Step::MoveTo(x, y) => unsafe { SetCursorPos(x, y).unwrap() },
+                Step::MoveTo(x, y) => {
+                    position = Some(POINT { x, y });
+                    unsafe { SetCursorPos(x, y).unwrap() };
+                }
                 Step::Press => send(mouse(MOUSEEVENTF_LEFTDOWN)),
-                Step::Release => release(MOUSEEVENTF_LEFTUP),
+                Step::Release => release(MOUSEEVENTF_LEFTUP, position),
                 Step::PressRight => send(mouse(MOUSEEVENTF_RIGHTDOWN)),
-                Step::ReleaseRight => release(MOUSEEVENTF_RIGHTUP),
+                Step::ReleaseRight => release(MOUSEEVENTF_RIGHTUP, None),
             }
             thread::sleep(BETWEEN_STEPS);
         }
