@@ -37,6 +37,7 @@ struct Observed {
 pub struct FakeServer {
     address: SocketAddr,
     observed: Arc<(Mutex<Observed>, Condvar)>,
+    upstream_changed: Arc<Notify>,
     hang_up: Arc<Notify>,
     _thread: JoinHandle<()>,
 }
@@ -62,14 +63,25 @@ impl FakeServer {
 
     fn start_with(scripts: Vec<Recording>, answer: Answer) -> Self {
         let observed = Arc::new((Mutex::new(Observed::default()), Condvar::new()));
+        let upstream_changed = Arc::new(Notify::new());
         let hang_up = Arc::new(Notify::new());
         let (address_tx, address_rx) = std::sync::mpsc::channel();
         let thread = {
             let observed = observed.clone();
+            let upstream_changed = upstream_changed.clone();
             let hang_up = hang_up.clone();
             spawn_on_own_runtime(
                 "fake-server",
-                move || serve(scripts, answer, observed, hang_up, address_tx),
+                move || {
+                    serve(
+                        scripts,
+                        answer,
+                        observed,
+                        upstream_changed,
+                        hang_up,
+                        address_tx,
+                    )
+                },
                 |error| panic!("fake server runtime: {error}"),
             )
         };
@@ -77,6 +89,7 @@ impl FakeServer {
         Self {
             address,
             observed,
+            upstream_changed,
             hang_up,
             _thread: thread,
         }
@@ -118,6 +131,21 @@ impl FakeServer {
         guard.upstream.clone()
     }
 
+    pub async fn wait_for_upstream_async(&self, done: impl Fn(&[u8]) -> bool) -> Vec<u8> {
+        loop {
+            let notified = self.upstream_changed.notified();
+            tokio::pin!(notified);
+            notified.as_mut().enable();
+            {
+                let observed = self.observed.0.lock().unwrap();
+                if done(&observed.upstream) {
+                    return observed.upstream.clone();
+                }
+            }
+            notified.await;
+        }
+    }
+
     pub fn hang_up(&self) {
         self.hang_up.notify_one();
     }
@@ -127,6 +155,7 @@ async fn serve(
     scripts: Vec<Recording>,
     answer: Answer,
     observed: Arc<(Mutex<Observed>, Condvar)>,
+    upstream_changed: Arc<Notify>,
     hang_up: Arc<Notify>,
     address_tx: std::sync::mpsc::Sender<SocketAddr>,
 ) {
@@ -143,7 +172,15 @@ async fn serve(
         };
         let script = scripts[visit.min(last)].clone();
         observed.0.lock().unwrap().connection_count += 1;
-        serve_one_connection(stream, script, answer.clone(), observed.clone(), &hang_up).await;
+        serve_one_connection(
+            stream,
+            script,
+            answer.clone(),
+            observed.clone(),
+            upstream_changed.clone(),
+            &hang_up,
+        )
+        .await;
     }
 }
 
@@ -152,6 +189,7 @@ async fn serve_one_connection(
     script: Recording,
     answer: Answer,
     observed: Arc<(Mutex<Observed>, Condvar)>,
+    upstream_changed: Arc<Notify>,
     hang_up: &Notify,
 ) {
     let header_sink = observed.clone();
@@ -185,6 +223,7 @@ async fn serve_one_connection(
             let (lock, changed) = &*observed;
             lock.lock().unwrap().upstream.extend_from_slice(&bytes);
             changed.notify_all();
+            upstream_changed.notify_waiters();
             send_answer(&answer, &bytes, &answers_tx);
         }
     });

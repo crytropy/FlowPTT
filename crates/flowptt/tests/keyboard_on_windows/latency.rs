@@ -1,5 +1,3 @@
-use std::cell::Cell;
-use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 use bbs_net::recording::Recording;
@@ -9,7 +7,7 @@ use flowptt::grid_view::GridView;
 use gpui::{AppContext, AsyncApp, Focusable};
 use windows::Win32::UI::Input::KeyboardAndMouse::{VK_A, VK_DOWN};
 
-use crate::test_window::{TestWindow, connected_session, wait_until};
+use crate::test_window::{TestWindow, connected_session, wait_for_event};
 
 const KEYS_PER_MEASUREMENT: usize = 300;
 const SLOWEST_99TH_PERCENTILE: Duration = Duration::from_millis(16);
@@ -25,14 +23,14 @@ pub async fn measure_latency(cx: &mut AsyncApp) -> bool {
     let pages = [RecordedPage::MAIN_MENU, RecordedPage::BOARD_LIST]
         .map(|page| Box::new(replay_until(&recording, page.at).model));
     let model = cx.new(|_| pages[0].as_ref().clone());
-    let handed_over = Rc::new(Cell::new(None));
+    let (handed_over_tx, handed_over_rx) = async_channel::unbounded();
     let window = {
-        let (model, handed_over) = (model.clone(), handed_over.clone());
+        let model = model.clone();
         TestWindow::open_hidden(cx, move |window, cx| {
             let grid = cx.new(|cx| {
                 GridView::new(model, cx).on_typed(move |bytes, cx| {
                     session.update(cx, |session, _| session.send(bytes));
-                    handed_over.set(Some(Instant::now()));
+                    let _ = handed_over_tx.try_send(Instant::now());
                 })
             });
             window.focus(&grid.focus_handle(cx), cx);
@@ -54,8 +52,8 @@ pub async fn measure_latency(cx: &mut AsyncApp) -> bool {
                 }
                 let pressed = Instant::now();
                 window.post(key, &[]);
-                wait_until(key_name, cx, |_| handed_over.get().is_some()).await;
-                latencies.push(handed_over.take().unwrap() - pressed);
+                let sent_at = wait_for_event(key_name, &handed_over_rx, cx).await;
+                latencies.push(sent_at - pressed);
             }
             let (slowest_round, slowest) = latencies
                 .iter()

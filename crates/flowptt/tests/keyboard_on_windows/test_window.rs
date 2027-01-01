@@ -1,3 +1,4 @@
+use std::pin::pin;
 use std::time::{Duration, Instant};
 
 use bbs_net::ConnectOptions;
@@ -7,6 +8,7 @@ use flowptt::grid_view::{INITIAL_HEIGHT, INITIAL_WIDTH};
 use flowptt::live_window::LiveWindow;
 use flowptt::session::{ConnectionStatus, Session};
 use flowptt::site::Site;
+use futures::future::{Either, select};
 use gpui::{
     AnyWindowHandle, App, AppContext, AsyncApp, Bounds, Entity, Render, Window, WindowBounds,
     WindowOptions, point, px, size,
@@ -273,11 +275,11 @@ pub async fn assert_bursts_keep_their_order(
             cx.spawn(async |_| std::thread::sleep(ONE_TASK)).detach();
         }
         window.type_at_once(typed);
-        wait_until("end of a burst", cx, |_| {
-            site.upstream().len() >= already_sent + expected.len()
+        let upstream = wait_for_upstream("end of a burst", site, cx, |upstream| {
+            upstream.len() >= already_sent + expected.len()
         })
         .await;
-        let sent = site.upstream()[already_sent..].to_vec();
+        let sent = upstream[already_sent..].to_vec();
         if sent != expected {
             out_of_order.push(format!("burst {burst}: {}", sent.escape_ascii()));
         }
@@ -342,6 +344,41 @@ pub async fn wait_until(what: &str, cx: &mut AsyncApp, done: impl Fn(&mut AsyncA
     while !done(cx) {
         assert!(Instant::now() < deadline, "no {what}");
         cx.background_executor().timer(TICK).await;
+    }
+}
+
+pub async fn wait_for_event<T>(
+    what: &str,
+    receiver: &async_channel::Receiver<T>,
+    cx: &mut AsyncApp,
+) -> T {
+    let arrived = pin!(receiver.recv());
+    let timeout = pin!(cx.background_executor().timer(STEP_TIMEOUT));
+    match select(arrived, timeout).await {
+        Either::Left((received, _)) => received.expect(what),
+        Either::Right(_) => panic!("no {what}"),
+    }
+}
+
+pub async fn wait_for_upstream(
+    what: &str,
+    site: &FakeServer,
+    cx: &mut AsyncApp,
+    done: impl Fn(&[u8]) -> bool,
+) -> Vec<u8> {
+    let arrived = pin!(site.wait_for_upstream_async(done));
+    let timeout = pin!(cx.background_executor().timer(STEP_TIMEOUT));
+    match select(arrived, timeout).await {
+        Either::Left((upstream, _)) => upstream,
+        Either::Right(_) => panic!("no {what}"),
+    }
+}
+
+pub async fn wait_for_posted_keys(what: &str, window: &TestWindow, cx: &mut AsyncApp) {
+    let deadline = Instant::now() + STEP_TIMEOUT;
+    while window.has_key_or_character_messages_waiting() {
+        assert!(Instant::now() < deadline, "no {what}");
+        cx.background_executor().spawn(async {}).await;
     }
 }
 
