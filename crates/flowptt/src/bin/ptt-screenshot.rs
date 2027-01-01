@@ -8,16 +8,20 @@ use bbs_screen::{COLUMNS, Position, ROWS, ScreenModel, Selection};
 use flowptt::{
     fake_page::fake_page,
     paint_plan::Visible,
+    program_update::{DownloadFailed, NoAnswer, UpdateStatus},
     screenshot::{self, Shot, SiteDialog},
     settings::Settings,
+    settings_page::FirstShown,
     settings_store::SettingsFile,
 };
+use semver::Version;
 
 const USAGE: &str = "\
 usage:
   ptt-screenshot [--scale FACTOR] [--size WIDTHxHEIGHT] [--blinked-out]
                  [--select ROW,COLUMN-ROW,COLUMN]
                  [--settings SETTINGS.toml] [--settings-page] [--title-bar]
+                 [--program-update-page | --status-bar [--update STATUS]]
                  [--site-list | --site-form | --site-removal]
                  [--replay RECORDING [--at MILLIS] [--from MILLIS]] [--scroll ROWS]
                  [--live] [--comment-box [--refusal WHY]]
@@ -46,7 +50,12 @@ usage:
       With --select, the cells from the first to the last are selected. Rows and columns count
       from 0.
       With --settings, the font, font size and palette are the ones in SETTINGS.toml.
-      With --settings-page, the settings page is open.
+      With --settings-page, the settings page is open. With --program-update-page, it is open
+      at the version of the program.
+      With --status-bar, the status bar of a site that cannot be reached is drawn under the page.
+      With --update, both are the ones of a released build. STATUS is how its check for a new
+      version went: unchecked, checking, newest, failed, or once one was found: downloading,
+      downloaded, in-place, not-swapped, not-downloaded or not-writable. Nothing is asked for.
       With --site-list, it is open at the sites. With --site-form or --site-removal, the
       dialog that changes or removes the first site is open over it.
       With --title-bar, the picture is the whole window with its title bar.";
@@ -59,9 +68,11 @@ struct Request {
     visible: Visible,
     selection: Option<Selection>,
     settings: Option<PathBuf>,
-    with_settings_page: bool,
+    settings_page: Option<FirstShown>,
+    update: Option<UpdateStatus>,
     site_dialog: Option<SiteDialog>,
     title_bar: bool,
+    status_bar: bool,
     recording: Option<PathBuf>,
     until: Option<Duration>,
     from: Option<Duration>,
@@ -79,9 +90,11 @@ fn parse(mut arguments: impl Iterator<Item = String>) -> Option<Request> {
     let mut visible = Visible::EVERYTHING;
     let mut selection = None;
     let mut settings = None;
-    let mut with_settings_page = false;
+    let mut settings_page = None;
+    let mut update = None;
     let mut site_dialog = None;
     let mut title_bar = false;
+    let mut status_bar = false;
     let mut recording = None;
     let mut until = None;
     let mut from = None;
@@ -103,11 +116,14 @@ fn parse(mut arguments: impl Iterator<Item = String>) -> Option<Request> {
             }
             "--select" => selection = Some(parse_selection(&arguments.next()?)?),
             "--settings" => settings = Some(PathBuf::from(arguments.next()?)),
-            "--settings-page" => with_settings_page = true,
+            "--settings-page" => settings_page = Some(FirstShown::Appearance),
+            "--program-update-page" => settings_page = Some(FirstShown::ProgramUpdate),
+            "--update" => update = Some(parse_update(&arguments.next()?)?),
             "--site-list" => site_dialog = Some(SiteDialog::List),
             "--site-form" => site_dialog = Some(SiteDialog::Form),
             "--site-removal" => site_dialog = Some(SiteDialog::Removal),
             "--title-bar" => title_bar = true,
+            "--status-bar" => status_bar = true,
             "--replay" => recording = Some(PathBuf::from(arguments.next()?)),
             "--at" => until = Some(Duration::from_millis(arguments.next()?.parse().ok()?)),
             "--from" => from = Some(Duration::from_millis(arguments.next()?.parse().ok()?)),
@@ -122,8 +138,14 @@ fn parse(mut arguments: impl Iterator<Item = String>) -> Option<Request> {
         }
     }
     let stops_without_a_recording = (until.is_some() || from.is_some()) && recording.is_none();
+    let updates_nowhere =
+        update.is_some() && !status_bar && settings_page != Some(FirstShown::ProgramUpdate);
     let refuses_without_a_box = refusal.is_some() && !with_comment_box;
-    if stops_without_a_recording || refuses_without_a_box || !(0.5..=4.0).contains(&scale_factor) {
+    if stops_without_a_recording
+        || updates_nowhere
+        || refuses_without_a_box
+        || !(0.5..=4.0).contains(&scale_factor)
+    {
         return None;
     }
     Some(Request {
@@ -132,9 +154,11 @@ fn parse(mut arguments: impl Iterator<Item = String>) -> Option<Request> {
         visible,
         selection,
         settings,
-        with_settings_page: with_settings_page || site_dialog.is_some(),
+        settings_page: site_dialog.map(|_| FirstShown::Sites).or(settings_page),
+        update,
         site_dialog,
         title_bar,
+        status_bar,
         recording,
         until,
         from,
@@ -144,6 +168,26 @@ fn parse(mut arguments: impl Iterator<Item = String>) -> Option<Request> {
         refusal,
         picture,
         path: path?,
+    })
+}
+
+fn parse_update(text: &str) -> Option<UpdateStatus> {
+    let version = Version::new(1, 23, 0);
+    Some(match text {
+        "unchecked" => UpdateStatus::NotChecked,
+        "checking" => UpdateStatus::Checking,
+        "newest" => UpdateStatus::UpToDate,
+        "failed" => UpdateStatus::CheckFailed(NoAnswer::Redirected.into()),
+        "downloading" => UpdateStatus::Downloading {
+            version,
+            percent: Some(42),
+        },
+        "downloaded" => UpdateStatus::Downloaded(version),
+        "in-place" => UpdateStatus::AlreadyInPlace(version),
+        "not-swapped" => UpdateStatus::CannotSwapIn(version),
+        "not-downloaded" => UpdateStatus::DownloadFailed(version, DownloadFailed::Different),
+        "not-writable" => UpdateStatus::DownloadFailed(version, DownloadFailed::FolderNotWritable),
+        _ => return None,
     })
 }
 
@@ -214,9 +258,11 @@ fn run(request: &Request) -> Result<()> {
             Some(path) => settings_in(path)?,
             None => Settings::default(),
         },
-        with_settings_page: request.with_settings_page,
+        settings_page: request.settings_page,
+        update: request.update.clone(),
         site_dialog: request.site_dialog,
         title_bar: request.title_bar,
+        status_bar: request.status_bar,
         scale_factor: request.scale_factor,
         size: request.size.unwrap_or_else(|| {
             screenshot::first_window_size(request.scale_factor, request.title_bar)

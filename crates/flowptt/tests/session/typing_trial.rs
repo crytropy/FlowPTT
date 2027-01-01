@@ -2,6 +2,7 @@ use std::time::Duration;
 
 use flowptt::passwords::Passwords;
 use flowptt::passwords_in_memory::PasswordsInMemory;
+use flowptt::program_update::ProgramUpdate;
 use flowptt::settings::Settings;
 use flowptt::settings_page::SETTINGS_BUTTON;
 use flowptt::settings_store::SettingsStore;
@@ -26,8 +27,10 @@ impl<'a> Trial<'a> {
         let mut trial = None;
         let store = cx.new(|_| SettingsStore::unsaved(Settings::default()));
         let passwords = cx.new(|_| Passwords::kept_in(PasswordsInMemory::default()));
+        let update = cx.new(|_| ProgramUpdate::default());
         let (_, cx) = cx.add_window_view(|window, cx| {
-            let opened = cx.new(|cx| TypingTrial::new(window, cx).with_settings(store, passwords));
+            let opened =
+                cx.new(|cx| TypingTrial::new(window, cx).with_settings(store, passwords, update));
             trial = Some(opened.clone());
             Root::new(opened, window, cx)
         });

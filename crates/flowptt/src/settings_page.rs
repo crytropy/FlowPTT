@@ -1,11 +1,14 @@
+use std::rc::Rc;
+
 use gpui::{
     App, AppContext, Context, Entity, InteractiveElement, IntoElement, ParentElement, Render,
     SharedString, Styled, Subscription, TextSystem, Window, div, prelude::FluentBuilder, px,
 };
 use gpui_kit::component::{
-    Sizable, WindowExt,
+    Disableable, Sizable, WindowExt,
     alert::Alert,
-    button::Button,
+    button::{Button, ButtonVariants},
+    label::Label,
     setting::{
         NumberFieldOptions, SelectIndex, SettingField, SettingGroup, SettingItem, SettingPage,
         Settings as SettingsView,
@@ -13,22 +16,35 @@ use gpui_kit::component::{
     status_bar::StatusBar,
 };
 
+use semver::Version;
+
 use crate::{
     bundled_font,
+    exe_swap::{NotSwapped, WhyNotSwapped},
     font_choices::InstalledFonts,
     long_page::Section,
     palette::Palette,
     passwords::Passwords,
     picture_size::PictureSize,
+    program_update::{
+        CheckFailed, DownloadFailed, NoAnswer, ProgramUpdate, Unsupported, UpdateStatus,
+    },
     settings::{FontSettings, SECONDS_BETWEEN_UPDATES, Settings},
     settings_store::{BROKEN_FILE, Problem, SettingsStore},
     site_list::{ConnectTo, SiteList},
+    this_build,
 };
 
 pub const SETTINGS_BUTTON: &str = "settings";
 pub const SITES_BUTTON: &str = "sites";
+pub const CHECK_FOR_UPDATES_BUTTON: &str = "check-for-updates";
+pub const RELEASES_LINK: &str = "releases";
+pub const UPDATE_FROM_SETTINGS_BUTTON: &str = "update-and-reopen-from-settings";
+pub const RELEASE_NOTES_LINK: &str = "release-notes";
 pub const PROBLEM: &str = "settings-problem";
 
+const RELEASES: &str = concat!(env!("CARGO_PKG_REPOSITORY"), "/releases");
+const WHAT_GITHUB_SEES: &str = "開程式時和之後每 24 小時，向 GitHub Releases 檢查並下載新版，結束程式時換上。GitHub 看得到你的 IP 和檢查的時間。";
 const WIDTH: f32 = 720.0;
 const SHORTEST: f32 = 120.0;
 const TALLEST: f32 = 460.0;
@@ -40,13 +56,20 @@ const FONT_SIZES: [u16; 12] = [12, 14, 16, 18, 20, 22, 24, 28, 32, 36, 40, 48];
 pub enum FirstShown {
     Appearance,
     Sites,
+    Pictures,
+    LiveMode,
+    ProgramUpdate,
 }
+
+pub type Reopen = Rc<dyn Fn(&mut Window, &mut App)>;
 
 #[derive(Clone)]
 pub struct SettingsAccess {
     pub store: Entity<SettingsStore>,
     pub passwords: Entity<Passwords>,
+    pub update: Entity<ProgramUpdate>,
     pub connect_to: Option<ConnectTo>,
+    pub reopen: Option<Reopen>,
 }
 
 impl SettingsAccess {
@@ -62,6 +85,18 @@ impl SettingsAccess {
             .label(label)
             .debug_selector(|| id.to_owned())
             .on_click(move |_, window, cx| access.open(first_shown, window, cx))
+    }
+
+    pub(crate) fn update_button(&self, id: &'static str, cx: &App) -> Option<Button> {
+        let reopen = self.reopen.clone()?;
+        let version = self.update.read(cx).waiting()?;
+        Some(
+            Button::new(id)
+                .small()
+                .label(format!("更新至 v{version}"))
+                .debug_selector(|| id.to_owned())
+                .on_click(move |_, window, cx| reopen(window, cx)),
+        )
     }
 
     pub fn open(&self, first_shown: FirstShown, window: &mut Window, cx: &mut App) {
@@ -84,8 +119,11 @@ struct SettingsPage {
     installed_fonts: Option<InstalledFonts>,
     font_families: Vec<String>,
     sites: Entity<SiteList>,
+    update: Entity<ProgramUpdate>,
+    access: SettingsAccess,
     first_shown: FirstShown,
     _follows_the_settings: Subscription,
+    _follows_the_update: Subscription,
 }
 
 impl SettingsPage {
@@ -93,7 +131,9 @@ impl SettingsPage {
         let SettingsAccess {
             store,
             passwords,
+            update,
             connect_to,
+            ..
         } = access.clone();
         let text_system = cx.text_system().clone();
         cx.spawn(async move |this, cx| {
@@ -114,6 +154,9 @@ impl SettingsPage {
         Self {
             sites: cx.new(|cx| SiteList::new(store.clone(), passwords, connect_to, cx)),
             _follows_the_settings: cx.observe(&store, |_, _, cx| cx.notify()),
+            _follows_the_update: cx.observe(&update, |_, _, cx| cx.notify()),
+            update,
+            access: access.clone(),
             store,
             installed_fonts: None,
             font_families: Vec::new(),
@@ -318,6 +361,95 @@ impl SettingsPage {
             )
     }
 
+    fn program_update(&self, cx: &App) -> SettingPage {
+        let update = self.update.read(cx);
+        let version = SettingGroup::new().title("版本").item(SettingItem::new(
+            "目前版本",
+            SettingField::render(|_, _, _| Label::new(format!("v{}", this_build::VERSION))),
+        ));
+        let version = if update.unsupported() == Some(Unsupported::DevelopmentBuild) {
+            version.description("開發版本，不會自己更新")
+        } else {
+            version
+        };
+        let (can_check, checked) = (update.can_check(), self.update.clone());
+        let button = SettingField::render(move |_, _, _| {
+            let checked = checked.clone();
+            Button::new(CHECK_FOR_UPDATES_BUTTON)
+                .small()
+                .label("檢查更新")
+                .disabled(!can_check)
+                .on_click(move |_, _, cx| checked.update(cx, |update, cx| update.check(cx)))
+        });
+        let automatic = self.switch(
+            |settings| settings.app_update.automatic,
+            |settings, automatic| settings.app_update.automatic = automatic,
+        );
+        let mut newer = SettingGroup::new()
+            .title("新版")
+            .item(SettingItem::new("自動檢查並下載新版", automatic).description(WHAT_GITHUB_SEES))
+            .item(SettingItem::new(
+                update_status(update, self.access.reopen.is_some()),
+                button,
+            ));
+        if let Some(version) = update.waiting() {
+            newer = self.offer(version, newer);
+        }
+        if let Some(NotSwapped { version, why }) = update.not_swapped() {
+            newer = newer.item(
+                SettingItem::new(
+                    format!("這次沒有換上 v{version}：{}", why_it_was_not_swapped(*why)),
+                    SettingField::render(|_, _, _| div()),
+                )
+                .description("下次開程式會再試一次"),
+            );
+        }
+        let failed = matches!(
+            update.status(),
+            UpdateStatus::CheckFailed(_) | UpdateStatus::DownloadFailed(..)
+        );
+        if failed || update.not_swapped().is_some() {
+            newer = newer.item(SettingItem::new(
+                "可以自己下載新版",
+                SettingField::render(|_, _, _| {
+                    Button::new(RELEASES_LINK)
+                        .small()
+                        .link()
+                        .label("GitHub Releases")
+                        .on_click(|_, _, cx| cx.open_url(RELEASES))
+                }),
+            ));
+        }
+        SettingPage::new("程式更新").group(version).group(newer)
+    }
+
+    fn offer(&self, version: &Version, mut newer: SettingGroup) -> SettingGroup {
+        if self.access.reopen.is_some() {
+            let access = self.access.clone();
+            newer = newer.item(
+                SettingItem::new(
+                    "現在就換上新版",
+                    SettingField::render(move |_, _, cx| {
+                        div().children(access.update_button(UPDATE_FROM_SETTINGS_BUTTON, cx))
+                    }),
+                )
+                .description("會關掉程式再重新開啟"),
+            );
+        }
+        let notes = SharedString::from(format!("{RELEASES}/tag/v{version}"));
+        newer.item(SettingItem::new(
+            "這一版改了什麼",
+            SettingField::render(move |_, _, _| {
+                let notes = notes.clone();
+                Button::new(RELEASE_NOTES_LINK)
+                    .small()
+                    .link()
+                    .label("更新說明")
+                    .on_click(move |_, _, cx| cx.open_url(&notes))
+            }),
+        ))
+    }
+
     fn seconds_between_updates(&self) -> SettingField<f64> {
         let (shown, changed) = (self.store.clone(), self.store.clone());
         let seconds = |settings: &Settings| f64::from(settings.live.seconds_between_updates);
@@ -384,6 +516,14 @@ impl SettingsPage {
 impl Render for SettingsPage {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let problem = self.store.read(cx).problem();
+        let pages = [
+            (FirstShown::Appearance, self.appearance(cx)),
+            (FirstShown::Sites, self.connection()),
+            (FirstShown::Pictures, self.pictures()),
+            (FirstShown::LiveMode, self.live_mode(cx)),
+            (FirstShown::ProgramUpdate, self.program_update(cx)),
+        ];
+        let first_shown = pages.iter().position(|(page, _)| *page == self.first_shown);
         div()
             .size_full()
             .flex()
@@ -402,13 +542,10 @@ impl Render for SettingsPage {
                         .searchable(false)
                         .sidebar_width(px(160.0))
                         .default_selected_index(SelectIndex {
-                            page_ix: self.first_shown as usize,
+                            page_ix: first_shown.unwrap_or_default(),
                             group_ix: None,
                         })
-                        .page(self.appearance(cx))
-                        .page(self.connection())
-                        .page(self.pictures())
-                        .page(self.live_mode(cx)),
+                        .pages(pages.map(|(_, page)| page)),
                 ),
             )
     }
@@ -427,6 +564,84 @@ fn problem_text(problem: Problem) -> String {
         ),
         Problem::NotSaved => "設定存不進檔案，關掉程式就會不見".to_owned(),
         Problem::NowhereToSave => "找不到 %APPDATA%，設定只在這次有效".to_owned(),
+    }
+}
+
+fn update_status(update: &ProgramUpdate, swaps_when_it_ends: bool) -> String {
+    match update.unsupported() {
+        Some(Unsupported::DevelopmentBuild) => return "開發版本不支援檢查更新".to_owned(),
+        Some(Unsupported::StartedByAgentOrCi) => {
+            return "由 agent 或 CI 開啟，不支援檢查更新".to_owned();
+        }
+        Some(Unsupported::NowhereToKeep) => {
+            return "找不到放新版的地方，不支援檢查更新".to_owned();
+        }
+        None => {}
+    }
+    match update.status() {
+        UpdateStatus::NotChecked => "尚未檢查".to_owned(),
+        UpdateStatus::Checking => "檢查中…".to_owned(),
+        UpdateStatus::UpToDate => "已是最新版".to_owned(),
+        UpdateStatus::Downloading {
+            version,
+            percent: Some(percent),
+        } => format!("正在下載 v{version}（{percent}%）"),
+        UpdateStatus::Downloading {
+            version,
+            percent: None,
+        } => format!("正在下載 v{version}…"),
+        UpdateStatus::Downloaded(version) if swaps_when_it_ends => {
+            format!("已下載 v{version}，結束程式時換上")
+        }
+        UpdateStatus::Downloaded(version) => {
+            format!("已下載 v{version}，下次開啟連線的 FlowPTT 時換上")
+        }
+        UpdateStatus::AlreadyInPlace(version) => {
+            format!("v{version} 已經換好，下次開程式就是這一版")
+        }
+        UpdateStatus::CannotSwapIn(version) => format!("找到 v{version}，但這次換不上"),
+        UpdateStatus::CheckFailed(why) => format!("檢查失敗：{}", why_the_check_failed(*why)),
+        UpdateStatus::DownloadFailed(version, why) => {
+            format!("下載 v{version} 失敗：{}", why_the_download_failed(*why))
+        }
+    }
+}
+
+fn why_the_check_failed(why: CheckFailed) -> &'static str {
+    match why {
+        CheckFailed::NoAnswer(why) => why_there_was_no_answer(why),
+        CheckFailed::Unreadable => "看不懂 GitHub 給的版本資料",
+        CheckFailed::NoZip => "新版沒有附上可以下載的 zip",
+        CheckFailed::NoDigest => "新版的 zip 沒有 SHA-256",
+    }
+}
+
+fn why_there_was_no_answer(why: NoAnswer) -> &'static str {
+    match why {
+        NoAnswer::NotReached => "連不到 GitHub，或連到一半斷線",
+        NoAnswer::TimedOut => "等太久了",
+        NoAnswer::Limited => "問 GitHub 太多次，請晚一點再試",
+        NoAnswer::Refused => "GitHub 沒有給資料",
+        NoAnswer::Redirected => "GitHub 轉到不認得的網址，所以沒有連過去",
+    }
+}
+
+fn why_it_was_not_swapped(why: WhyNotSwapped) -> &'static str {
+    match why {
+        WhyNotSwapped::NotRenamed => "程式的檔案改不了名，資料夾可能不能寫入",
+        WhyNotSwapped::DidNotStart => "新版開不起來",
+    }
+}
+
+fn why_the_download_failed(why: DownloadFailed) -> &'static str {
+    match why {
+        DownloadFailed::FolderNotWritable => "程式所在的資料夾不能寫入",
+        DownloadFailed::NoAnswer(why) => why_there_was_no_answer(why),
+        DownloadFailed::TooLarge => "檔案太大",
+        DownloadFailed::Different => "下載的檔案跟 GitHub 給的 SHA-256 不合",
+        DownloadFailed::Damaged => "下載的 zip 壞了，解不開",
+        DownloadFailed::NoExe => "下載的 zip 裡沒有 flowptt.exe",
+        DownloadFailed::NotSaved => "新版存不進程式所在的資料夾",
     }
 }
 

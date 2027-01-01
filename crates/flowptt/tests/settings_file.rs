@@ -5,7 +5,7 @@ use bbs_net::{Endpoint, SshEndpoint, Target};
 use flowptt::{
     palette::Palette,
     picture_size::PictureSize,
-    settings::{FontSettings, LiveSettings, PictureSettings, Settings},
+    settings::{AppUpdateSettings, FontSettings, LiveSettings, PictureSettings, Settings},
     settings_store::{Problem, SettingsFile},
     site::{ConnectionKind, Encoding, Site, SiteError},
     window_place::WindowPlace,
@@ -36,6 +36,9 @@ x = -1200
 y = 80
 width = 400
 height = 700
+
+[app_update]
+automatic = false
 
 [[sites]]
 connection = "websocket"
@@ -69,6 +72,7 @@ fn everything_changed() -> Settings {
                 height_at_100_percent: 700,
             }),
         },
+        app_update: AppUpdateSettings { automatic: false },
         sites: vec![Site::websocket("wss://example.invalid/bbs").unwrap()],
     }
 }
@@ -146,6 +150,21 @@ fn settings_left_out_of_the_file_keep_their_defaults() {
         ..Settings::default()
     };
     assert_eq!(settings, expected);
+}
+
+#[test]
+fn new_versions_are_looked_for_unless_the_file_says_otherwise() {
+    for (contents, automatic) in [
+        ("", true),
+        ("[live]\nfont_size = 20", true),
+        ("[app_update]", true),
+        ("[app_update]\nautomatic = true", true),
+        ("[app_update]\nautomatic = false", false),
+    ] {
+        let (settings, problem) = Folder::with(contents).load();
+        assert_eq!(problem, None);
+        assert_eq!(settings.app_update.automatic, automatic, "{contents}");
+    }
 }
 
 #[test]
@@ -270,7 +289,7 @@ fn a_site_that_cannot_be_used_stays_in_the_file() {
     let mut file = SettingsFile::at(folder.path.clone());
     file.load();
     let left = Some(Problem::UnusableSites {
-        first_line: 31,
+        first_line: 34,
         count: 4,
     });
     for _ in 0..2 {

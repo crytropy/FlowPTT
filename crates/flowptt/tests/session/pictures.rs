@@ -6,11 +6,11 @@ use std::task;
 use std::time::Duration;
 
 use bbs_screen::Position;
+use flowptt::download::Progress;
 use flowptt::grid_view::GRID;
 use flowptt::link_mark::LinkMark;
 use flowptt::long_page::LongPage;
 use flowptt::picture_address::{PictureAddress, Preview};
-use flowptt::picture_download::Progress;
 use flowptt::picture_element::{
     LOAD_ANYWAY, PICTURE, SHRUNK_TO, TRY_AGAIN, ZOOM_BUTTON, ZOOMED_PICTURE,
 };

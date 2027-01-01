@@ -33,6 +33,7 @@ use windows::Win32::UI::WindowsAndMessaging::AllowSetForegroundWindow;
 use windows::core::{HSTRING, PWSTR};
 
 use super::Claim;
+use crate::exe_swap::name_before_a_swap;
 
 const LONGEST_WAIT_FOR_THE_FIRST: Duration = Duration::from_secs(5);
 const LONGEST_SILENCE: Duration = Duration::from_secs(1);
@@ -44,7 +45,19 @@ const CAME_FORWARD: &[u8] = b"\x06";
 
 pub struct Doorbell {
     pipe: File,
+    knocker: Knocker,
     _claimed: OwnedHandle,
+}
+
+#[derive(Clone)]
+pub(super) struct Knocker(String);
+
+impl Knocker {
+    pub(super) fn knock(&self) -> io::Result<File> {
+        let mut door = open(&self.0)?;
+        door.write_all(RING)?;
+        Ok(door)
+    }
 }
 
 pub struct Names {
@@ -101,6 +114,7 @@ fn try_to_claim(names: &Names, only_me: &OnlyMe, deadline: Instant) -> Result<Cl
     match listen(&names.pipe, only_me) {
         Ok(pipe) => Ok(Claim::First(Doorbell {
             pipe,
+            knocker: Knocker(names.pipe.clone()),
             _claimed: claimed,
         })),
         Err(error) if is_one_of(&error, &[ERROR_PIPE_BUSY, ERROR_ACCESS_DENIED]) => {
@@ -120,6 +134,10 @@ fn take_mutex(name: &str, only_me: &OnlyMe) -> io::Result<Option<OwnedHandle>> {
 }
 
 impl Doorbell {
+    pub(super) fn knocker(&self) -> Knocker {
+        self.knocker.clone()
+    }
+
     pub fn wait_for_ring(&self, come_forward: impl FnOnce() -> bool) -> io::Result<()> {
         self.hear_a_ring()?;
         if come_forward() {
@@ -240,19 +258,22 @@ fn ring(pipe: &str, deadline: Instant) -> Result<(), Failure> {
     }
 }
 
-fn reach_the_first(pipe: &str) -> Result<(File, u32), Failure> {
-    let door = File::options()
+fn open(pipe: &str) -> io::Result<File> {
+    File::options()
         .read(true)
         .write(true)
         .security_qos_flags(SECURITY_ANONYMOUS.0)
         .open(pipe)
-        .map_err(|error| {
-            if is_one_of(&error, &[ERROR_FILE_NOT_FOUND, ERROR_PIPE_BUSY]) {
-                Failure::TryAgain(error)
-            } else {
-                Failure::GiveUp(error)
-            }
-        })?;
+}
+
+fn reach_the_first(pipe: &str) -> Result<(File, u32), Failure> {
+    let door = open(pipe).map_err(|error| {
+        if is_one_of(&error, &[ERROR_FILE_NOT_FOUND, ERROR_PIPE_BUSY]) {
+            Failure::TryAgain(error)
+        } else {
+            Failure::GiveUp(error)
+        }
+    })?;
     let mut first_process = 0;
     unsafe { GetNamedPipeServerProcessId(HANDLE(door.as_raw_handle()), &mut first_process) }
         .map_err(|error| Failure::TryAgain(error.into()))?;
@@ -305,7 +326,15 @@ fn user_of(process: HANDLE) -> io::Result<String> {
     sid.map_err(io::Error::other)
 }
 
+pub(crate) fn path_of_this_program() -> io::Result<String> {
+    path_of(unsafe { GetCurrentProcess() })
+}
+
 fn program_of(process: HANDLE) -> io::Result<String> {
+    Ok(name_before_a_swap(&path_of(process)?))
+}
+
+fn path_of(process: HANDLE) -> io::Result<String> {
     let mut path = vec![0u16; LONGEST_PATH];
     let mut length = path.len() as u32;
     unsafe {

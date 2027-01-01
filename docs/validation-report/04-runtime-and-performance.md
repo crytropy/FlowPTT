@@ -734,6 +734,21 @@ notepad $result
 
 查這一節用的腳本留在 Mac 的 `/Users/crytropy/dev/_temp/issue-113/scripts/`。FS024 上留了三個不被等的副本，在 `C:\src\_issue-113\keep\`，其他副本量完就刪了。
 
+#### 有程式更新的發布版啟動有沒有變慢（2027-01-01，#164）
+
+**平常的啟動沒有變慢。** 旁邊沒有等著換的檔時，**發布版**跟做**程式更新**之前的 `main` 輪流開，量了兩次。數字全部來自 FS024：實體 Windows 11，i3-1315U（處理器慢）加 Intel UHD Graphics，只能拿來比兩版。連線模式，連本機一個沒有人聽的埠，螢幕縮放沒有記。每列是 `round 1` 到 `round 16` 共 16 次，完整輸出和指令見 [v11-start-up-program-update-fs024.txt](../validation/v11-start-up-program-update-fs024.txt)。
+
+| Part | 版本 | 視窗出現：中位數 | 最小 | 最大 | `Start-Process` 回來：中位數 | 從回來到視窗出現：中位數 |
+| ---: | --- | ---: | ---: | ---: | ---: | ---: |
+| 1 | `main` `c4e1c04` | 713 ms | 674 ms | 991 ms | 456.5 ms | 252 ms |
+| 1 | **發布版** `a1f2878`（只有換檔，#169） | 710.5 ms | 678 ms | 1014 ms | 452.5 ms | 252 ms |
+| 2 | `main` `c4e1c04` | 725.5 ms | 671 ms | 999 ms | 471 ms | 252 ms |
+| 2 | **發布版** `489bda3`（#164 全部，加上 code review 的修正） | 325.5 ms | 298 ms | 342 ms | 20 ms | 304 ms |
+
+- **Part 2 快了 400 ms，不是程式變快**：差的是 `Start-Process` 回來以前，`489bda3` 編出來的執行檔剛好沒有被防毒多等，就是「[誰讓執行檔多等](#誰讓執行檔多等2026-12-29113)」那一種。這次沒有再查是誰。
+- **Part 2 從回來到視窗出現多 52 ms**：沒有查是不是程式自己多花的。2026-12-29 在同一個 PowerShell 裡一直開沒有被多等的 `a2d7d1f`，8 次的這一段是 290～314 ms，中位數 293.5 ms，也比被多等的版本長（[v11-start-up-fs024.txt](../validation/v11-start-up-fs024.txt) Part 12），所以看起來主要是沒有被多等的關係。
+- **剛複製好的檔案第一次開可能要 20 秒**（`round 0`，不算在上表）：`a1f2878` 是 **20,294 ms**，其中 19,973 ms 在 `Start-Process` 回來以前。`489bda3` 是 551 ms；`main` 兩次是 1407 和 1481 ms。跟 `846dd95` 第一次開的 19,616 ms 是同一種情況，原因沒有查。**程式更新**換上的就是剛寫好的檔案，所以換好以後第一次開可能等這麼久；這段時間再點一次圖示也還是只有一個視窗（[ADR 0017](../adr/0017-the-program-replaces-its-own-exe-when-it-ends.md)）。
+
 #### 實體電腦量測（2026-12-18，#59）
 
 使用者的實體 Windows 11 電腦，CI run 50340437532 編的正式版（commit 7efb361），照下方「要真人試的」跑 `measure-start-up.ps1 -Runs 3 -IdleSeconds 30`，連的是設定裡第一個**站台**（PTT），停在登入頁。腳本印出的 commit 是 `7efb36165a9da3e5cad0b7569fc990ca3ffa8f8b`。

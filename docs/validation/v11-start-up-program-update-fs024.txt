@@ -1,0 +1,127 @@
+# 2027-01-01, #164. Start-up time of the published build with program updates against main before them, with scripts/measure-start-up.ps1.
+# FS024: a real Windows 11 computer with a slow processor (i3-1315U) and Intel UHD Graphics. Only for one build against the other.
+# Both builds are release builds made on FS024 by the script at the end. Nothing waited beside flowptt.exe, so nothing was swapped.
+# Connected mode, to a site on 127.0.0.1 nobody listens at; CI=1; APPDATA in a temporary folder. The display scaling was not written down.
+# Round 0 is the first start of a file just copied and is left out of the medians in V-11. The two builds take turns; each round changes the order.
+
+##### Part 1. Branch at a1f2878 (#169, the swap itself).
+
+main c4e1c0459e545b55b8d5b8202cc35653d1124bb5, branch a1f2878d17f017b64731f1532f6c6600eab70598 (published-build)
+13th Gen Intel(R) Core(TM) i3-1315U
+Intel(R) UHD Graphics
+C:\Users\tester\AppData\Local\Temp\flowptt-169\main\flowptt.exe 53145600
+C:\Users\tester\AppData\Local\Temp\flowptt-169\branch\flowptt.exe 53320192
+round 0 branch Run 1: window appeared after 20294 ms; after 2 s idle: working set 129.9 MB, private 104.2 MB, peak working set 140.0 MB; Start-Process returned after 19973 ms
+round 0 main Run 1: window appeared after 1407 ms; after 2 s idle: working set 129.8 MB, private 104.2 MB, peak working set 140.3 MB; Start-Process returned after 1135 ms
+round 1 main Run 1: window appeared after 989 ms; after 2 s idle: working set 129.9 MB, private 104.3 MB, peak working set 140.6 MB; Start-Process returned after 748 ms
+round 1 branch Run 1: window appeared after 1014 ms; after 2 s idle: working set 129.9 MB, private 104.2 MB, peak working set 140.7 MB; Start-Process returned after 761 ms
+round 2 branch Run 1: window appeared after 715 ms; after 2 s idle: working set 129.9 MB, private 104.2 MB, peak working set 140.2 MB; Start-Process returned after 464 ms
+round 2 main Run 1: window appeared after 697 ms; after 2 s idle: working set 129.9 MB, private 104.3 MB, peak working set 140.7 MB; Start-Process returned after 454 ms
+round 3 main Run 1: window appeared after 681 ms; after 2 s idle: working set 129.9 MB, private 104.2 MB, peak working set 140.2 MB; Start-Process returned after 428 ms
+round 3 branch Run 1: window appeared after 680 ms; after 2 s idle: working set 129.9 MB, private 104.2 MB, peak working set 140.5 MB; Start-Process returned after 437 ms
+round 4 branch Run 1: window appeared after 680 ms; after 2 s idle: working set 129.9 MB, private 104.2 MB, peak working set 140.7 MB; Start-Process returned after 436 ms
+round 4 main Run 1: window appeared after 712 ms; after 2 s idle: working set 129.8 MB, private 104.2 MB, peak working set 140.8 MB; Start-Process returned after 464 ms
+round 5 main Run 1: window appeared after 711 ms; after 2 s idle: working set 129.8 MB, private 104.2 MB, peak working set 140.1 MB; Start-Process returned after 460 ms
+round 5 branch Run 1: window appeared after 710 ms; after 2 s idle: working set 129.9 MB, private 104.2 MB, peak working set 140.5 MB; Start-Process returned after 449 ms
+round 6 branch Run 1: window appeared after 702 ms; after 2 s idle: working set 129.9 MB, private 104.1 MB, peak working set 140.3 MB; Start-Process returned after 455 ms
+round 6 main Run 1: window appeared after 716 ms; after 2 s idle: working set 129.9 MB, private 104.3 MB, peak working set 140.6 MB; Start-Process returned after 463 ms
+round 7 main Run 1: window appeared after 711 ms; after 2 s idle: working set 129.8 MB, private 104.1 MB, peak working set 140.2 MB; Start-Process returned after 454 ms
+round 7 branch Run 1: window appeared after 730 ms; after 2 s idle: working set 129.9 MB, private 104.2 MB, peak working set 140.4 MB; Start-Process returned after 477 ms
+round 8 branch Run 1: window appeared after 713 ms; after 2 s idle: working set 129.9 MB, private 104.2 MB, peak working set 140.6 MB; Start-Process returned after 460 ms
+round 8 main Run 1: window appeared after 718 ms; after 2 s idle: working set 129.9 MB, private 104.2 MB, peak working set 146.7 MB; Start-Process returned after 476 ms
+round 9 main Run 1: window appeared after 721 ms; after 2 s idle: working set 129.9 MB, private 104.2 MB, peak working set 140.7 MB; Start-Process returned after 457 ms
+round 9 branch Run 1: window appeared after 725 ms; after 2 s idle: working set 129.9 MB, private 104.1 MB, peak working set 139.8 MB; Start-Process returned after 467 ms
+round 10 branch Run 1: window appeared after 711 ms; after 2 s idle: working set 129.9 MB, private 104.2 MB, peak working set 140.6 MB; Start-Process returned after 467 ms
+round 10 main Run 1: window appeared after 714 ms; after 2 s idle: working set 129.8 MB, private 104.2 MB, peak working set 140.4 MB; Start-Process returned after 456 ms
+round 11 main Run 1: window appeared after 712 ms; after 2 s idle: working set 129.8 MB, private 104.2 MB, peak working set 140.2 MB; Start-Process returned after 464 ms
+round 11 branch Run 1: window appeared after 752 ms; after 2 s idle: working set 129.9 MB, private 104.2 MB, peak working set 140.7 MB; Start-Process returned after 491 ms
+round 12 branch Run 1: window appeared after 688 ms; after 2 s idle: working set 129.9 MB, private 104.1 MB, peak working set 140.6 MB; Start-Process returned after 424 ms
+round 12 main Run 1: window appeared after 991 ms; after 2 s idle: working set 129.9 MB, private 104.3 MB, peak working set 140.9 MB; Start-Process returned after 743 ms
+round 13 main Run 1: window appeared after 714 ms; after 2 s idle: working set 129.8 MB, private 104.1 MB, peak working set 140.0 MB; Start-Process returned after 455 ms
+round 13 branch Run 1: window appeared after 723 ms; after 2 s idle: working set 130.0 MB, private 104.3 MB, peak working set 140.3 MB; Start-Process returned after 444 ms
+round 14 branch Run 1: window appeared after 694 ms; after 2 s idle: working set 129.9 MB, private 104.2 MB, peak working set 140.4 MB; Start-Process returned after 450 ms
+round 14 main Run 1: window appeared after 727 ms; after 2 s idle: working set 129.9 MB, private 104.3 MB, peak working set 140.8 MB; Start-Process returned after 456 ms
+round 15 main Run 1: window appeared after 674 ms; after 2 s idle: working set 129.8 MB, private 104.2 MB, peak working set 140.6 MB; Start-Process returned after 416 ms
+round 15 branch Run 1: window appeared after 679 ms; after 2 s idle: working set 130.0 MB, private 104.2 MB, peak working set 140.2 MB; Start-Process returned after 444 ms
+round 16 branch Run 1: window appeared after 678 ms; after 2 s idle: working set 129.9 MB, private 104.2 MB, peak working set 140.8 MB; Start-Process returned after 437 ms
+round 16 main Run 1: window appeared after 703 ms; after 2 s idle: working set 129.9 MB, private 104.2 MB, peak working set 140.7 MB; Start-Process returned after 456 ms
+
+##### Part 2. Branch at 489bda3 (everything of #164 and the fixes of its review).
+
+main c4e1c0459e545b55b8d5b8202cc35653d1124bb5, branch 489bda34e33a20a35851e0900d7e6ce16c5d2775 (published-build)
+13th Gen Intel(R) Core(TM) i3-1315U
+Intel(R) UHD Graphics
+C:\Users\tester\AppData\Local\Temp\flowptt-164\main\flowptt.exe 53145600
+C:\Users\tester\AppData\Local\Temp\flowptt-164\branch\flowptt.exe 53712384
+round 0 branch Run 1: window appeared after 551 ms; after 2 s idle: working set 129.9 MB, private 104.1 MB, peak working set 140.5 MB; Start-Process returned after 262 ms
+round 0 main Run 1: window appeared after 1481 ms; after 2 s idle: working set 129.9 MB, private 104.3 MB, peak working set 140.6 MB; Start-Process returned after 1213 ms
+round 1 main Run 1: window appeared after 998 ms; after 2 s idle: working set 129.9 MB, private 104.2 MB, peak working set 140.3 MB; Start-Process returned after 762 ms
+round 1 branch Run 1: window appeared after 304 ms; after 2 s idle: working set 130.0 MB, private 104.2 MB, peak working set 140.7 MB; Start-Process returned after 19 ms
+round 2 branch Run 1: window appeared after 332 ms; after 2 s idle: working set 130.0 MB, private 104.2 MB, peak working set 140.4 MB; Start-Process returned after 20 ms
+round 2 main Run 1: window appeared after 731 ms; after 2 s idle: working set 129.8 MB, private 104.2 MB, peak working set 140.5 MB; Start-Process returned after 479 ms
+round 3 main Run 1: window appeared after 735 ms; after 2 s idle: working set 129.8 MB, private 104.2 MB, peak working set 140.5 MB; Start-Process returned after 473 ms
+round 3 branch Run 1: window appeared after 298 ms; after 2 s idle: working set 130.0 MB, private 104.2 MB, peak working set 140.4 MB; Start-Process returned after 22 ms
+round 4 branch Run 1: window appeared after 322 ms; after 2 s idle: working set 130.5 MB, private 104.7 MB, peak working set 141.0 MB; Start-Process returned after 27 ms
+round 4 main Run 1: window appeared after 725 ms; after 2 s idle: working set 129.8 MB, private 104.2 MB, peak working set 140.3 MB; Start-Process returned after 468 ms
+round 5 main Run 1: window appeared after 714 ms; after 2 s idle: working set 129.8 MB, private 104.2 MB, peak working set 140.7 MB; Start-Process returned after 464 ms
+round 5 branch Run 1: window appeared after 342 ms; after 2 s idle: working set 130.4 MB, private 104.7 MB, peak working set 140.9 MB; Start-Process returned after 22 ms
+round 6 branch Run 1: window appeared after 341 ms; after 2 s idle: working set 129.9 MB, private 104.1 MB, peak working set 140.4 MB; Start-Process returned after 19 ms
+round 6 main Run 1: window appeared after 731 ms; after 2 s idle: working set 129.9 MB, private 104.2 MB, peak working set 140.1 MB; Start-Process returned after 483 ms
+round 7 main Run 1: window appeared after 699 ms; after 2 s idle: working set 129.8 MB, private 104.2 MB, peak working set 140.7 MB; Start-Process returned after 445 ms
+round 7 branch Run 1: window appeared after 330 ms; after 2 s idle: working set 130.0 MB, private 104.2 MB, peak working set 140.3 MB; Start-Process returned after 23 ms
+round 8 branch Run 1: window appeared after 330 ms; after 2 s idle: working set 130.0 MB, private 104.2 MB, peak working set 140.9 MB; Start-Process returned after 19 ms
+round 8 main Run 1: window appeared after 714 ms; after 2 s idle: working set 129.8 MB, private 104.2 MB, peak working set 140.6 MB; Start-Process returned after 463 ms
+round 9 main Run 1: window appeared after 740 ms; after 2 s idle: working set 129.8 MB, private 104.2 MB, peak working set 140.7 MB; Start-Process returned after 484 ms
+round 9 branch Run 1: window appeared after 319 ms; after 2 s idle: working set 129.9 MB, private 104.1 MB, peak working set 140.1 MB; Start-Process returned after 20 ms
+round 10 branch Run 1: window appeared after 321 ms; after 2 s idle: working set 130.4 MB, private 104.7 MB, peak working set 141.0 MB; Start-Process returned after 21 ms
+round 10 main Run 1: window appeared after 732 ms; after 2 s idle: working set 129.8 MB, private 104.2 MB, peak working set 140.4 MB; Start-Process returned after 480 ms
+round 11 main Run 1: window appeared after 726 ms; after 2 s idle: working set 129.9 MB, private 104.3 MB, peak working set 140.5 MB; Start-Process returned after 474 ms
+round 11 branch Run 1: window appeared after 328 ms; after 2 s idle: working set 130.0 MB, private 104.2 MB, peak working set 140.9 MB; Start-Process returned after 21 ms
+round 12 branch Run 1: window appeared after 315 ms; after 2 s idle: working set 130.0 MB, private 104.2 MB, peak working set 140.7 MB; Start-Process returned after 18 ms
+round 12 main Run 1: window appeared after 999 ms; after 2 s idle: working set 129.8 MB, private 104.2 MB, peak working set 139.8 MB; Start-Process returned after 750 ms
+round 13 main Run 1: window appeared after 671 ms; after 2 s idle: working set 129.8 MB, private 104.2 MB, peak working set 140.7 MB; Start-Process returned after 416 ms
+round 13 branch Run 1: window appeared after 323 ms; after 2 s idle: working set 130.1 MB, private 104.3 MB, peak working set 140.8 MB; Start-Process returned after 20 ms
+round 14 branch Run 1: window appeared after 330 ms; after 2 s idle: working set 129.9 MB, private 104.2 MB, peak working set 140.2 MB; Start-Process returned after 18 ms
+round 14 main Run 1: window appeared after 710 ms; after 2 s idle: working set 129.8 MB, private 104.2 MB, peak working set 140.4 MB; Start-Process returned after 469 ms
+round 15 main Run 1: window appeared after 717 ms; after 2 s idle: working set 129.8 MB, private 104.2 MB, peak working set 140.4 MB; Start-Process returned after 463 ms
+round 15 branch Run 1: window appeared after 323 ms; after 2 s idle: working set 129.9 MB, private 104.2 MB, peak working set 140.7 MB; Start-Process returned after 18 ms
+round 16 branch Run 1: window appeared after 328 ms; after 2 s idle: working set 130.0 MB, private 104.2 MB, peak working set 140.5 MB; Start-Process returned after 40 ms
+round 16 main Run 1: window appeared after 696 ms; after 2 s idle: working set 129.8 MB, private 104.2 MB, peak working set 140.9 MB; Start-Process returned after 444 ms
+
+##### The script (the folder was flowptt-169 in Part 1 and flowptt-164 in Part 2).
+
+$mine = git rev-parse HEAD
+$main = 'c4e1c0459e545b55b8d5b8202cc35653d1124bb5'
+$base = Join-Path $env:TEMP 'flowptt-169'
+Remove-Item -Recurse -Force $base -ErrorAction SilentlyContinue
+New-Item -ItemType Directory -Force "$base\main", "$base\branch", "$base\app-data\ptt-gpui" | Out-Null
+Copy-Item scripts\measure-start-up.ps1 "$base\measure.ps1"
+cargo build --locked --release -p flowptt --features published-build
+if ($LASTEXITCODE) { exit 1 }
+Copy-Item target\release\flowptt.exe "$base\branch\flowptt.exe"
+git checkout -q --detach $main
+cargo build --locked --release -p flowptt
+$built = $LASTEXITCODE
+git checkout -q --detach $mine
+if ($built) { exit 1 }
+Copy-Item target\release\flowptt.exe "$base\main\flowptt.exe"
+Set-Content -Encoding ascii "$base\app-data\ptt-gpui\settings.toml" "[[sites]]`nconnection = ""websocket""`naddress = ""wss://127.0.0.1:1/bbs""`nencoding = ""big5-uao"""
+$env:CI = '1'
+$env:APPDATA = "$base\app-data"
+$env:LOCALAPPDATA = "$base\app-data"
+"main $main, branch $mine (published-build)"
+(Get-CimInstance Win32_Processor).Name
+(Get-CimInstance Win32_VideoController).Name
+Get-ChildItem $base\main, $base\branch | ForEach-Object { "$($_.FullName) $($_.Length)" }
+foreach ($round in 0..16) {
+  $order = if ($round % 2) { 'main', 'branch' } else { 'branch', 'main' }
+  foreach ($build in $order) {
+    $line = & "$base\measure.ps1" -Exe "$base\$build\flowptt.exe" -Runs 1 -IdleSeconds 2
+    "round $round $build $line"
+  }
+}
+Get-ChildItem $base\main, $base\branch | ForEach-Object { $_.FullName }
+Get-Content "$base\app-data\ptt-gpui\flowptt.log" | Select-Object -Last 6
+Set-Location C:\src\ptt-gpui
+Remove-Item -Recurse -Force $base
+exit 0

@@ -7,12 +7,18 @@ pub use crate::titled_window::TITLE;
 pub enum Failure {
     WindowDidNotOpen,
     Panicked,
+    DidNotUpdate,
+    DidNotReopen,
 }
 
 pub fn text(failure: Failure, log: Option<&Path>) -> String {
     let what = match failure {
         Failure::WindowDidNotOpen => "視窗開不起來，程式要關掉了。",
         Failure::Panicked => "程式出了錯，可能要重開才能再用。",
+        Failure::DidNotUpdate => "這次沒有換成新版。按「確定」以後會重新開啟程式。",
+        Failure::DidNotReopen => {
+            "程式沒有重新開啟，請自己再開一次。打不開的話，到 GitHub Releases 重新下載。"
+        }
     };
     match log {
         Some(log) => format!("{what}\n\n原因記在這個檔案：\n{}", log.display()),
@@ -117,6 +123,8 @@ mod tests {
         for (failure, what) in [
             (Failure::WindowDidNotOpen, "視窗開不起來"),
             (Failure::Panicked, "程式出了錯"),
+            (Failure::DidNotUpdate, "這次沒有換成新版"),
+            (Failure::DidNotReopen, "程式沒有重新開啟"),
         ] {
             let text = text(failure, Some(&log));
             assert!(text.starts_with(what), "{text}");

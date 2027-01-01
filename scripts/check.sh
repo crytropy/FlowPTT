@@ -58,6 +58,9 @@ git ls-files -z --cached --others --exclude-standard -- '*.ps1' | while IFS= rea
   ' || fail "$file does not parse"
 done
 
+step 'Release scripts check the tag and package the program'
+scripts/test-release-scripts.sh
+
 step 'Dependencies come only from crates.io'
 if grep -n 'source = "git+' Cargo.lock; then
   fail 'Cargo.lock has git dependencies; record the reason in docs/validation-report/05-dev-and-ai-experience.md (V-07)'
@@ -101,12 +104,28 @@ if grep test-support <<< "$features"; then
   fail 'bbs-net test-support allows ws:// sites, so it belongs to tests only'
 fi
 
+published_build_switch() {
+  cargo tree --locked --prefix none -f '{p} [{f}]' "$@" | grep '^flowptt '
+}
+
+step 'Only a release turns the published build on'
+features=$(published_build_switch -p flowptt --features published-build)
+if ! grep -q published-build <<< "$features"; then
+  fail 'This check no longer sees published-build where it is on'
+fi
+features=$(published_build_switch --workspace --features flowptt/screenshot,flowptt/performance)
+if grep published-build <<< "$features"; then
+  fail 'published-build is for release.yml only (docs/adr/0017-the-program-replaces-its-own-exe-when-it-ends.md)'
+fi
+
 clippy_everything() {
   cargo clippy --locked --workspace --all-targets "$@" -- -D warnings
   cargo clippy --locked -p bbs-net --all-targets --features cli "$@" -- -D warnings
   cargo clippy --locked -p bbs-net --lib --bins --features replay "$@" -- -D warnings
   cargo clippy --locked -p flowptt --all-targets --features screenshot "$@" -- -D warnings
   cargo clippy --locked -p flowptt --lib --bins --features performance "$@" -- -D warnings
+  cargo clippy --locked -p flowptt --lib --bins --features published-build "$@" -- -D warnings
+  cargo clippy --locked -p flowptt --all-targets --features screenshot,published-build "$@" -- -D warnings
 }
 
 step 'Clippy'
@@ -119,6 +138,9 @@ if [[ $(rustc -vV) != *"host: $windows_target"* ]]; then
     AR_x86_64_pc_windows_msvc="$PWD/scripts/empty-c-compiler.sh" \
     clippy_everything --target "$windows_target"
 fi
+
+step 'Test the published build first, so target ends up with a development build'
+cargo test-published-build
 
 step 'Test'
 cargo test --locked --workspace

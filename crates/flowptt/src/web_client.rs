@@ -1,4 +1,4 @@
-use std::{sync::Arc, thread};
+use std::{io, sync::Arc, thread};
 
 use futures::{SinkExt, TryStreamExt, channel::mpsc, channel::oneshot, future::BoxFuture};
 use gpui::http_client::{
@@ -58,7 +58,7 @@ impl HttpClient for WebClient {
             let mut response = match asked.send().await {
                 Ok(response) => response,
                 Err(error) => {
-                    let _ = answer.send(Err(error.without_url().into()));
+                    let _ = answer.send(Err(without_the_address(error).into()));
                     return;
                 }
             };
@@ -79,7 +79,7 @@ impl HttpClient for WebClient {
                 let piece = match response.chunk().await {
                     Ok(Some(piece)) => Ok(piece),
                     Ok(None) => return,
-                    Err(error) => Err(std::io::Error::other(error.without_url())),
+                    Err(error) => Err(without_the_address(error)),
                 };
                 let is_the_last = piece.is_err();
                 if pieces.send(piece).await.is_err() || is_the_last {
@@ -89,4 +89,13 @@ impl HttpClient for WebClient {
         });
         Box::pin(async move { answered.await? })
     }
+}
+
+fn without_the_address(error: reqwest::Error) -> io::Error {
+    let kind = if error.is_timeout() {
+        io::ErrorKind::TimedOut
+    } else {
+        io::ErrorKind::Other
+    };
+    io::Error::new(kind, error.without_url())
 }

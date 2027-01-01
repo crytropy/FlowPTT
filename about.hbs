@@ -1,0 +1,24 @@
+Third-party software in flowptt.exe
+
+The source of every crate is at the crates.io address on its line. Below the
+list are the licence texts, each under the crates it covers, then the licences
+of the font and the Big5-UAO tables in flowptt.exe. A crate that allows a choice
+of licences is used under the one whose text is given here.
+The Rust standard library is MIT OR Apache-2.0: https://github.com/rust-lang/rust
+
+{{#each crates}}
+@crate {{{package.name}}} {{{package.version}}} | {{{license}}} | https://crates.io/crates/{{{package.name}}}/{{{package.version}}}
+{{/each}}
+
+{{#each licenses}}
+@section {{{name}}}
+{{#each used_by}}
+@crate {{{crate.name}}} {{{crate.version}}}{{#unless ../source_path}}{{#if crate.authors}} (by {{#each crate.authors}}{{{this}}}{{#unless @last}}, {{/unless}}{{/each}}){{/if}}{{/unless}}
+{{/each}}
+{{#unless source_path}}
+No licence text was recognised in these packages; this is the standard text.
+{{/unless}}
+
+{{{text}}}
+
+{{/each}}

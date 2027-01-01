@@ -13,10 +13,11 @@ use gpui_kit::component::{
 
 use crate::{
     article_reader::LastPage,
-    close_prompt::ask_to_close,
+    close_prompt::{Question, ask_to_close},
     comment_list_view::CommentListView,
     comment_prompt::CommentPrompt,
     comment_update::Stopped,
+    first_that_fits::first_that_fits,
     floating_window::FloatingWindow,
     grid_view::GridView,
     keys::TextToSend,
@@ -28,11 +29,12 @@ use crate::{
     lost_keyboard,
     passwords::{Password, Passwords, SavedPassword, StoreFailed},
     pasted_text::text_to_paste,
+    program_update::ProgramUpdate,
     session::{ConnectionStatus, Session},
     settings_page::SettingsAccess,
     settings_store::{Problem, SettingsStore},
     site::Site,
-    status_bar::status_bar,
+    status_bar::{HEIGHT, status_bar},
     titled_window::{self, TITLE},
 };
 
@@ -46,6 +48,7 @@ pub const LOGIN_STAYS_ON_NOTICE: &str = "login-refused-but-not-saved";
 pub const SITE_NOT_SAVED_NOTICE: &str = "site-not-saved";
 pub const STOP_PASTING_BUTTON: &str = "stop-pasting";
 pub const LIVE_MODE_BUTTON: &str = "live-mode";
+pub const UPDATE_BUTTON: &str = "update-and-reopen";
 pub const LIVE_MODE_ENDED_NOTICE: &str = "live-mode-ended";
 pub const TYPING_IS_IGNORED_NOTICE: &str = "typing-is-ignored";
 
@@ -83,6 +86,7 @@ pub struct LiveWindow {
     site_still_in_the_file: Option<Site>,
     paste_prompt: Option<DialogId>,
     close_prompt: Option<DialogId>,
+    ask_to_reopen: Option<Box<dyn Fn()>>,
 }
 
 impl LiveWindow {
@@ -136,6 +140,7 @@ impl LiveWindow {
             site_still_in_the_file: None,
             paste_prompt: None,
             close_prompt: None,
+            ask_to_reopen: None,
         }
     }
 
@@ -143,6 +148,7 @@ impl LiveWindow {
         &mut self,
         store: Entity<SettingsStore>,
         passwords: Entity<Passwords>,
+        update: Entity<ProgramUpdate>,
         cx: &mut Context<Self>,
     ) {
         cx.observe(&passwords, |this, _, cx| this.look_for_the_password(cx))
@@ -152,15 +158,29 @@ impl LiveWindow {
             this.correct_the_site_notice(cx);
         })
         .detach();
+        cx.observe(&update, |_, _, cx| cx.notify()).detach();
         let this = cx.weak_entity();
         self.settings = Some(SettingsAccess {
             store,
             passwords,
+            update,
             connect_to: Some(Rc::new(move |site, window, cx| {
                 let _ = this.update(cx, |this, cx| this.connect_to(&site, window, cx));
             })),
+            reopen: None,
         });
         self.look_for_the_password(cx);
+    }
+
+    pub fn reopen_through(&mut self, ask: impl Fn() + 'static, cx: &mut Context<Self>) {
+        self.ask_to_reopen = Some(Box::new(ask));
+        let this = cx.weak_entity();
+        if let Some(settings) = &mut self.settings {
+            settings.reopen = Some(Rc::new(move |window, cx| {
+                let _ = this.update(cx, |this, cx| this.may_reopen(window, cx));
+            }));
+        }
+        cx.notify();
     }
 
     pub fn log_in_once(&mut self, cx: &mut Context<Self>) {
@@ -391,21 +411,56 @@ impl LiveWindow {
         if !window.is_window_active() {
             window.activate_window();
         }
-        if self.close_prompt.is_none() {
-            let this = cx.weak_entity();
-            let closing = this.clone();
-            self.close_prompt = Some(ask_to_close(
-                move |cx| {
-                    let _ = this.update(cx, |this, _| this.close_prompt = None);
-                },
-                move |window, cx| {
-                    let _ = closing.update(cx, |this, cx| this.save_the_place(window, cx));
-                },
-                window,
-                cx,
-            ));
-        }
+        self.ask_before_closing(Question::to_close(), Self::save_the_place, window, cx);
         false
+    }
+
+    fn ask_before_closing(
+        &mut self,
+        question: Question,
+        before_closing: fn(&Self, &Window, &mut Context<Self>),
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.close_prompt.is_some() {
+            return;
+        }
+        let this = cx.weak_entity();
+        let closing = this.clone();
+        self.close_prompt = Some(ask_to_close(
+            question,
+            move |cx| {
+                let _ = this.update(cx, |this, _| this.close_prompt = None);
+            },
+            move |window, cx| {
+                let _ = closing.update(cx, |this, cx| before_closing(this, window, cx));
+            },
+            window,
+            cx,
+        ));
+    }
+
+    fn may_reopen(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(settings) = &self.settings else {
+            return;
+        };
+        let Some(version) = settings.update.read(cx).waiting() else {
+            return;
+        };
+        if self.session.read(cx).status().is_over() {
+            self.get_ready_to_reopen(window, cx);
+            window.remove_window();
+        } else {
+            let question = Question::to_update_to(version);
+            self.ask_before_closing(question, Self::get_ready_to_reopen, window, cx);
+        }
+    }
+
+    fn get_ready_to_reopen(&self, window: &Window, cx: &mut Context<Self>) {
+        self.save_the_place(window, cx);
+        if let Some(ask) = &self.ask_to_reopen {
+            ask();
+        }
     }
 
     fn can_send(&self, cx: &App) -> bool {
@@ -652,7 +707,22 @@ impl LiveWindow {
         }
     }
 
-    fn status_bar(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+    fn status_bar_with_what_fits(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let offer = self
+            .settings
+            .as_ref()
+            .filter(|_| self.live_mode.is_none())
+            .and_then(|settings| settings.update_button(UPDATE_BUTTON, cx));
+        let with_the_offer = offer.map(|offer| self.status_bar(Some(offer), cx).into_any_element());
+        let without_it = self.status_bar(None, cx).into_any_element();
+        first_that_fits(HEIGHT, with_the_offer.into_iter().chain([without_it]))
+    }
+
+    fn status_bar(
+        &self,
+        offer: Option<Button>,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement + use<> {
         let session = self.session.read(cx);
         let (status, is_pasting) = (session.status(), session.is_pasting());
         let grid = self.grid.read(cx);
@@ -744,6 +814,7 @@ impl LiveWindow {
                         })),
                 )
             })
+            .when_some(offer, |bar, offer| bar.right(offer))
             .right(
                 Button::new(LIVE_MODE_BUTTON)
                     .small()
@@ -788,7 +859,7 @@ impl Render for LiveWindow {
                         None => area.child(self.grid.clone()),
                     }),
             )
-            .child(self.status_bar(cx))
+            .child(self.status_bar_with_what_fits(cx))
     }
 }
 

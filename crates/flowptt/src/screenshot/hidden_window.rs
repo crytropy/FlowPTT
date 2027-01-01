@@ -11,7 +11,10 @@ use windows::Win32::{
     UI::WindowsAndMessaging::GetWindowRect,
 };
 
-use super::{OnceLaidOut, Shot, TIME_TO_LIST_FONTS, act_once_laid_out, prepare, window_content};
+use super::{
+    OnceLaidOut, Shot, TIME_TO_GIVE_UP_CONNECTING, TIME_TO_LIST_FONTS, act_once_laid_out, prepare,
+    window_content,
+};
 use crate::{
     grid_view::{INITIAL_HEIGHT, INITIAL_WIDTH},
     icons::Icons,
@@ -40,7 +43,8 @@ pub fn capture(shot: Shot) -> Result<RgbaImage> {
 async fn capture_hidden_window(shot: Shot, cx: &mut AsyncApp) -> Result<RgbaImage> {
     let scale_factor = shot.scale_factor;
     let (width, height) = shot.size;
-    let with_settings_page = shot.with_settings_page;
+    let with_settings_page = shot.settings_page.is_some();
+    let with_status_bar = shot.status_bar;
     let has_pictures = shot.picture.is_some();
     cx.update(|cx| prepare(&shot, cx))?;
     let options = WindowOptions {
@@ -75,6 +79,11 @@ async fn capture_hidden_window(shot: Shot, cx: &mut AsyncApp) -> Result<RgbaImag
     if has_pictures {
         cx.update_window(window.into(), |_, window, cx| window.draw(cx).clear(cx))?;
         cx.background_executor().timer(TIME_TO_OPEN_PICTURES).await;
+    }
+    if with_status_bar {
+        cx.background_executor()
+            .timer(TIME_TO_GIVE_UP_CONNECTING)
+            .await;
     }
     if with_settings_page {
         cx.background_executor().timer(TIME_TO_LIST_FONTS).await;

@@ -1,3 +1,4 @@
+use flowptt::download::ListedAddress;
 use flowptt::picture_address::{PictureAddress, PicturePreview, Preview, previews_in};
 
 fn picture(preview: &Preview) -> &PicturePreview {

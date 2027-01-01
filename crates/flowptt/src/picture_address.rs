@@ -1,6 +1,7 @@
 use gpui::http_client::Url;
 
 use crate::{
+    download::ListedAddress,
     web_address::{addresses_in_text, names_only_a_host},
     x_post::PostId,
 };
@@ -84,17 +85,17 @@ impl Preview {
     }
 }
 
-impl PictureAddress {
-    pub fn as_str(&self) -> &str {
+impl ListedAddress for PictureAddress {
+    fn as_str(&self) -> &str {
         self.0.as_str()
     }
 
-    pub fn redirected_to(&self, location: &str) -> Option<Self> {
+    fn redirected_to(&self, location: &str) -> Option<Self> {
         let url = over_https(self.0.join(location).ok()?)?;
         (url.as_str() != SHOWN_INSTEAD_OF_A_MISSING_PICTURE && is_listed(&url)).then_some(Self(url))
     }
 
-    pub fn instead_of_a_missing_one(&self) -> Option<Self> {
+    fn instead_of_a_missing_one(&self) -> Option<Self> {
         let is_a_large_thumbnail = self.0.host_str() == Some(HOST_OF_THUMBNAILS)
             && self.0.path().ends_with(&format!("/{LARGE_THUMBNAIL}"));
         is_a_large_thumbnail
@@ -102,7 +103,9 @@ impl PictureAddress {
             .flatten()
             .map(Self)
     }
+}
 
+impl PictureAddress {
     pub fn in_a_post(address: &str) -> Option<Self> {
         let url = Url::parse(address).ok()?;
         let is_in_a_post = is_listed(&url)

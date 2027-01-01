@@ -8,9 +8,10 @@ use async_channel::Receiver;
 use gpui::{AppContext, Context, RenderImage, Task};
 
 use crate::{
+    download::Progress,
     link_mark::LinkMark,
     picture_address::PictureAddress,
-    picture_download::{NotOpened, Progress, download},
+    picture_download::{NotOpened, download},
     picture_file,
     picture_player::{PlayedFrame, play},
     picture_size::PixelSize,

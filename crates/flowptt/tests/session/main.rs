@@ -1,4 +1,5 @@
 mod after_live_mode_ends;
+mod background_updates;
 #[path = "../big5/mod.rs"]
 mod big5;
 mod choosing_a_site;
@@ -23,6 +24,7 @@ mod scrolling;
 mod selecting;
 mod sending_comments;
 mod typing_trial;
+mod updating;
 mod x_posts;
 
 use std::cell::Cell;

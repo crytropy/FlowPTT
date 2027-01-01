@@ -1,6 +1,6 @@
 use std::ops::Range;
 
-use crate::picture_download::Progress;
+use crate::download::Progress;
 
 pub const RED: u32 = 0xff_0000;
 pub const BLUE: u32 = 0x34_65a4;
