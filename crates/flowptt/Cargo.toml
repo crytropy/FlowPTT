@@ -6,6 +6,7 @@ license.workspace = true
 repository.workspace = true
 publish.workspace = true
 default-run = "flowptt"
+autotests = false
 
 [dependencies]
 anyhow = { version = "1.0.86", optional = true }
@@ -81,44 +82,36 @@ path = "src/bin/ptt-performance/main.rs"
 required-features = ["performance"]
 
 [[test]]
-name = "blinking"
-required-features = ["screenshot"]
+name = "flowptt"
+path = "tests/flowptt/main.rs"
 
 [[test]]
-name = "performance"
-required-features = ["screenshot"]
-
-[[test]]
-name = "screenshot"
-required-features = ["screenshot"]
-
-[[test]]
-name = "log_file"
-required-features = ["screenshot"]
+name = "swapping_the_exe_on_windows"
+path = "tests/swapping_the_exe_on_windows.rs"
 
 [[test]]
 name = "font_choices"
+path = "tests/font_choices.rs"
 harness = false
 
 [[test]]
 name = "keyboard_on_windows"
+path = "tests/keyboard_on_windows/main.rs"
 harness = false
 
 [[test]]
-name = "passwords"
-required-features = ["screenshot"]
-
-[[test]]
 name = "pasting_on_the_real_event_loop"
+path = "tests/pasting_on_the_real_event_loop.rs"
 harness = false
 
 [[test]]
 name = "reconnecting_on_the_real_event_loop"
+path = "tests/reconnecting_on_the_real_event_loop.rs"
 harness = false
 
 [[test]]
-name = "program_update"
-path = "tests/program_update/main.rs"
+name = "screenshots"
+path = "tests/screenshots/main.rs"
 required-features = ["screenshot"]
 
 [[test]]
@@ -128,15 +121,13 @@ required-features = ["screenshot"]
 
 [[test]]
 name = "session"
+path = "tests/session/main.rs"
 required-features = ["screenshot"]
 
 [[test]]
 name = "title_bar_on_windows"
+path = "tests/title_bar_on_windows/main.rs"
 harness = false
-required-features = ["screenshot"]
-
-[[test]]
-name = "titled_window"
 required-features = ["screenshot"]
 
 [dev-dependencies]

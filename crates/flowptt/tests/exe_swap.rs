@@ -1,4 +1,4 @@
-mod computer;
+use crate::computer;
 
 use std::fs;
 use std::io::{self, Read};

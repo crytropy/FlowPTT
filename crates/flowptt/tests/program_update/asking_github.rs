@@ -10,7 +10,7 @@ use gpui::http_client::{AsyncBody, FakeHttpClient, HttpClientWithUrl, Response};
 use semver::Version;
 use serde_json::{Value, json};
 
-use crate::computer::Computer;
+use super::computer::Computer;
 
 pub(crate) const LATEST: &str = "https://api.github.com/repos/crytropy/FlowPTT/releases/latest";
 const DIGEST: &str = "sha256:2a91e6d4b446401e330ad3a71d7f0bb5897f75cdf9f1626d31530925d3bd7a76";

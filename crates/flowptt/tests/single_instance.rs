@@ -1,5 +1,3 @@
-#![cfg(windows)]
-
 use std::fs::File;
 use std::io::{self, BufRead, BufReader, Write};
 use std::os::windows::io::{FromRawHandle, OwnedHandle};

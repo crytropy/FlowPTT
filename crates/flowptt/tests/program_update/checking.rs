@@ -3,8 +3,8 @@ use flowptt::updates_without_a_network::{UpdatesWithoutANetwork, made_up_release
 use gpui::{AppContext, Entity, TestAppContext};
 use semver::Version;
 
-use crate::asking_github::{LATEST, github, release_of};
-use crate::computer::Computer;
+use super::asking_github::{LATEST, github, release_of};
+use super::computer::Computer;
 
 fn check(update: &Entity<ProgramUpdate>, cx: &mut TestAppContext) -> UpdateStatus {
     update.update(cx, |update, cx| update.check(cx));

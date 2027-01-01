@@ -9,9 +9,9 @@ use flowptt::updates_without_a_network::{UpdatesWithoutANetwork, made_up_release
 use gpui::{AppContext, Entity, TestAppContext};
 use semver::Version;
 
-use crate::asking_github::{Answer, LATEST, github, release_of};
-use crate::computer::Computer;
-use crate::downloading::{release_of as release_with_zip, release_zip};
+use super::asking_github::{Answer, LATEST, github, release_of};
+use super::computer::Computer;
+use super::downloading::{release_of as release_with_zip, release_zip};
 
 const HOUR: Duration = Duration::from_hours(1);
 const DAY: Duration = Duration::from_hours(24);

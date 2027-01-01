@@ -1,4 +1,4 @@
 [alias]
-test-screenshots = "test --locked -p flowptt --features screenshot --test blinking --test log_file --test passwords --test performance --test program_update --test screenshot --test session --test settings_page --test title_bar_on_windows --test titled_window"
+test-screenshots = "test --locked -p flowptt --features screenshot --test screenshots --test session --test settings_page --test title_bar_on_windows"
 test-published-build = "test --locked -p flowptt --features screenshot,published-build --test settings_page --test swapping_the_exe_on_windows published_build"
 measure-performance = "run --locked -p flowptt --features performance --bin ptt-performance"

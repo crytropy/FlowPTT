@@ -61,6 +61,20 @@ done
 step 'Release scripts check the tag and package the program'
 scripts/test-release-scripts.sh
 
+step 'Every integration test file is wired up'
+for crate in bbs-net flowptt; do
+  manifest="crates/$crate/Cargo.toml"
+  bundles=("crates/$crate/tests/"*/main.rs)
+  for file in "crates/$crate/tests/"*.rs "crates/$crate/tests/"*/main.rs; do
+    [ -e "$file" ] || continue
+    rel="${file#crates/$crate/}"
+    name="${rel#tests/}"
+    if ! grep -Fq "path = \"$rel\"" "$manifest" && ! grep -Fq "path = \"../$name\"" "${bundles[@]}"; then
+      fail "$file is not listed in $manifest or a test bundle"
+    fi
+  done
+done
+
 step 'Dependencies come only from crates.io'
 if grep -n 'source = "git+' Cargo.lock; then
   fail 'Cargo.lock has git dependencies; record the reason in docs/validation-report/05-dev-and-ai-experience.md (V-07)'
