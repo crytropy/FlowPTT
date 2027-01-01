@@ -1,17 +1,20 @@
 use std::time::{Duration, Instant};
 
 use bbs_net::test_support::FakeServer;
+use flowptt::settings::{LiveSettings, Settings};
+use flowptt::settings_store::SettingsStore;
 use gpui::{AppContext, AsyncApp, Keystroke};
 use windows::Win32::UI::WindowsAndMessaging::{IsIconic, SW_MINIMIZE, SW_RESTORE, ShowWindow};
 
 use crate::article_on_a_site::{LEFT, RIGHT, site_showing};
 use crate::test_window::{TestWindow, wait_until};
 
-const INTERVAL: Duration = Duration::from_secs(3);
-const LONG_ENOUGH_FOR_TWO_UPDATES: Duration = Duration::from_secs(7);
+const INTERVAL: Duration = Duration::from_secs(1);
+const LONG_ENOUGH_FOR_TWO_UPDATES: Duration = Duration::from_millis(2500);
 
 const LONG_ENOUGH_TO_ENTER: Duration = Duration::from_secs(20);
-const LONG_ENOUGH_FOR_THE_LAST_KEYS: Duration = Duration::from_millis(500);
+const LONG_ENOUGH_FOR_THE_LAST_KEYS: Duration = Duration::from_millis(300);
+const ENTER_POLL: Duration = Duration::from_millis(10);
 
 const ARTICLE: &str = "\x1b[H\x1b[2J 作者  somebody (Some Body)            看板  Test\
     \x1b[2;1H 標題  a title\x1b[3;1H※ 發信站: 批踢踢實業坊(ptt.cc)\
@@ -35,7 +38,10 @@ async fn enter_live_mode(window: &TestWindow, site: &FakeServer, cx: &mut AsyncA
             window.dispatch_keystroke(Keystroke::parse("ctrl-shift-l").unwrap(), cx);
         })
         .expect("the window is still open");
-        cx.background_executor().timer(INTERVAL * 3 / 2).await;
+        let retry_at = Instant::now() + INTERVAL * 2;
+        while site.upstream().is_empty() && Instant::now() < retry_at {
+            cx.background_executor().timer(ENTER_POLL).await;
+        }
     }
     wait_until("first update", cx, || {
         site.upstream().len() >= keys_of(1).len()
@@ -45,7 +51,15 @@ async fn enter_live_mode(window: &TestWindow, site: &FakeServer, cx: &mut AsyncA
 
 pub async fn minimizing_the_window_pauses_live_mode(cx: &mut AsyncApp) {
     let site = site();
-    let window = TestWindow::open_connected_in_front(&site, cx).await;
+    let settings = Settings {
+        live: LiveSettings {
+            seconds_between_updates: INTERVAL.as_secs() as u16,
+            ..LiveSettings::default()
+        },
+        ..Settings::default()
+    };
+    let store = cx.new(|_| SettingsStore::unsaved(settings));
+    let window = TestWindow::open_connected_with(&site, Some(store), cx).await;
     enter_live_mode(&window, &site, cx).await;
 
     let _ = unsafe { ShowWindow(window.win32, SW_MINIMIZE) };

@@ -1,5 +1,5 @@
 use std::path::Path;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use bbs_net::test_support::FakeServer;
 use flowptt::settings_store::{SettingsFile, SettingsStore};
@@ -25,7 +25,8 @@ const FIRST_CLIENT_SIZE: (f32, f32) = (360.0, 600.0);
 const SMALLEST_CLIENT_SIZE: (f32, f32) = (240.0, 200.0);
 const TRIES_TO_ENTER: usize = 30;
 const LONG_ENOUGH_TO_TAKE_ITS_PLACE: Duration = Duration::from_millis(500);
-const LONG_ENOUGH_TO_SETTLE: Duration = Duration::from_millis(300);
+const POLL_INTERVAL: Duration = Duration::from_millis(10);
+const LONG_ENOUGH_TO_SETTLE: Duration = Duration::from_millis(80);
 const LARGEST_ROUNDING_DIFFERENCE: i32 = 1;
 const JUST_INSIDE_THE_EDGE: i32 = 3;
 const LONG_ENOUGH_FOR_THE_SCREEN_TO_CHANGE: Duration = Duration::from_secs(3);
@@ -80,11 +81,12 @@ impl Reader {
     async fn enter(&self, cx: &mut AsyncApp) {
         for _ in 0..TRIES_TO_ENTER {
             self.press("ctrl-shift-l", cx);
-            cx.background_executor()
-                .timer(LONG_ENOUGH_TO_TAKE_ITS_PLACE)
-                .await;
-            if self.is_on_top() {
-                return;
+            let deadline = Instant::now() + LONG_ENOUGH_TO_TAKE_ITS_PLACE;
+            while Instant::now() < deadline {
+                if self.is_on_top() {
+                    return;
+                }
+                cx.background_executor().timer(POLL_INTERVAL).await;
             }
         }
         panic!("live mode never put the window on top");
@@ -92,10 +94,7 @@ impl Reader {
 
     async fn leave(&self, cx: &mut AsyncApp) {
         self.press("ctrl-shift-l", cx);
-        cx.background_executor()
-            .timer(LONG_ENOUGH_TO_TAKE_ITS_PLACE)
-            .await;
-        assert!(!self.is_on_top());
+        wait_until("leaving live mode", cx, || !self.is_on_top()).await;
     }
 
     fn client_of(&self, (width, height): (f32, f32)) -> (i32, i32) {
@@ -341,10 +340,8 @@ pub async fn live_mode_stays_on_top_and_gives_the_place_back(cx: &mut AsyncApp) 
     let asking = cx.clone();
     wait_until("question before closing", cx, || live.has_a_dialog(&asking)).await;
     assert!(unsafe { IsWindow(Some(live.win32)) }.as_bool());
-    cx.background_executor()
-        .timer(LONG_ENOUGH_TO_TAKE_ITS_PLACE)
-        .await;
     wait_until("question in front", cx, || live.is_in_front()).await;
+    cx.background_executor().timer(LONG_ENOUGH_TO_SETTLE).await;
     for key in [VK_TAB, VK_RETURN] {
         press(key);
     }

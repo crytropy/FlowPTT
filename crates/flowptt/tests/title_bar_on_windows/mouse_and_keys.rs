@@ -22,9 +22,11 @@ use crate::real_input::{
 use crate::test_window::{Dialog, TestWindow, wait_until};
 
 const LONG_ENOUGH_TO_SNAP: Duration = Duration::from_millis(1200);
-const LONG_ENOUGH_IN_FRONT_FOR_WINDOWS_TO_NOTICE: Duration = Duration::from_millis(1500);
+const LONG_ENOUGH_FOR_SNAP_TO_SETTLE: Duration = Duration::from_millis(200);
+const SNAP_POLL: Duration = Duration::from_millis(10);
+const LONG_ENOUGH_IN_FRONT_FOR_WINDOWS_TO_NOTICE: Duration = Duration::from_millis(300);
 const LONG_ENOUGH_TO_SETTLE_IN_FRONT: Duration = Duration::from_secs(20);
-const LONG_ENOUGH_FOR_THE_MOUSE_MOVE_TO_ARRIVE: Duration = Duration::from_millis(500);
+const LONG_ENOUGH_FOR_THE_MOUSE_MOVE_TO_ARRIVE: Duration = Duration::from_millis(150);
 const LEFT_PADDING_OF_THE_TITLE: f32 = 12.0;
 const BESIDE_THE_MOUSE: f32 = 16.0;
 const MAXIMIZE_IN_THE_SYSTEM_MENU: VIRTUAL_KEY = VIRTUAL_KEY(b'X' as u16);
@@ -371,6 +373,25 @@ async fn settle_in_front(window: &TestWindow, cx: &mut AsyncApp) {
     }
 }
 
+async fn wait_for_snap(window: &TestWindow, before: &str, cx: &mut AsyncApp) -> String {
+    let deadline = Instant::now() + LONG_ENOUGH_TO_SNAP;
+    let mut current = window.placement();
+    while current == before && Instant::now() < deadline {
+        cx.background_executor().timer(SNAP_POLL).await;
+        current = window.placement();
+    }
+    let mut settled_since = Instant::now();
+    while settled_since.elapsed() < LONG_ENOUGH_FOR_SNAP_TO_SETTLE && Instant::now() < deadline {
+        cx.background_executor().timer(SNAP_POLL).await;
+        let next = window.placement();
+        if next != current {
+            current = next;
+            settled_since = Instant::now();
+        }
+    }
+    current
+}
+
 async fn placements_after(
     arrows: &[VIRTUAL_KEY],
     options: WindowOptions,
@@ -381,9 +402,9 @@ async fn placements_after(
     settle_in_front(&window, cx).await;
     let mut placements = vec![window.placement()];
     for arrow in arrows {
+        let before = placements.last().unwrap().clone();
         press_with_the_windows_key(*arrow);
-        cx.background_executor().timer(LONG_ENOUGH_TO_SNAP).await;
-        placements.push(window.placement());
+        placements.push(wait_for_snap(&window, &before, cx).await);
         if !window.is_in_front() && !is_minimized(&window) {
             settle_in_front(&window, cx).await;
         }
