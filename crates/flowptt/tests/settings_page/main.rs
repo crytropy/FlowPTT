@@ -127,7 +127,9 @@ impl<'a> Program<'a> {
         self.draw();
         let button = self.cx.debug_bounds(button).expect("a button");
         self.cx.simulate_click(button.center(), Modifiers::none());
-        std::thread::sleep(std::time::Duration::from_millis(400));
+        self.cx
+            .executor()
+            .advance_clock(std::time::Duration::from_millis(400));
         self.draw();
     }
 

@@ -632,7 +632,10 @@ fn enter_removes_a_site_only_after_moving_to_that_button(cx: &mut TestAppContext
         for key in keys {
             program.cx.update(|window, cx| window.press(key, cx));
         }
-        std::thread::sleep(std::time::Duration::from_millis(400));
+        program
+            .cx
+            .executor()
+            .advance_clock(std::time::Duration::from_millis(400));
         program.draw();
         let is_open = program
             .cx

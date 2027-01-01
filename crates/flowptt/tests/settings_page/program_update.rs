@@ -49,7 +49,9 @@ impl Program<'_> {
 
     fn close_the_page(&mut self) {
         self.press("escape");
-        std::thread::sleep(std::time::Duration::from_millis(400));
+        self.cx
+            .executor()
+            .advance_clock(std::time::Duration::from_millis(400));
         self.draw();
         assert!(!self.dialogs_open());
     }
