@@ -4,6 +4,12 @@ cd "$(dirname "${BASH_SOURCE[0]}")/.."
 
 windows_target=x86_64-pc-windows-msvc
 
+mode="${1:-all}"
+case "$mode" in
+  all|--workspace|--screenshots) ;;
+  *) echo "::error::usage: scripts/check.sh [--workspace|--screenshots]"; exit 1 ;;
+esac
+
 step() { printf '\n== %s\n' "$1"; }
 fail() {
   echo "::error::$1"
@@ -37,6 +43,7 @@ windows_features() {
   cargo tree --locked --target "$windows_target" --prefix none -f '{p} [{f}]' "$@" | grep '^gpui'
 }
 
+if [[ "$mode" != --screenshots ]]; then
 step 'Format'
 cargo fmt --all --check
 
@@ -131,33 +138,54 @@ features=$(published_build_switch --workspace --features flowptt/screenshot,flow
 if grep published-build <<< "$features"; then
   fail 'published-build is for release.yml only (docs/adr/0017-the-program-replaces-its-own-exe-when-it-ends.md)'
 fi
+fi
 
-clippy_everything() {
+clippy_workspace() {
   cargo clippy --locked --workspace --all-targets "$@" -- -D warnings
   cargo clippy --locked -p bbs-net --all-targets --features cli "$@" -- -D warnings
   cargo clippy --locked -p bbs-net --lib --bins --features replay "$@" -- -D warnings
-  cargo clippy --locked -p flowptt --all-targets --features screenshot "$@" -- -D warnings
   cargo clippy --locked -p flowptt --lib --bins --features performance "$@" -- -D warnings
   cargo clippy --locked -p flowptt --lib --bins --features published-build "$@" -- -D warnings
+}
+
+clippy_screenshots() {
+  cargo clippy --locked -p flowptt --all-targets --features screenshot "$@" -- -D warnings
   cargo clippy --locked -p flowptt --all-targets --features screenshot,published-build "$@" -- -D warnings
 }
 
+clippy_selected() {
+  case "$mode" in
+    --workspace) clippy_workspace "$@" ;;
+    --screenshots) clippy_screenshots "$@" ;;
+    all)
+      clippy_workspace "$@"
+      clippy_screenshots "$@"
+      ;;
+  esac
+}
+
 step 'Clippy'
-clippy_everything
+clippy_selected
 
 if [[ $(rustc -vV) != *"host: $windows_target"* ]]; then
   step 'Clippy on the Windows code'
   RC_x86_64_pc_windows_msvc="$PWD/scripts/empty-resource-compiler.sh" \
     CC_x86_64_pc_windows_msvc="$PWD/scripts/empty-c-compiler.sh" \
     AR_x86_64_pc_windows_msvc="$PWD/scripts/empty-c-compiler.sh" \
-    clippy_everything --target "$windows_target"
+    clippy_selected --target "$windows_target"
 fi
 
-step 'Test the published build first, so target ends up with a development build'
-cargo test-published-build
+if [[ "$mode" != --workspace ]]; then
+  step 'Test the published build first, so target ends up with a development build'
+  cargo test-published-build
+fi
 
 step 'Test'
-cargo test --locked --workspace
-cargo test-screenshots
+if [[ "$mode" != --screenshots ]]; then
+  cargo test --locked --workspace
+fi
+if [[ "$mode" != --workspace ]]; then
+  cargo test-screenshots
+fi
 
 step 'All checks passed'
