@@ -25,7 +25,7 @@ use crate::{
 };
 
 mod appearance;
-mod controls;
+pub(crate) mod controls;
 mod grid_preview;
 mod live_mode;
 mod pictures;
@@ -165,8 +165,11 @@ impl SettingsAccess {
                 .rounded(px(12.0))
                 .on_ok(|_, _, _| false)
                 .on_cancel(move |_, window, cx| {
-                    let asks_with_a_key = window.last_input_was_keyboard();
-                    !(asks_with_a_key && editing.update(cx, |page, cx| page.step_back(window, cx)))
+                    !editing.update(cx, |page, cx| {
+                        window.last_input_was_keyboard()
+                            && page.last_key_was_escape
+                            && page.step_back(window, cx)
+                    })
                 })
                 .child(div().h(px(height - TITLE_AND_PADDING)).child(page.clone()))
         });
@@ -185,6 +188,8 @@ struct SettingsPage {
     access: SettingsAccess,
     shown: FirstShown,
     scrolled: ScrollHandle,
+    last_key_was_escape: bool,
+    _sees_every_key: Subscription,
     _follows_the_settings: Subscription,
     _follows_the_update: Subscription,
 }
@@ -220,8 +225,14 @@ impl SettingsPage {
             });
         })
         .detach();
+        let this = cx.weak_entity();
         let seconds = store.read(cx).settings().live.seconds_between_updates;
         Self {
+            _sees_every_key: cx.intercept_keystrokes(move |event, _, cx| {
+                let is_escape = event.keystroke.key == "escape";
+                let _ = this.update(cx, |page, _| page.last_key_was_escape = is_escape);
+            }),
+            last_key_was_escape: false,
             preview: cx.new(|cx| GridPreview::of(grid, cx)),
             seconds: live_mode::seconds_input(seconds, window, cx),
             sites: cx.new(|cx| SiteList::new(store.clone(), passwords, connect_to, cx)),
@@ -271,6 +282,7 @@ impl SettingsPage {
                 button.tooltip(page.name())
             };
             div()
+                .flex_shrink_0()
                 .when(page == FirstShown::Shortcuts, |place| {
                     place
                         .mt_1()
@@ -281,7 +293,10 @@ impl SettingsPage {
                 .child(button)
         });
         div()
+            .id("pages")
             .key_context(KEY_CONTEXT)
+            .h_full()
+            .overflow_y_scroll()
             .flex_shrink_0()
             .when(has_room_for_names, |sidebar| sidebar.w(px(160.0)))
             .pr_3()

@@ -66,6 +66,14 @@ impl PictureSettings {
             Section::Comments => self.comments,
         }
     }
+
+    pub fn set_size_in(&mut self, section: Section, size: PictureSize) {
+        match section {
+            Section::Body => self.body = size,
+            Section::Signature => self.signature = size,
+            Section::Comments => self.comments = size,
+        }
+    }
 }
 
 pub const SECONDS_BETWEEN_UPDATES: RangeInclusive<u16> = 1..=60;

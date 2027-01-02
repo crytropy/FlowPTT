@@ -4,6 +4,7 @@ use gpui::{
     prelude::FluentBuilder,
 };
 use gpui_kit::assets::IconName as AssetIconName;
+use gpui_kit::base::actions::Confirm;
 use gpui_kit::component::{
     ActiveTheme, Disableable, Icon, Sizable,
     alert::Alert,
@@ -85,9 +86,8 @@ impl SiteForm {
         let account = filled_in_with(typed_account, window, cx);
         let subscriptions = [&address, &password, &account].map(|input| {
             cx.subscribe_in(input, window, |this, _, event, _, cx| match event {
-                InputEvent::PressEnter { .. } => this.save(cx),
                 InputEvent::Change => this.show_error(None, cx),
-                InputEvent::Blur | InputEvent::Focus => {}
+                InputEvent::PressEnter { .. } | InputEvent::Blur | InputEvent::Focus => {}
             })
         });
         address.update(cx, |address, cx| address.focus(window, cx));
@@ -210,13 +210,14 @@ impl SiteForm {
         let connection = segments(
             "連線方式",
             ConnectionKind::ALL.map(|kind| Choice {
+                value: kind,
                 name: kind.name(),
                 accessible_name: kind.name().into(),
                 is_chosen: kind == self.connection,
             }),
-            move |index, cx| {
+            move |kind, cx| {
                 kinds.update(cx, |form, cx| {
-                    form.connection = ConnectionKind::ALL[index];
+                    form.connection = kind;
                     form.show_error(None, cx);
                 });
             },
@@ -225,13 +226,14 @@ impl SiteForm {
         let encoding = segments(
             "編碼",
             Encoding::ALL.map(|encoding| Choice {
+                value: encoding,
                 name: encoding.name(),
                 accessible_name: encoding.name().into(),
                 is_chosen: encoding == self.encoding,
             }),
-            move |index, cx| {
+            move |encoding, cx| {
                 encodings.update(cx, |form, cx| {
-                    form.encoding = Encoding::ALL[index];
+                    form.encoding = encoding;
                     form.show_error(None, cx);
                 });
             },
@@ -358,7 +360,9 @@ impl Render for SiteForm {
             .aria_label("帳號")
             .font_family(mono);
         div()
+            .id("site-page")
             .size_full()
+            .overflow_y_scroll()
             .flex()
             .flex_col()
             .gap_3()
@@ -367,23 +371,25 @@ impl Render for SiteForm {
                 div()
                     .id("site-form")
                     .flex_1()
-                    .min_h_0()
+                    .min_h_24()
                     .overflow_y_scroll()
+                    .on_action(cx.listener(|this, _: &Confirm, _, cx| this.save(cx)))
                     .flex()
                     .flex_col()
                     .gap_3()
                     .child(labeled("位址", address))
                     .child(self.connection_and_encoding(cx))
                     .child(labeled("帳號", account))
-                    .child(self.password_and_login(cx))
-                    .when_some(self.error, |form, error| {
-                        form.child(
-                            div()
-                                .debug_selector(|| FORM_ERROR.to_owned())
-                                .child(Alert::error("site-form-alert", error).small()),
-                        )
-                    }),
+                    .child(self.password_and_login(cx)),
             )
+            .when_some(self.error, |form, error| {
+                form.child(
+                    div()
+                        .flex_shrink_0()
+                        .debug_selector(|| FORM_ERROR.to_owned())
+                        .child(Alert::error("site-form-alert", error).small()),
+                )
+            })
             .child(self.buttons(cx))
     }
 }

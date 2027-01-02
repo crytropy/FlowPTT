@@ -44,7 +44,7 @@ impl SettingsPage {
 }
 
 fn row((what, alternatives): Shortcut, cx: &App) -> Row {
-    let selector = format!("{what}: {}", alternatives.join("／"));
+    let selector = format!("{what}: {}", alternatives.join(" 或 "));
     Row::new(what).control(
         div()
             .debug_selector(|| selector)

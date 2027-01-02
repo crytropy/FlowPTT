@@ -15,6 +15,7 @@ use gpui_kit::component::{
 use crate::{
     dialog_buttons::KEY_CONTEXT,
     passwords::{Passwords, SavedPassword},
+    settings_page::controls::group_title,
     settings_store::SettingsStore,
     site::Site,
     site_changes::remove_site,
@@ -29,8 +30,6 @@ pub const KEEP_BUTTON: &str = "keep-site";
 pub const PASSWORD_STAYS: &str = "password-stays";
 pub const LAST_SITE: &str = "last-site";
 pub const REMOVAL_ERROR: &str = "site-removal-error";
-
-const UNREADABLE: &str = "讀不到存的密碼";
 
 pub type ConnectTo = Rc<dyn Fn(Site, &mut Window, &mut App)>;
 
@@ -248,7 +247,7 @@ impl SiteList {
             .child(
                 div()
                     .flex_1()
-                    .min_w_40()
+                    .min_w_32()
                     .flex()
                     .flex_col()
                     .gap_1()
@@ -289,8 +288,10 @@ impl SiteList {
                 this.begin(SiteTask::Add, window, cx);
             }));
         div()
+            .id("site-list")
             .key_context(KEY_CONTEXT)
             .size_full()
+            .overflow_y_scroll()
             .flex()
             .flex_col()
             .gap_3()
@@ -300,18 +301,13 @@ impl SiteList {
                     .flex_shrink_0()
                     .items_center()
                     .justify_between()
-                    .child(
-                        div()
-                            .text_sm()
-                            .font_weight(gpui::FontWeight::SEMIBOLD)
-                            .child("站台"),
-                    )
+                    .child(group_title("站台"))
                     .child(add),
             )
             .child(
                 div()
                     .id("sites")
-                    .min_h_0()
+                    .min_h_16()
                     .overflow_y_scroll()
                     .border_1()
                     .border_color(cx.theme().border)
@@ -359,7 +355,7 @@ impl SiteList {
                     .child(
                         div()
                             .flex_1()
-                            .min_w_48()
+                            .min_w_32()
                             .flex()
                             .child(div().flex_shrink_0().child("確定刪除\u{a0}"))
                             .child(
@@ -371,6 +367,7 @@ impl SiteList {
                             )
                             .child("？"),
                     )
+                    .child(div().flex().flex_shrink_0().gap_2()
                     .child(
                         Button::new(KEEP_BUTTON)
                             .small()
@@ -389,7 +386,8 @@ impl SiteList {
                             .text_color(theme.background)
                             .label("刪除")
                             .on_click(cx.listener(|this, _, window, cx| this.remove(window, cx))),
-                    ),
+                    )
+),
             )
             .when(password_stays, |bar| {
                 bar.child(note(
@@ -427,7 +425,7 @@ fn facts(
     let (told, color) = match password {
         SavedPassword::Present => ("已存密碼", theme.muted_foreground),
         SavedPassword::Missing => ("無密碼", theme.muted_foreground),
-        SavedPassword::Unreadable => (UNREADABLE, theme.danger),
+        SavedPassword::Unreadable => ("讀不到存的密碼", theme.danger),
     };
     let facts: Vec<_> = is_default
         .then_some(("預設", theme.blue))
@@ -444,6 +442,7 @@ fn facts(
         .collect::<Vec<_>>()
         .join(" · ");
     let last = facts.len() - 1;
+    let is_unreadable = password == SavedPassword::Unreadable;
     div()
         .debug_selector(move || selector)
         .flex()
@@ -457,7 +456,7 @@ fn facts(
                 .gap_1()
                 .child(
                     div()
-                        .when(fact == UNREADABLE, |fact| {
+                        .when(is_unreadable && index == last, |fact| {
                             fact.debug_selector(|| UNREADABLE_PASSWORD.to_owned())
                         })
                         .text_color(color)

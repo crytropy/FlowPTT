@@ -350,17 +350,17 @@ fn the_cursor_of_the_preview_blinks_with_the_one_on_the_grid(cx: &mut TestAppCon
 }
 
 #[gpui::test]
-fn the_shortcuts_page_lists_the_keys_the_program_uses(cx: &mut TestAppContext) {
+fn the_shortcuts_page_names_every_key_beside_what_it_does(cx: &mut TestAppContext) {
     let mut program = Program::start(cx);
     program.open_settings();
     program.click("快捷鍵");
     for (what, keys) in [
         ("進出實況模式", "Ctrl+Shift+L"),
-        ("複製選取的文字", "Ctrl+Shift+C／Ctrl+Insert"),
-        ("貼上", "Ctrl+Shift+V／Shift+Insert"),
-        ("往下翻頁", "Space／PgDn／→"),
+        ("複製選取的文字", "Ctrl+Shift+C 或 Ctrl+Insert"),
+        ("貼上", "Ctrl+Shift+V 或 Shift+Insert"),
+        ("往下翻頁", "Space 或 PgDn 或 →"),
         ("往上翻頁", "PgUp"),
-        ("逐行捲動", "↑／↓"),
+        ("逐行捲動", "↑ 或 ↓"),
         ("關閉放大的圖片", "Esc"),
     ] {
         let row = format!("{what}: {keys}").leak();

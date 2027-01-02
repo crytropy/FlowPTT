@@ -15,7 +15,7 @@ use crate::settings::Settings;
 
 pub(super) struct Row {
     title: SharedString,
-    description: Option<&'static str>,
+    description: Option<SharedString>,
     control: Option<AnyElement>,
 }
 
@@ -28,8 +28,8 @@ impl Row {
         }
     }
 
-    pub fn description(mut self, description: &'static str) -> Self {
-        self.description = Some(description);
+    pub fn description(mut self, description: impl Into<SharedString>) -> Self {
+        self.description = Some(description.into());
         self
     }
 

@@ -8,7 +8,8 @@ use gpui_kit::component::ActiveTheme;
 const INSET: f32 = 2.0;
 const CHOSEN_TINT: f32 = 0.14;
 
-pub(crate) struct Choice {
+pub(crate) struct Choice<T> {
+    pub value: T,
     pub name: &'static str,
     pub accessible_name: SharedString,
     pub is_chosen: bool,
@@ -40,14 +41,14 @@ pub(crate) fn choice_button(
         .text_sm()
 }
 
-pub(crate) fn segments(
+pub(crate) fn segments<T: Copy + 'static>(
     title: &'static str,
-    choices: impl IntoIterator<Item = Choice>,
-    choose: impl Fn(usize, &mut App) + Clone + 'static,
+    choices: impl IntoIterator<Item = Choice<T>>,
+    choose: impl Fn(T, &mut App) + Clone + 'static,
     cx: &App,
 ) -> RadioGroup {
     let theme = cx.theme();
-    let buttons = choices.into_iter().enumerate().map(|(index, choice)| {
+    let buttons = choices.into_iter().map(|choice| {
         let choose = choose.clone();
         let (surface, text) = if choice.is_chosen {
             (theme.foreground.opacity(CHOSEN_TINT), theme.foreground)
@@ -56,7 +57,7 @@ pub(crate) fn segments(
         };
         let (hovered, ring) = (theme.foreground, theme.ring);
         choice_button(choice.accessible_name, choice.is_chosen, move |cx| {
-            choose(index, cx);
+            choose(choice.value, cx);
         })
         .flex_1()
         .h_7()

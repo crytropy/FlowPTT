@@ -55,6 +55,10 @@ impl Program<'_> {
 
     fn close_settings(&mut self) {
         self.press("escape");
+        self.wait_until_closed();
+    }
+
+    fn wait_until_closed(&mut self) {
         self.cx
             .executor()
             .advance_clock(std::time::Duration::from_millis(400));
@@ -363,18 +367,56 @@ fn adding_and_changing_a_site_happen_in_the_same_dialog(cx: &mut TestAppContext)
 }
 
 #[gpui::test]
-fn the_whole_form_fits_above_its_buttons_even_with_an_error(cx: &mut TestAppContext) {
+fn why_a_site_was_not_saved_is_in_sight_above_the_buttons(cx: &mut TestAppContext) {
+    let mut program = Program::start(cx);
+    for (width, height) in [(1000.0, 800.0), (360.0, 600.0), (640.0, 400.0)] {
+        program.cx.simulate_resize(size(px(width), px(height)));
+        program.open_sites();
+        program.click(&format!("編輯 {PTT}"));
+        program.type_into(ADDRESS_FIELD, "wss://");
+        program.click_on(SAVE_BUTTON);
+        assert!(program.shows(FORM_ERROR));
+        let error = program.cx.debug_bounds(FORM_ERROR).unwrap();
+        let (save, switch) = program.cx.update(|window, _| {
+            let bounds = |id| window.find(id).bounds();
+            (bounds(SAVE_BUTTON), bounds(AUTO_LOGIN_BOX))
+        });
+        assert!(error.bottom() <= save.top(), "{error:?} {save:?}");
+        if height > 700.0 {
+            assert!(switch.bottom() <= error.top(), "{switch:?} {error:?}");
+        }
+        program.press("escape");
+        program.close_settings();
+    }
+}
+
+#[gpui::test]
+fn every_page_can_be_reached_in_a_short_window(cx: &mut TestAppContext) {
+    let mut program = Program::start(cx);
+    program.cx.simulate_resize(size(px(640.0), px(300.0)));
+    program.open_settings();
+    let sidebar = program.cx.update(|window, _| {
+        let first = window.try_find_by_label("外觀").unwrap();
+        first.bounds().center()
+    });
+    program.cx.simulate_event(ScrollEvent {
+        position: sidebar,
+        delta: ScrollDelta::Pixels(point(px(0.0), px(-400.0))),
+        ..ScrollEvent::default()
+    });
+    program.click("快捷鍵");
+    assert!(program.shows("往上翻頁: PgUp"));
+}
+
+#[gpui::test]
+fn enter_saves_from_a_choice_as_well_as_from_a_field(cx: &mut TestAppContext) {
     let mut program = Program::start(cx);
     program.open_sites();
     program.click(&format!("編輯 {PTT}"));
-    program.click_on(SAVE_PASSWORD_BOX);
-    program.click_on(SAVE_BUTTON);
-    assert!(program.shows(FORM_ERROR));
-    let error = program.cx.debug_bounds(FORM_ERROR).unwrap();
-    let save = program
-        .cx
-        .update(|window, _| window.find(SAVE_BUTTON).bounds());
-    assert!(error.bottom() <= save.top(), "{error:?} {save:?}");
+    program.click("UTF-8");
+    program.press("enter");
+    assert!(!program.has_form());
+    assert_eq!(program.after_a_restart().site().encoding(), Encoding::Utf8);
 }
 
 #[gpui::test]
@@ -398,11 +440,15 @@ fn the_cross_closes_the_settings_even_while_a_site_is_edited(cx: &mut TestAppCon
     program.open_sites();
     program.click(&format!("編輯 {PTT}"));
     program.click("Close");
-    program
-        .cx
-        .executor()
-        .advance_clock(std::time::Duration::from_millis(400));
-    assert_eq!(program.open_dialogs(), 0);
+    program.wait_until_closed();
+
+    program.open_sites();
+    program.click(&format!("編輯 {PTT}"));
+    for _ in 0..8 {
+        program.press("shift-tab");
+    }
+    program.cx.update(|window, cx| window.press("space", cx));
+    program.wait_until_closed();
 }
 
 #[gpui::test]

@@ -79,7 +79,11 @@ impl SettingsPage {
             .child(group(
                 "更新",
                 [Row::new("更新間隔")
-                    .description("1 到 60 秒，過快可能被站方限速")
+                    .description(format!(
+                        "{} 到 {} 秒，過快可能被站方限速",
+                        SECONDS_BETWEEN_UPDATES.start(),
+                        SECONDS_BETWEEN_UPDATES.end()
+                    ))
                     .control(seconds)],
                 cx,
             ))

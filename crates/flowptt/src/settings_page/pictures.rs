@@ -8,7 +8,6 @@ use crate::{
     long_page::Section,
     picture_size::PictureSize,
     segments::{Choice, segments},
-    settings::{PictureSettings, Settings},
 };
 
 impl SettingsPage {
@@ -65,30 +64,18 @@ impl SettingsPage {
         segments(
             title,
             PictureSize::ALL.map(|size| Choice {
+                value: size,
                 name: picture_size_name(size),
                 accessible_name: format!("{title}: {}", picture_size_name(size)).into(),
                 is_chosen: size == chosen,
             }),
-            move |index, cx| {
+            move |size, cx| {
                 store.update(cx, |store, cx| {
-                    store.change(
-                        |Settings { pictures, .. }| {
-                            *size_mut(pictures, section) = PictureSize::ALL[index];
-                        },
-                        cx,
-                    );
+                    store.change(|settings| settings.pictures.set_size_in(section, size), cx);
                 });
             },
             cx,
         )
-    }
-}
-
-fn size_mut(pictures: &mut PictureSettings, section: Section) -> &mut PictureSize {
-    match section {
-        Section::Body => &mut pictures.body,
-        Section::Signature => &mut pictures.signature,
-        Section::Comments => &mut pictures.comments,
     }
 }
 
