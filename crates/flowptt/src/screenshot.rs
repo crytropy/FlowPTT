@@ -28,7 +28,8 @@ use crate::{
     settings_page::{FirstShown, SettingsAccess},
     settings_store::SettingsStore,
     site::Site,
-    site_form, site_removal, start_up,
+    site_list::SiteTask,
+    start_up,
     titled_window::{self, TITLE_BAR_HEIGHT},
     updates_without_a_network::update_at,
 };
@@ -169,9 +170,11 @@ fn window_content(
     }
     grid_follows(&grid, &store, true, cx);
     if let Some(first_shown) = shot.settings_page {
+        let shown = grid.clone();
         window.defer(cx, move |window, cx| {
             open_dialogs(
                 &store,
+                shown,
                 first_shown,
                 shot.site_dialog,
                 shot.update,
@@ -289,6 +292,7 @@ fn root<V: Render>(
 
 fn open_dialogs(
     store: &Entity<SettingsStore>,
+    grid: Entity<GridView>,
     first_shown: FirstShown,
     site_dialog: Option<SiteDialog>,
     update: Option<UpdateStatus>,
@@ -304,18 +308,14 @@ fn open_dialogs(
         store: store.clone(),
         passwords: cx.new(|_| passwords),
         update: cx.new(|cx| update_or_none(update, cx)),
+        grid,
         connect_to: Some(Rc::new(|_, _, _| {})),
         reopen: Some(Rc::new(|_, _| {})),
     };
-    access.open(first_shown, window, cx);
     match site_dialog {
-        Some(SiteDialog::Form) => {
-            site_form::open(Some(site), store, &access.passwords, window, cx);
-        }
-        Some(SiteDialog::Removal) => {
-            site_removal::ask(site, store, &access.passwords, window, cx);
-        }
-        Some(SiteDialog::List) | None => {}
+        Some(SiteDialog::Form) => access.open_at_a_site(SiteTask::Edit(site), window, cx),
+        Some(SiteDialog::Removal) => access.open_at_a_site(SiteTask::Remove(site), window, cx),
+        Some(SiteDialog::List) | None => access.open(first_shown, window, cx),
     }
 }
 

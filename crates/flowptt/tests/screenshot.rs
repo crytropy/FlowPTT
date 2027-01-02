@@ -895,6 +895,31 @@ fn the_settings_page_covers_the_middle_of_the_grid() {
     assert!(changed > 20_000, "only {changed} pixels changed");
 }
 
+#[test]
+fn the_preview_on_the_settings_page_has_the_colors_of_the_chosen_palette() {
+    let palettes: [(&str, [u8; 4], [u8; 4]); 3] = [
+        ("pcman", [0, 0, 0x80, 255], [0, 0xff, 0xff, 255]),
+        ("vga", [0, 0, 0xaa, 255], [0x55, 0xff, 0xff, 255]),
+        ("campbell", [0, 0x37, 0xda, 255], [0x61, 0xd6, 0xd6, 255]),
+    ];
+    let window = resized("960x720", "1", 12, 27);
+    for (name, title, link) in palettes {
+        let settings = file_for_the_test(
+            &format!("preview-{name}.toml"),
+            &format!("palette = \"{name}\"\n"),
+        );
+        let page = take_screenshot(&window, &["--settings", &settings, "--settings-page"]);
+        let pixels_of = |color: [u8; 4]| {
+            (310..810)
+                .flat_map(|x| (140..225).map(move |y| (x, y)))
+                .filter(|(x, y)| page.image.get_pixel(*x, *y).0 == color)
+                .count()
+        };
+        assert!(pixels_of(title) > 5_000, "title in {name}");
+        assert!(pixels_of(link) > 100, "link in {name}");
+    }
+}
+
 const LIVE_ROWS: [&str; 7] = [
     "\x1b[1;37m推 \x1b[33msomebody\x1b[m\x1b[33m: 石頭 總之先自拍\x1b[m\x1b[68G12/30 16:36",
     "\x1b[1;31m噓 \x1b[33manotherone\x1b[m\x1b[33m: 這段很長的推文會照視窗的寬度折成好幾列★α\x1b[m\x1b[68G12/30 16:37",

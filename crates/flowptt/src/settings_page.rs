@@ -1,39 +1,38 @@
 use std::rc::Rc;
 
 use gpui::{
-    App, AppContext, Context, Entity, InteractiveElement, IntoElement, ParentElement, Render,
-    SharedString, Styled, Subscription, TextSystem, Window, div, prelude::FluentBuilder, px,
+    AnyElement, App, AppContext, Context, Entity, InteractiveElement, IntoElement, ParentElement,
+    Pixels, Render, ScrollHandle, SharedString, StatefulInteractiveElement, Styled, Subscription,
+    Window, div, prelude::FluentBuilder, px,
 };
 use gpui_kit::assets::IconName as AssetIconName;
 use gpui_kit::component::{
-    Disableable, Icon, Sizable, WindowExt,
+    ActiveTheme, Icon, Selectable, Sizable, WindowExt,
     alert::Alert,
     button::{Button, ButtonVariants},
-    label::Label,
-    setting::{
-        NumberFieldOptions, SelectIndex, SettingField, SettingGroup, SettingItem, SettingPage,
-        Settings as SettingsView,
-    },
+    input::InputState,
+    scroll::ScrollableElement,
 };
-
-use semver::Version;
 
 use crate::{
-    bundled_font,
-    exe_swap::{NotSwapped, WhyNotSwapped},
+    dialog_buttons::{KEY_CONTEXT, let_enter_press_the_focused_one},
     font_choices::InstalledFonts,
-    long_page::Section,
-    palette::Palette,
+    grid_view::GridView,
     passwords::Passwords,
-    picture_size::PictureSize,
-    program_update::{
-        CheckFailed, DownloadFailed, NoAnswer, ProgramUpdate, Unsupported, UpdateStatus,
-    },
-    settings::{FontSettings, SECONDS_BETWEEN_UPDATES, Settings},
+    program_update::ProgramUpdate,
     settings_store::{BROKEN_FILE, Problem, SettingsStore},
-    site_list::{ConnectTo, SiteList},
-    this_build,
+    site_list::{ConnectTo, SiteList, SiteTask},
 };
+
+mod appearance;
+pub(crate) mod controls;
+mod grid_preview;
+mod live_mode;
+mod pictures;
+mod program_update;
+mod shortcuts;
+
+use grid_preview::GridPreview;
 
 pub const SETTINGS_BUTTON: &str = "settings";
 pub const CHECK_FOR_UPDATES_BUTTON: &str = "check-for-updates";
@@ -41,14 +40,15 @@ pub const RELEASES_LINK: &str = "releases";
 pub const UPDATE_FROM_SETTINGS_BUTTON: &str = "update-and-reopen-from-settings";
 pub const RELEASE_NOTES_LINK: &str = "release-notes";
 pub const PROBLEM: &str = "settings-problem";
+pub const PREVIEW: &str = "grid-preview";
+pub const PREVIEW_CURSOR: &str = "grid-preview-cursor";
 
-const RELEASES: &str = concat!(env!("CARGO_PKG_REPOSITORY"), "/releases");
-const WHAT_GITHUB_SEES: &str = "開程式時和之後每 24 小時，向 GitHub Releases 檢查並下載新版，結束程式時換上。GitHub 看得到你的 IP 和檢查的時間。";
-const WIDTH: f32 = 720.0;
-const SHORTEST: f32 = 120.0;
-const TALLEST: f32 = 460.0;
-const SPACE_AROUND: f32 = 200.0;
-const FOLLOWS_THE_WINDOW: &str = "window";
+const WIDTH: f32 = 744.0;
+const TALLEST: f32 = 528.0;
+const SPACE_ABOVE_AND_BELOW: f32 = 40.0;
+const TITLE_AND_PADDING: f32 = 64.0;
+const ROOM_FOR_THE_SCROLLBAR: Pixels = px(12.0);
+const NARROWEST_WITH_PAGE_NAMES: f32 = 560.0;
 const FONT_SIZES: [u16; 12] = [12, 14, 16, 18, 20, 22, 24, 28, 32, 36, 40, 48];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -58,6 +58,40 @@ pub enum FirstShown {
     Pictures,
     LiveMode,
     ProgramUpdate,
+    Shortcuts,
+}
+
+impl FirstShown {
+    const ALL: [Self; 6] = [
+        Self::Appearance,
+        Self::Sites,
+        Self::Pictures,
+        Self::LiveMode,
+        Self::ProgramUpdate,
+        Self::Shortcuts,
+    ];
+
+    fn name(self) -> &'static str {
+        match self {
+            Self::Appearance => "外觀",
+            Self::Sites => "連線",
+            Self::Pictures => "圖片",
+            Self::LiveMode => "實況模式",
+            Self::ProgramUpdate => "程式更新",
+            Self::Shortcuts => "快捷鍵",
+        }
+    }
+
+    fn icon(self) -> AssetIconName {
+        match self {
+            Self::Appearance => AssetIconName::Palette,
+            Self::Sites => AssetIconName::Globe,
+            Self::Pictures => AssetIconName::Image,
+            Self::LiveMode => AssetIconName::Radio,
+            Self::ProgramUpdate => AssetIconName::RefreshCw,
+            Self::Shortcuts => AssetIconName::Keyboard,
+        }
+    }
 }
 
 pub type Reopen = Rc<dyn Fn(&mut Window, &mut App)>;
@@ -67,6 +101,7 @@ pub struct SettingsAccess {
     pub store: Entity<SettingsStore>,
     pub passwords: Entity<Passwords>,
     pub update: Entity<ProgramUpdate>,
+    pub grid: Entity<GridView>,
     pub connect_to: Option<ConnectTo>,
     pub reopen: Option<Reopen>,
 }
@@ -98,16 +133,47 @@ impl SettingsAccess {
     }
 
     pub fn open(&self, first_shown: FirstShown, window: &mut Window, cx: &mut App) {
-        let page = cx.new(|cx| SettingsPage::new(self, first_shown, cx));
+        self.open_page(first_shown, window, cx);
+    }
+
+    pub fn open_at_a_site(&self, task: SiteTask, window: &mut Window, cx: &mut App) {
+        let sites = self
+            .open_page(FirstShown::Sites, window, cx)
+            .read(cx)
+            .sites
+            .clone();
+        sites.update(cx, |sites, cx| sites.begin(task, window, cx));
+    }
+
+    fn open_page(
+        &self,
+        first_shown: FirstShown,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> Entity<SettingsPage> {
+        let_enter_press_the_focused_one(cx);
+        let page = cx.new(|cx| SettingsPage::new(self, first_shown, window, cx));
+        let opened = page.clone();
         window.open_dialog(cx, move |dialog, window, _| {
-            let height =
-                (f32::from(window.viewport_size().height) - SPACE_AROUND).clamp(SHORTEST, TALLEST);
+            let editing = page.clone();
+            let room = f32::from(window.viewport_size().height);
+            let height = (room - 2.0 * SPACE_ABOVE_AND_BELOW).clamp(TITLE_AND_PADDING, TALLEST);
             dialog
                 .title("設定")
                 .w(px(WIDTH))
+                .margin_top(px((room - height) / 2.0))
+                .rounded(px(12.0))
                 .on_ok(|_, _, _| false)
-                .child(div().h(px(height)).child(page.clone()))
+                .on_cancel(move |_, window, cx| {
+                    !editing.update(cx, |page, cx| {
+                        window.last_input_was_keyboard()
+                            && page.last_key_was_escape
+                            && page.step_back(window, cx)
+                    })
+                })
+                .child(div().h(px(height - TITLE_AND_PADDING)).child(page.clone()))
         });
+        opened
     }
 }
 
@@ -115,20 +181,31 @@ struct SettingsPage {
     store: Entity<SettingsStore>,
     installed_fonts: Option<InstalledFonts>,
     font_families: Vec<String>,
+    preview: Entity<GridPreview>,
+    seconds: Entity<InputState>,
     sites: Entity<SiteList>,
     update: Entity<ProgramUpdate>,
     access: SettingsAccess,
-    first_shown: FirstShown,
+    shown: FirstShown,
+    scrolled: ScrollHandle,
+    last_key_was_escape: bool,
+    _sees_every_key: Subscription,
     _follows_the_settings: Subscription,
     _follows_the_update: Subscription,
 }
 
 impl SettingsPage {
-    fn new(access: &SettingsAccess, first_shown: FirstShown, cx: &mut Context<Self>) -> Self {
+    fn new(
+        access: &SettingsAccess,
+        shown: FirstShown,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
         let SettingsAccess {
             store,
             passwords,
             update,
+            grid,
             connect_to,
             ..
         } = access.clone();
@@ -148,402 +225,149 @@ impl SettingsPage {
             });
         })
         .detach();
+        let this = cx.weak_entity();
+        let seconds = store.read(cx).settings().live.seconds_between_updates;
         Self {
+            _sees_every_key: cx.intercept_keystrokes(move |event, _, cx| {
+                let is_escape = event.keystroke.key == "escape";
+                let _ = this.update(cx, |page, _| page.last_key_was_escape = is_escape);
+            }),
+            last_key_was_escape: false,
+            preview: cx.new(|cx| GridPreview::of(grid, cx)),
+            seconds: live_mode::seconds_input(seconds, window, cx),
             sites: cx.new(|cx| SiteList::new(store.clone(), passwords, connect_to, cx)),
-            _follows_the_settings: cx.observe(&store, |_, _, cx| cx.notify()),
+            _follows_the_settings: cx.observe_in(&store, window, |page, _, window, cx| {
+                page.show_the_saved_seconds(window, cx);
+                cx.notify();
+            }),
             _follows_the_update: cx.observe(&update, |_, _, cx| cx.notify()),
             update,
             access: access.clone(),
             store,
             installed_fonts: None,
             font_families: Vec::new(),
-            first_shown,
+            shown,
+            scrolled: ScrollHandle::new(),
         }
     }
 
-    fn dropdown(
-        &self,
-        options: Vec<(SharedString, SharedString)>,
-        value: fn(&Settings) -> SharedString,
-        choose: fn(&mut Settings, &str),
-    ) -> SettingField<SharedString> {
-        let (shown, changed) = (self.store.clone(), self.store.clone());
-        SettingField::scrollable_dropdown(
-            options,
-            move |cx| value(shown.read(cx).settings()),
-            move |chosen, cx| {
-                changed.update(cx, |store, cx| {
-                    store.change(|settings| choose(settings, &chosen), cx);
-                });
-            },
-        )
-        .default_value(value(&Settings::default()))
+    fn show(&mut self, page: FirstShown, cx: &mut Context<Self>) {
+        self.shown = page;
+        self.scrolled = ScrollHandle::new();
+        self.sites.update(cx, |sites, cx| sites.show_the_list(cx));
+        cx.notify();
     }
 
-    fn appearance(&self, cx: &App) -> SettingPage {
-        let font = self.store.read(cx).settings().font.clone();
-        let blinking = self.switch(
-            |settings| settings.cursor_blinks,
-            |settings, blinks| settings.cursor_blinks = blinks,
-        );
-        SettingPage::new("外觀")
-            .group(
-                SettingGroup::new()
-                    .title("字")
-                    .item(
-                        SettingItem::new(
-                            "字型",
-                            self.dropdown(
-                                self.font_options(&font, cx.text_system()),
-                                |settings| settings.font.family.clone().into(),
-                                |settings, family| settings.font.family = family.to_owned(),
-                            ),
-                        )
-                        .description("只列出全形剛好是半形兩倍寬的字型"),
-                    )
-                    .item(
-                        SettingItem::new(
-                            "字級",
-                            self.dropdown(size_options(&font), shown_size, choose_size),
-                        )
-                        .description("固定字級在視窗放不下時會自動縮小"),
-                    ),
-            )
-            .group(
-                SettingGroup::new()
-                    .title("顏色和游標")
-                    .item(SettingItem::new(
-                        "色盤",
-                        self.dropdown(
-                            Palette::ALL
-                                .map(|palette| {
-                                    (palette_name(palette).into(), palette_name(palette).into())
-                                })
-                                .to_vec(),
-                            |settings| palette_name(settings.palette).into(),
-                            |settings, name| {
-                                let chosen = Palette::ALL
-                                    .into_iter()
-                                    .find(|palette| palette_name(*palette) == name);
-                                settings.palette = chosen.unwrap_or_default();
-                            },
-                        ),
-                    ))
-                    .item(SettingItem::new("游標閃爍", blinking)),
-            )
+    fn step_back(&self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        self.sites
+            .update(cx, |sites, cx| sites.step_back(window, cx))
     }
 
-    fn switch(
-        &self,
-        value: fn(&Settings) -> bool,
-        choose: fn(&mut Settings, bool),
-    ) -> SettingField<bool> {
-        let (shown, changed) = (self.store.clone(), self.store.clone());
-        SettingField::switch(
-            move |cx| value(shown.read(cx).settings()),
-            move |chosen, cx| {
-                changed.update(cx, |store, cx| {
-                    store.change(|settings| choose(settings, chosen), cx);
-                });
-            },
-        )
-        .default_value(value(&Settings::default()))
-    }
-
-    fn pictures(&self) -> SettingPage {
-        let sizes = || {
-            PictureSize::ALL
-                .map(|size| {
-                    (
-                        picture_size_name(size).into(),
-                        picture_size_name(size).into(),
-                    )
+    fn sidebar(&self, has_room_for_names: bool, cx: &mut Context<Self>) -> impl IntoElement {
+        let buttons = FirstShown::ALL.map(|page| {
+            let is_shown = page == self.shown;
+            let button = Button::new(page.name())
+                .ghost()
+                .selected(is_shown)
+                .icon(Icon::new(page.icon()).size_4())
+                .accessibility_label(page.name())
+                .aria_selected(is_shown)
+                .on_click(cx.listener(move |this, _, _, cx| this.show(page, cx)));
+            let button = if has_room_for_names {
+                button
+                    .w_full()
+                    .justify_start()
+                    .child(div().flex_1().text_sm().child(page.name()))
+            } else {
+                button.tooltip(page.name())
+            };
+            div()
+                .flex_shrink_0()
+                .when(page == FirstShown::Shortcuts, |place| {
+                    place
+                        .mt_1()
+                        .pt_2()
+                        .border_t_1()
+                        .border_color(cx.theme().border)
                 })
-                .to_vec()
-        };
-        SettingPage::new("圖片")
-            .group(
-                SettingGroup::new()
-                    .title("文章裡的圖")
-                    .item(SettingItem::new(
-                        "本文",
-                        self.dropdown(
-                            sizes(),
-                            |settings| shown_picture_size(settings, Section::Body),
-                            |settings, name| settings.pictures.body = picture_size_named(name),
-                        ),
-                    ))
-                    .item(SettingItem::new(
-                        "簽名檔",
-                        self.dropdown(
-                            sizes(),
-                            |settings| shown_picture_size(settings, Section::Signature),
-                            |settings, name| {
-                                settings.pictures.signature = picture_size_named(name);
-                            },
-                        ),
-                    ))
-                    .item(SettingItem::new(
-                        "推文",
-                        self.dropdown(
-                            sizes(),
-                            |settings| shown_picture_size(settings, Section::Comments),
-                            |settings, name| {
-                                settings.pictures.comments = picture_size_named(name);
-                            },
-                        ),
-                    )),
-            )
-            .group(
-                SettingGroup::new().title("動畫").item(
-                    SettingItem::new(
-                        "GIF 自動播放",
-                        self.switch(
-                            |settings| settings.pictures.animate,
-                            |settings, animate| settings.pictures.animate = animate,
-                        ),
-                    )
-                    .description("關掉就只顯示第一格"),
-                ),
-            )
-            .group(
-                SettingGroup::new().title("X").item(
-                    SettingItem::new(
-                        "X 貼文預覽",
-                        self.switch(
-                            |settings| settings.pictures.posts_on_x,
-                            |settings, shows| settings.pictures.posts_on_x = shows,
-                        ),
-                    )
-                    .description("內容由 FxTwitter 提供，它會看到你的 IP 和開了哪則貼文"),
-                ),
-            )
-    }
-
-    fn live_mode(&self, cx: &App) -> SettingPage {
-        let font_size = self.store.read(cx).settings().live.font_size;
-        SettingPage::new("實況")
-            .group(SettingGroup::new().title("更新").item(
-                SettingItem::new("更新間隔", self.seconds_between_updates()).description(format!(
-                    "幾秒讀一次，{} 到 {}。讀取太快可能會被站方限速",
-                    SECONDS_BETWEEN_UPDATES.start(),
-                    SECONDS_BETWEEN_UPDATES.end()
-                )),
-            ))
-            .group(
-                SettingGroup::new()
-                    .title("推文清單")
-                    .item(
-                        SettingItem::new(
-                            "字級",
-                            self.dropdown(
-                                fixed_sizes(Some(font_size)),
-                                |settings| settings.live.font_size.to_string().into(),
-                                |settings, size| {
-                                    if let Ok(size) = size.parse() {
-                                        settings.live.font_size = size;
-                                    }
-                                },
-                            ),
-                        )
-                        .description("跟「外觀」的字級分開"),
-                    )
-                    .item(SettingItem::new(
-                        "顯示時間",
-                        self.switch(
-                            |settings| settings.live.shows_times,
-                            |settings, shows| settings.live.shows_times = shows,
-                        ),
-                    )),
-            )
-    }
-
-    fn program_update(&self, cx: &App) -> SettingPage {
-        let update = self.update.read(cx);
-        let version = SettingGroup::new().title("版本").item(SettingItem::new(
-            "目前版本",
-            SettingField::render(|_, _, _| Label::new(format!("v{}", this_build::VERSION))),
-        ));
-        let version = if update.unsupported() == Some(Unsupported::DevelopmentBuild) {
-            version.description("開發版本，不會自己更新")
-        } else {
-            version
-        };
-        let (can_check, checked) = (update.can_check(), self.update.clone());
-        let button = SettingField::render(move |_, _, _| {
-            let checked = checked.clone();
-            Button::new(CHECK_FOR_UPDATES_BUTTON)
-                .small()
-                .label("檢查更新")
-                .disabled(!can_check)
-                .on_click(move |_, _, cx| checked.update(cx, |update, cx| update.check(cx)))
+                .child(button)
         });
-        let automatic = self.switch(
-            |settings| settings.app_update.automatic,
-            |settings, automatic| settings.app_update.automatic = automatic,
-        );
-        let mut newer = SettingGroup::new()
-            .title("新版")
-            .item(SettingItem::new("自動檢查並下載新版", automatic).description(WHAT_GITHUB_SEES))
-            .item(SettingItem::new(
-                update_status(update, self.access.reopen.is_some()),
-                button,
-            ));
-        if let Some(version) = update.waiting() {
-            newer = self.offer(version, newer);
-        }
-        if let Some(NotSwapped { version, why }) = update.not_swapped() {
-            newer = newer.item(
-                SettingItem::new(
-                    format!("這次沒有換上 v{version}：{}", why_it_was_not_swapped(*why)),
-                    SettingField::render(|_, _, _| div()),
-                )
-                .description("下次開程式會再試一次"),
-            );
-        }
-        let failed = matches!(
-            update.status(),
-            UpdateStatus::CheckFailed(_) | UpdateStatus::DownloadFailed(..)
-        );
-        if failed || update.not_swapped().is_some() {
-            newer = newer.item(SettingItem::new(
-                "可以自己下載新版",
-                SettingField::render(|_, _, _| {
-                    Button::new(RELEASES_LINK)
-                        .small()
-                        .link()
-                        .label("GitHub Releases")
-                        .on_click(|_, _, cx| cx.open_url(RELEASES))
-                }),
-            ));
-        }
-        SettingPage::new("程式更新").group(version).group(newer)
+        div()
+            .id("pages")
+            .key_context(KEY_CONTEXT)
+            .h_full()
+            .overflow_y_scroll()
+            .flex_shrink_0()
+            .when(has_room_for_names, |sidebar| sidebar.w(px(160.0)))
+            .pr_3()
+            .border_r_1()
+            .border_color(cx.theme().border)
+            .flex()
+            .flex_col()
+            .gap_1()
+            .children(buttons)
     }
 
-    fn offer(&self, version: &Version, mut newer: SettingGroup) -> SettingGroup {
-        if self.access.reopen.is_some() {
-            let access = self.access.clone();
-            newer = newer.item(
-                SettingItem::new(
-                    "現在就換上新版",
-                    SettingField::render(move |_, _, cx| {
-                        div().children(access.update_button(UPDATE_FROM_SETTINGS_BUTTON, cx))
-                    }),
-                )
-                .description("會關掉程式再重新開啟"),
-            );
-        }
-        let notes = SharedString::from(format!("{RELEASES}/tag/v{version}"));
-        newer.item(SettingItem::new(
-            "這一版改了什麼",
-            SettingField::render(move |_, _, _| {
-                let notes = notes.clone();
-                Button::new(RELEASE_NOTES_LINK)
-                    .small()
-                    .link()
-                    .label("更新說明")
-                    .on_click(move |_, _, cx| cx.open_url(&notes))
-            }),
-        ))
-    }
-
-    fn seconds_between_updates(&self) -> SettingField<f64> {
-        let (shown, changed) = (self.store.clone(), self.store.clone());
-        let seconds = |settings: &Settings| f64::from(settings.live.seconds_between_updates);
-        SettingField::number_input(
-            NumberFieldOptions {
-                min: (*SECONDS_BETWEEN_UPDATES.start()).into(),
-                max: (*SECONDS_BETWEEN_UPDATES.end()).into(),
-                step: 1.0,
-            },
-            move |cx| seconds(shown.read(cx).settings()),
-            move |chosen, cx| {
-                changed.update(cx, |store, cx| {
-                    let chosen = chosen.round() as u16;
-                    store.change(
-                        |settings| settings.live.seconds_between_updates = chosen,
-                        cx,
-                    );
-                });
-            },
-        )
-        .default_value(seconds(&Settings::default()))
-    }
-
-    fn font_options(
-        &self,
-        font: &FontSettings,
-        text_system: &TextSystem,
-    ) -> Vec<(SharedString, SharedString)> {
-        let mut families = vec![bundled_font::FAMILY];
-        families.extend(self.font_families.iter().map(String::as_str));
-        families.push(&font.family);
-        let mut options: Vec<(SharedString, SharedString)> = Vec::new();
-        for family in families {
-            if options.iter().all(|(listed, _)| listed != family) {
-                let name = if family == bundled_font::FAMILY {
-                    "更紗等寬黑體 TC（內附）".into()
-                } else if self.is_known_to_be_missing(family, text_system) {
-                    format!("{family}（沒有安裝，現在用內附的）").into()
-                } else {
-                    SharedString::from(family.to_owned())
-                };
-                options.push((family.to_owned().into(), name));
-            }
-        }
-        options
-    }
-
-    fn is_known_to_be_missing(&self, family: &str, text_system: &TextSystem) -> bool {
-        self.installed_fonts
-            .as_ref()
-            .is_some_and(|installed| !installed.has(family, text_system))
-    }
-
-    fn connection(&self) -> SettingPage {
-        let sites = self.sites.clone();
-        SettingPage::new("連線").group(
-            SettingGroup::new()
-                .title("站台")
-                .item(SettingItem::render(move |_, _, _| sites.clone())),
-        )
+    fn page(&self, cx: &App) -> AnyElement {
+        let page = match self.shown {
+            FirstShown::Appearance => self.appearance(cx),
+            FirstShown::Sites => return self.sites.clone().into_any_element(),
+            FirstShown::Pictures => self.pictures(cx),
+            FirstShown::LiveMode => self.live_mode(cx),
+            FirstShown::ProgramUpdate => self.program_update(cx),
+            FirstShown::Shortcuts => self.shortcuts(cx),
+        };
+        div()
+            .relative()
+            .h_full()
+            .mr(-ROOM_FOR_THE_SCROLLBAR)
+            .child(
+                div()
+                    .id(self.shown.name())
+                    .when(self.shown != FirstShown::LiveMode, |page| {
+                        page.key_context(KEY_CONTEXT)
+                    })
+                    .size_full()
+                    .track_scroll(&self.scrolled)
+                    .overflow_y_scroll()
+                    .pr(ROOM_FOR_THE_SCROLLBAR)
+                    .child(page),
+            )
+            .vertical_scrollbar(&self.scrolled)
+            .into_any_element()
     }
 }
 
 impl Render for SettingsPage {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let problem = self.store.read(cx).problem();
-        let pages = [
-            (FirstShown::Appearance, self.appearance(cx)),
-            (FirstShown::Sites, self.connection()),
-            (FirstShown::Pictures, self.pictures()),
-            (FirstShown::LiveMode, self.live_mode(cx)),
-            (FirstShown::ProgramUpdate, self.program_update(cx)),
-        ];
-        let first_shown = pages.iter().position(|(page, _)| *page == self.first_shown);
+        let has_room_for_names = window.viewport_size().width >= px(NARROWEST_WITH_PAGE_NAMES);
         div()
             .size_full()
             .flex()
             .flex_col()
-            .gap_2()
+            .gap_3()
             .when_some(problem, |page, problem| {
                 page.child(
                     div()
                         .debug_selector(|| PROBLEM.to_owned())
-                        .child(Alert::warning("problem-alert", problem_text(problem))),
+                        .child(Alert::warning("problem-alert", problem_text(problem)).small()),
                 )
             })
             .child(
-                div().flex_1().min_h_0().child(
-                    SettingsView::new("settings-view")
-                        .searchable(false)
-                        .sidebar_width(px(160.0))
-                        .default_selected_index(SelectIndex {
-                            page_ix: first_shown.unwrap_or_default(),
-                            group_ix: None,
-                        })
-                        .pages(pages.map(|(_, page)| page)),
-                ),
+                div()
+                    .flex_1()
+                    .min_h_0()
+                    .flex()
+                    .child(self.sidebar(has_room_for_names, cx))
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .h_full()
+                            .pl_4()
+                            .child(self.page(cx)),
+                    ),
             )
     }
 }
@@ -564,90 +388,6 @@ fn problem_text(problem: Problem) -> String {
     }
 }
 
-fn update_status(update: &ProgramUpdate, swaps_when_it_ends: bool) -> String {
-    match update.unsupported() {
-        Some(Unsupported::DevelopmentBuild) => return "開發版本不支援檢查更新".to_owned(),
-        Some(Unsupported::StartedByAgentOrCi) => {
-            return "由 agent 或 CI 開啟，不支援檢查更新".to_owned();
-        }
-        Some(Unsupported::NowhereToKeep) => {
-            return "找不到放新版的地方，不支援檢查更新".to_owned();
-        }
-        None => {}
-    }
-    match update.status() {
-        UpdateStatus::NotChecked => "尚未檢查".to_owned(),
-        UpdateStatus::Checking => "檢查中…".to_owned(),
-        UpdateStatus::UpToDate => "已是最新版".to_owned(),
-        UpdateStatus::Downloading {
-            version,
-            percent: Some(percent),
-        } => format!("正在下載 v{version}（{percent}%）"),
-        UpdateStatus::Downloading {
-            version,
-            percent: None,
-        } => format!("正在下載 v{version}…"),
-        UpdateStatus::Downloaded(version) if swaps_when_it_ends => {
-            format!("已下載 v{version}，結束程式時換上")
-        }
-        UpdateStatus::Downloaded(version) => {
-            format!("已下載 v{version}，下次開啟連線的 FlowPTT 時換上")
-        }
-        UpdateStatus::AlreadyInPlace(version) => {
-            format!("v{version} 已經換好，下次開程式就是這一版")
-        }
-        UpdateStatus::CannotSwapIn(version) => format!("找到 v{version}，但這次換不上"),
-        UpdateStatus::CheckFailed(why) => format!("檢查失敗：{}", why_the_check_failed(*why)),
-        UpdateStatus::DownloadFailed(version, why) => {
-            format!("下載 v{version} 失敗：{}", why_the_download_failed(*why))
-        }
-    }
-}
-
-fn why_the_check_failed(why: CheckFailed) -> &'static str {
-    match why {
-        CheckFailed::NoAnswer(why) => why_there_was_no_answer(why),
-        CheckFailed::Unreadable => "看不懂 GitHub 給的版本資料",
-        CheckFailed::NoZip => "新版沒有附上可以下載的 zip",
-        CheckFailed::NoDigest => "新版的 zip 沒有 SHA-256",
-    }
-}
-
-fn why_there_was_no_answer(why: NoAnswer) -> &'static str {
-    match why {
-        NoAnswer::NotReached => "連不到 GitHub，或連到一半斷線",
-        NoAnswer::TimedOut => "等太久了",
-        NoAnswer::Limited => "問 GitHub 太多次，請晚一點再試",
-        NoAnswer::Refused => "GitHub 沒有給資料",
-        NoAnswer::Redirected => "GitHub 轉到不認得的網址，所以沒有連過去",
-    }
-}
-
-fn why_it_was_not_swapped(why: WhyNotSwapped) -> &'static str {
-    match why {
-        WhyNotSwapped::NotRenamed => "程式的檔案改不了名，資料夾可能不能寫入",
-        WhyNotSwapped::DidNotStart => "新版開不起來",
-    }
-}
-
-fn why_the_download_failed(why: DownloadFailed) -> &'static str {
-    match why {
-        DownloadFailed::FolderNotWritable => "程式所在的資料夾不能寫入",
-        DownloadFailed::NoAnswer(why) => why_there_was_no_answer(why),
-        DownloadFailed::TooLarge => "檔案太大",
-        DownloadFailed::Different => "下載的檔案跟 GitHub 給的 SHA-256 不合",
-        DownloadFailed::Damaged => "下載的 zip 壞了，解不開",
-        DownloadFailed::NoExe => "下載的 zip 裡沒有 flowptt.exe",
-        DownloadFailed::NotSaved => "新版存不進程式所在的資料夾",
-    }
-}
-
-fn size_options(font: &FontSettings) -> Vec<(SharedString, SharedString)> {
-    std::iter::once((FOLLOWS_THE_WINDOW.into(), "跟著視窗大小".into()))
-        .chain(fixed_sizes(font.size))
-        .collect()
-}
-
 fn fixed_sizes(chosen: Option<u16>) -> Vec<(SharedString, SharedString)> {
     let mut sizes = FONT_SIZES.to_vec();
     sizes.extend(chosen);
@@ -657,42 +397,4 @@ fn fixed_sizes(chosen: Option<u16>) -> Vec<(SharedString, SharedString)> {
         .into_iter()
         .map(|size| (size.to_string().into(), size.to_string().into()))
         .collect()
-}
-
-fn shown_size(settings: &Settings) -> SharedString {
-    match settings.font.size {
-        Some(size) => size.to_string().into(),
-        None => FOLLOWS_THE_WINDOW.into(),
-    }
-}
-
-fn choose_size(settings: &mut Settings, chosen: &str) {
-    settings.font.size = chosen.parse().ok();
-}
-
-fn shown_picture_size(settings: &Settings, section: Section) -> SharedString {
-    picture_size_name(settings.pictures.size_in(section)).into()
-}
-
-fn picture_size_named(name: &str) -> PictureSize {
-    PictureSize::ALL
-        .into_iter()
-        .find(|size| picture_size_name(*size) == name)
-        .unwrap_or(PictureSize::Off)
-}
-
-fn picture_size_name(size: PictureSize) -> &'static str {
-    match size {
-        PictureSize::Normal => "一般",
-        PictureSize::Small => "迷你",
-        PictureSize::Off => "不開",
-    }
-}
-
-fn palette_name(palette: Palette) -> &'static str {
-    match palette {
-        Palette::Pcman => "PCMan",
-        Palette::Vga => "VGA",
-        Palette::Campbell => "Campbell（Windows 終端機）",
-    }
 }

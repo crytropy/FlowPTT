@@ -72,6 +72,7 @@ pub mod program_update;
 pub mod release_zip;
 #[cfg(feature = "screenshot")]
 pub mod screenshot;
+mod segments;
 pub mod session;
 pub mod settings;
 pub mod settings_page;
@@ -81,7 +82,6 @@ pub mod site;
 pub mod site_changes;
 pub mod site_form;
 pub mod site_list;
-pub mod site_removal;
 pub mod start_up;
 mod status_bar;
 #[cfg(windows)]

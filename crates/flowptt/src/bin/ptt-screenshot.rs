@@ -22,6 +22,7 @@ usage:
   ptt-screenshot [--scale FACTOR] [--size WIDTHxHEIGHT] [--blinked-out]
                  [--select ROW,COLUMN-ROW,COLUMN]
                  [--settings SETTINGS.toml] [--settings-page] [--title-bar]
+                 [--pictures-page | --live-mode-page | --shortcuts-page]
                  [--program-update-page | --status-bar [--update STATUS]]
                  [--site-list | --site-form | --site-removal]
                  [--replay RECORDING [--at MILLIS] [--from MILLIS]] [--scroll ROWS]
@@ -53,14 +54,14 @@ usage:
       With --select, the cells from the first to the last are selected. Rows and columns count
       from 0.
       With --settings, the font, font size and palette are the ones in SETTINGS.toml.
-      With --settings-page, the settings page is open. With --program-update-page, it is open
-      at the version of the program.
+      With --settings-page, the settings page is open. With --pictures-page, --live-mode-page,
+      --shortcuts-page or --program-update-page, it is open at that page.
       With --status-bar, the status bar of a site that cannot be reached is drawn under the page.
       With --update, both are the ones of a released build. STATUS is how its check for a new
       version went: unchecked, checking, newest, failed, or once one was found: downloading,
       downloaded, in-place, not-swapped, not-downloaded or not-writable. Nothing is asked for.
-      With --site-list, it is open at the sites. With --site-form or --site-removal, the
-      dialog that changes or removes the first site is open over it.
+      With --site-list, it is open at the sites. With --site-form, the first site is being
+      changed there. With --site-removal, it asks whether to remove the first site.
       With --title-bar, the picture is the whole window with its title bar.";
 
 const LARGEST_SIDE: u32 = 8192;
@@ -122,6 +123,9 @@ fn parse(mut arguments: impl Iterator<Item = String>) -> Option<Request> {
             "--select" => selection = Some(parse_selection(&arguments.next()?)?),
             "--settings" => settings = Some(PathBuf::from(arguments.next()?)),
             "--settings-page" => settings_page = Some(FirstShown::Appearance),
+            "--pictures-page" => settings_page = Some(FirstShown::Pictures),
+            "--live-mode-page" => settings_page = Some(FirstShown::LiveMode),
+            "--shortcuts-page" => settings_page = Some(FirstShown::Shortcuts),
             "--program-update-page" => settings_page = Some(FirstShown::ProgramUpdate),
             "--update" => update = Some(parse_update(&arguments.next()?)?),
             "--site-list" => site_dialog = Some(SiteDialog::List),
