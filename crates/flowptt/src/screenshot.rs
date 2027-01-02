@@ -76,6 +76,7 @@ pub struct Mouse {
 
 impl Mouse {
     fn act(self, window: &mut Window, cx: &mut App) {
+        window.draw(cx).clear(cx);
         let Self { position, clicks } = self;
         let moved = MouseMoveEvent {
             position,
