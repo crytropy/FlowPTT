@@ -7,9 +7,11 @@ use flowptt::grid_view::GridView;
 use flowptt::live_window::LiveWindow;
 use flowptt::look::Look;
 use flowptt::passwords::Passwords;
+use flowptt::program_update::ProgramUpdate;
 use flowptt::settings::Settings;
+use flowptt::settings_page::SettingsAccess;
 use flowptt::settings_store::SettingsStore;
-use flowptt::site_form;
+use flowptt::site_list::SiteTask;
 use flowptt::typing_trial::TypingTrial;
 use gpui::{AppContext, AsyncApp, Entity, EntityInputHandler, Focusable};
 use gpui_kit::component::WindowExt;
@@ -452,8 +454,16 @@ pub async fn opening_the_site_form_takes_no_composition_along(cx: &mut AsyncApp)
 
     let store = cx.new(|_| SettingsStore::unsaved(Settings::default()));
     let passwords = cx.new(|_| Passwords::default());
+    let access = SettingsAccess {
+        store,
+        passwords,
+        update: cx.new(|_| ProgramUpdate::default()),
+        grid: typing.trial.read_with(cx, |trial, _| trial.grid().clone()),
+        connect_to: None,
+        reopen: None,
+    };
     cx.update_window(typing.window.gpui, |_, window, cx| {
-        site_form::open(None, &store, &passwords, window, cx);
+        access.open_at_a_site(SiteTask::Add, window, cx);
     })
     .unwrap();
     cx.background_executor()

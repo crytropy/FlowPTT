@@ -168,6 +168,7 @@ impl LiveWindow {
             store,
             passwords,
             update,
+            grid: self.grid.clone(),
             connect_to: Some(Rc::new(move |site, window, cx| {
                 let _ = this.update(cx, |this, cx| this.connect_to(&site, window, cx));
             })),

@@ -20,12 +20,15 @@ use flowptt::{
     program_update::ProgramUpdate,
     session::Session,
     settings::{LiveSettings, PictureSettings, Settings},
-    settings_page::{PROBLEM, SETTINGS_BUTTON},
+    settings_page::{PREVIEW, PREVIEW_CURSOR, PROBLEM, SETTINGS_BUTTON},
     settings_store::{Problem, SettingsStore},
     site::{ConnectionKind, Encoding, Site},
     typing_trial::TypingTrial,
 };
-use gpui::{AppContext, Entity, Focusable, Modifiers, TestAppContext, VisualTestContext, px, size};
+use gpui::{
+    AppContext, Entity, Focusable, Modifiers, ScrollDelta, ScrollEvent, TestAppContext,
+    VisualTestContext, point, px, size,
+};
 use gpui_kit::base::Root;
 use gpui_kit::test::{TestQueryExt, TestWindowExt};
 use tempfile::TempDir;
@@ -186,6 +189,11 @@ impl<'a> Program<'a> {
         })
     }
 
+    fn shows(&mut self, id: &'static str) -> bool {
+        self.draw();
+        self.cx.debug_bounds(id).is_some()
+    }
+
     fn settings(&self) -> Settings {
         self.store
             .read_with(self.cx, |store, _| store.settings().clone())
@@ -208,7 +216,6 @@ fn a_chosen_palette_and_font_size_reach_the_grid_and_are_there_after_a_restart(
 ) {
     let mut program = Program::start(cx);
     program.open_settings();
-    program.click("色盤: PCMan");
     program.click("VGA");
     program.click("字級: 跟著視窗大小");
     program.click("18");
@@ -237,12 +244,9 @@ fn picture_sizes_are_chosen_for_each_part_of_an_article(cx: &mut TestAppContext)
     assert_eq!(program.settings().pictures, PictureSettings::default());
     program.open_settings();
     program.click("圖片");
-    program.click("本文: 一般");
-    program.click("迷你");
-    program.click("簽名檔: 不開");
-    program.click("一般");
-    program.click("推文: 迷你");
-    program.click("不開");
+    program.click("本文: 迷你");
+    program.click("簽名檔: 一般");
+    program.click("推文: 不開");
     program.click("GIF 自動播放");
     program.click("X 貼文預覽");
     let chosen = PictureSettings {
@@ -260,7 +264,7 @@ fn picture_sizes_are_chosen_for_each_part_of_an_article(cx: &mut TestAppContext)
 fn live_mode_has_a_page_of_its_own(cx: &mut TestAppContext) {
     let mut program = Program::start(cx);
     program.open_settings();
-    program.click("實況");
+    program.click("實況模式");
     let labels = program.labels();
     assert!(labels.iter().any(|label| label == "字級: 16"), "{labels:?}");
     program.click("更新間隔");
@@ -286,10 +290,12 @@ fn live_mode_has_a_page_of_its_own(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn the_last_page_tells_the_version_and_whether_this_is_a_published_build(cx: &mut TestAppContext) {
+fn the_update_page_tells_the_version_and_whether_this_is_a_published_build(
+    cx: &mut TestAppContext,
+) {
     let mut program = Program::start(cx);
     program.open_settings();
-    let pages = ["外觀", "連線", "圖片", "實況", "程式更新"];
+    let pages = ["外觀", "連線", "圖片", "實況模式", "程式更新", "快捷鍵"];
     let mut labels = program.labels();
     labels.retain(|label| pages.contains(&label.as_str()));
     assert_eq!(labels, pages);
@@ -320,6 +326,78 @@ fn cursor_blinking_is_switched_on_and_off(cx: &mut TestAppContext) {
             .read_with(program.cx, |grid, _| grid.visible().cursor);
         assert_eq!(is_shown, !blinks);
     }
+}
+
+#[gpui::test]
+fn the_cursor_of_the_preview_blinks_with_the_one_on_the_grid(cx: &mut TestAppContext) {
+    for may_blink in [true, false] {
+        let mut program = Program::start_with(None, may_blink, cx);
+        program.open_settings();
+        assert!(program.shows(PREVIEW));
+        for blinks in [true, false] {
+            let mut seen = [false; 2];
+            for _ in 0..2 {
+                seen[usize::from(program.shows(PREVIEW_CURSOR))] = true;
+                program
+                    .cx
+                    .executor()
+                    .advance_clock(flowptt::blinking::BLINK_INTERVAL);
+            }
+            assert_eq!(seen, [blinks && may_blink, true], "{blinks} {may_blink}");
+            program.click("游標閃爍");
+        }
+    }
+}
+
+#[gpui::test]
+fn the_shortcuts_page_lists_the_keys_the_program_uses(cx: &mut TestAppContext) {
+    let mut program = Program::start(cx);
+    program.open_settings();
+    program.click("快捷鍵");
+    for (what, keys) in [
+        ("進出實況模式", "Ctrl+Shift+L"),
+        ("複製選取的文字", "Ctrl+Shift+C／Ctrl+Insert"),
+        ("貼上", "Ctrl+Shift+V／Shift+Insert"),
+        ("往下翻頁", "Space／PgDn／→"),
+        ("往上翻頁", "PgUp"),
+        ("逐行捲動", "↑／↓"),
+        ("關閉放大的圖片", "Esc"),
+    ] {
+        let row = format!("{what}: {keys}").leak();
+        assert!(program.shows(row), "{row}");
+    }
+}
+
+#[gpui::test]
+fn the_interval_of_live_mode_is_stepped_within_its_limits(cx: &mut TestAppContext) {
+    let contents = "[live]\nseconds_between_updates = 59\n";
+    let mut program = Program::start_with(Some(contents), true, cx);
+    program.open_settings();
+    program.click("實況模式");
+    for (button, seconds) in [("Increment", 60), ("Increment", 60), ("Decrement", 59)] {
+        program.click(button);
+        let saved = program.after_a_restart().live.seconds_between_updates;
+        assert_eq!(saved, seconds);
+    }
+}
+
+#[gpui::test]
+fn a_page_that_is_opened_again_starts_at_the_top(cx: &mut TestAppContext) {
+    let mut program = Program::start(cx);
+    program.cx.simulate_resize(size(px(700.0), px(320.0)));
+    program.open_settings();
+    let top = program.cx.debug_bounds(PREVIEW).unwrap().origin.y;
+    let over_the_page = program.cx.debug_bounds(PREVIEW).unwrap().center();
+    program.cx.simulate_event(ScrollEvent {
+        position: over_the_page,
+        delta: ScrollDelta::Pixels(point(px(0.0), px(-120.0))),
+        ..ScrollEvent::default()
+    });
+    program.draw();
+    assert!(program.cx.debug_bounds(PREVIEW).unwrap().origin.y < top);
+    program.click("圖片");
+    program.click("外觀");
+    assert_eq!(program.cx.debug_bounds(PREVIEW).unwrap().origin.y, top);
 }
 
 #[gpui::test]
@@ -372,7 +450,6 @@ fn a_broken_file_is_mentioned_until_a_setting_is_changed(cx: &mut TestAppContext
     let mut program = Program::start_with(Some("palette = "), true, cx);
     program.open_settings();
     assert!(program.cx.debug_bounds(PROBLEM).is_some());
-    program.click("色盤: PCMan");
     program.click("VGA");
     assert!(program.cx.debug_bounds(PROBLEM).is_none());
     assert_eq!(program.after_a_restart().palette, Palette::Vga);
@@ -382,7 +459,6 @@ fn a_broken_file_is_mentioned_until_a_setting_is_changed(cx: &mut TestAppContext
 fn choosing_what_is_already_chosen_leaves_a_broken_file_alone(cx: &mut TestAppContext) {
     let mut program = Program::start_with(Some("palette = "), true, cx);
     program.open_settings();
-    program.click("色盤: PCMan");
     program.click("PCMan");
     assert!(program.cx.debug_bounds(PROBLEM).is_some());
     assert_eq!(fs::read_to_string(&program.path).unwrap(), "palette = ");
@@ -397,7 +473,6 @@ fn settings_that_cannot_be_saved_are_mentioned_and_leave_the_file_as_it_was(
     fs::create_dir(&in_the_way).unwrap();
     program.open_settings();
     assert!(program.cx.debug_bounds(PROBLEM).is_none());
-    program.click("色盤: VGA");
     program.click("PCMan");
     assert!(program.cx.debug_bounds(PROBLEM).is_some());
     assert_eq!(program.look().palette, Palette::Pcman);
@@ -405,8 +480,7 @@ fn settings_that_cannot_be_saved_are_mentioned_and_leave_the_file_as_it_was(
     assert_eq!(file, "palette = \"vga\"");
 
     fs::remove_dir(&in_the_way).unwrap();
-    program.click("色盤: PCMan");
-    program.click("Campbell（Windows 終端機）");
+    program.click("Campbell");
     assert!(program.cx.debug_bounds(PROBLEM).is_none());
     assert_eq!(program.after_a_restart().palette, Palette::Campbell);
 }

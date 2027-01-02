@@ -4,11 +4,13 @@ use flowptt::{
     passwords::{Password, PasswordStore, StoreFailed},
     site_changes::{PasswordChoice, put_site, remove_site},
     site_form::{
-        ACCOUNT_FIELD, ADDRESS_FIELD, AUTO_LOGIN_BOX, CANCEL_BUTTON, FORM_ERROR, PASSWORD_FIELD,
-        SAVE_BUTTON, SAVE_PASSWORD_BOX,
+        ACCOUNT_FIELD, ADDRESS_FIELD, AUTO_LOGIN_BOX, BACK_BUTTON, CANCEL_BUTTON, FORM_ERROR,
+        PASSWORD_FIELD, SAVE_BUTTON, SAVE_PASSWORD_BOX,
     },
-    site_list::{ADD_BUTTON, UNREADABLE_PASSWORD},
-    site_removal::{self, KEEP_BUTTON, PASSWORD_STAYS, REMOVAL_ERROR, REMOVE_BUTTON},
+    site_list::{
+        ADD_BUTTON, KEEP_BUTTON, LAST_SITE, PASSWORD_STAYS, REMOVAL_ERROR, REMOVE_BUTTON,
+        UNREADABLE_PASSWORD,
+    },
 };
 
 use gpui::ClipboardItem;
@@ -30,15 +32,34 @@ impl Program<'_> {
             .collect()
     }
 
-    fn shows(&mut self, id: &'static str) -> bool {
-        self.draw();
-        self.cx.debug_bounds(id).is_some()
-    }
-
     fn has_form(&mut self) -> bool {
         self.draw();
         self.cx
             .update(|window, _| window.try_find(SAVE_BUTTON).is_some())
+    }
+
+    fn has(&mut self, id: &'static str) -> bool {
+        self.draw();
+        self.cx.update(|window, _| window.try_find(id).is_some())
+    }
+
+    fn open_dialogs(&mut self) -> usize {
+        self.draw();
+        (0..3)
+            .filter(|layer| {
+                let id: &'static str = format!("dialog-{layer}").leak();
+                self.cx.debug_bounds(id).is_some()
+            })
+            .count()
+    }
+
+    fn close_settings(&mut self) {
+        self.press("escape");
+        self.cx
+            .executor()
+            .advance_clock(std::time::Duration::from_millis(400));
+        self.draw();
+        assert_eq!(self.open_dialogs(), 0);
     }
 
     fn save_a_password_for_ptt(&mut self, password: &str) {
@@ -145,11 +166,11 @@ fn the_list_is_also_the_connection_page_of_the_settings(cx: &mut TestAppContext)
 fn the_list_says_which_site_is_next_and_where_a_password_is_saved(cx: &mut TestAppContext) {
     let mut program = Program::start(cx);
     program.open_sites();
-    assert!(program.shows("WebSocket・Big5-UAO・下次打開連這個"));
-    assert!(program.shows("SSH・UTF-8"));
+    assert!(program.shows("預設 · WebSocket · Big5-UAO · 無密碼"));
+    assert!(program.shows("SSH · UTF-8 · 無密碼"));
     program.save_a_password_for_ptt("hunter2");
-    assert!(program.shows("WebSocket・Big5-UAO・存了密碼・下次打開連這個"));
-    assert!(program.shows("SSH・UTF-8"));
+    assert!(program.shows("預設 · WebSocket · Big5-UAO · 已存密碼"));
+    assert!(program.shows("SSH · UTF-8 · 無密碼"));
 }
 
 #[gpui::test]
@@ -222,11 +243,11 @@ fn a_site_cannot_be_moved_to_an_address_that_is_already_listed(cx: &mut TestAppC
 fn enter_presses_the_button_of_the_form_that_has_the_focus(cx: &mut TestAppContext) {
     let mut program = Program::start(cx);
     program.open_sites();
-    for (back_from_the_address, listed) in [(3, &[PTT, PTT_SSH][..]), (2, &[PTT, PTT_SSH, OTHER])] {
+    for (after_the_address, listed) in [(6, &[PTT, PTT_SSH][..]), (7, &[PTT, PTT_SSH, OTHER])] {
         program.click_on(ADD_BUTTON);
         program.type_into(ADDRESS_FIELD, OTHER);
-        for _ in 0..back_from_the_address {
-            program.press("shift-tab");
+        for _ in 0..after_the_address {
+            program.press("tab");
         }
         program.cx.update(|window, cx| window.press("enter", cx));
         assert!(!program.has_form());
@@ -303,22 +324,137 @@ fn start_with_two_sites_at_one_address(
 fn removing_one_of_two_sites_at_an_address_keeps_the_password_for_the_other(
     cx: &mut TestAppContext,
 ) {
-    let (mut program, [removed, logging_in], passwords) = start_with_two_sites_at_one_address(cx);
-    let remove = |program: &mut Program, site: &Site, password_stays: bool| {
-        let store = program.store.clone();
-        program.cx.update(|window, cx| {
-            site_removal::ask(site.clone(), &store, &passwords, window, cx);
-        });
-        assert_eq!(program.shows(PASSWORD_STAYS), password_stays);
-        program.click_on(REMOVE_BUTTON);
-    };
-    remove(&mut program, &removed, true);
+    let (mut program, [_, logging_in], _) = start_with_two_sites_at_one_address(cx);
+    program.open_sites();
+    program
+        .cx
+        .update(|window, cx| window.click(("刪除", 0_usize), cx));
+    assert!(program.shows(PASSWORD_STAYS));
+    assert!(!program.shows(LAST_SITE));
+    program.click_on(REMOVE_BUTTON);
     assert_eq!(program.settings().sites, slice::from_ref(&logging_in));
     assert_eq!(program.kept.password(OTHER).as_deref(), Some("hunter2"));
 
-    remove(&mut program, &logging_in, false);
+    program.click(&format!("刪除 {OTHER}"));
+    assert!(!program.shows(PASSWORD_STAYS));
+    assert!(program.shows(LAST_SITE));
+    program.click_on(REMOVE_BUTTON);
     assert_eq!(program.addresses(), [PTT, PTT_SSH]);
     assert!(program.kept.names().is_empty());
+}
+
+#[gpui::test]
+fn adding_and_changing_a_site_happen_in_the_same_dialog(cx: &mut TestAppContext) {
+    let mut program = Program::start(cx);
+    program.open_sites();
+    let edit = format!("編輯 {PTT}");
+    for (way_in, title) in [("新增站台", "新增站台"), (&edit, "編輯站台")] {
+        for way_out in [BACK_BUTTON, CANCEL_BUTTON] {
+            program.click(way_in);
+            assert!(program.has_form() && program.shows(title), "{title}");
+            assert_eq!(program.open_dialogs(), 1);
+            assert!(!program.labels().contains(&edit));
+            program.click_on(way_out);
+            assert!(!program.has_form());
+            assert!(program.labels().contains(&edit));
+        }
+    }
+    assert_eq!(program.settings(), Settings::default());
+}
+
+#[gpui::test]
+fn the_whole_form_fits_above_its_buttons_even_with_an_error(cx: &mut TestAppContext) {
+    let mut program = Program::start(cx);
+    program.open_sites();
+    program.click(&format!("編輯 {PTT}"));
+    program.click_on(SAVE_PASSWORD_BOX);
+    program.click_on(SAVE_BUTTON);
+    assert!(program.shows(FORM_ERROR));
+    let error = program.cx.debug_bounds(FORM_ERROR).unwrap();
+    let save = program
+        .cx
+        .update(|window, _| window.find(SAVE_BUTTON).bounds());
+    assert!(error.bottom() <= save.top(), "{error:?} {save:?}");
+}
+
+#[gpui::test]
+fn escape_goes_back_to_the_list_before_it_closes_the_settings(cx: &mut TestAppContext) {
+    let mut program = Program::start(cx);
+    program.open_sites();
+    for way_in in [format!("編輯 {PTT}"), format!("刪除 {PTT}")] {
+        program.click(&way_in);
+        assert!(program.has_form() || program.has(KEEP_BUTTON));
+        program.press("escape");
+        assert!(!program.has_form() && !program.has(KEEP_BUTTON));
+        assert_eq!(program.open_dialogs(), 1);
+        assert_eq!(program.settings(), Settings::default());
+    }
+    program.close_settings();
+}
+
+#[gpui::test]
+fn the_cross_closes_the_settings_even_while_a_site_is_edited(cx: &mut TestAppContext) {
+    let mut program = Program::start(cx);
+    program.open_sites();
+    program.click(&format!("編輯 {PTT}"));
+    program.click("Close");
+    program
+        .cx
+        .executor()
+        .advance_clock(std::time::Duration::from_millis(400));
+    assert_eq!(program.open_dialogs(), 0);
+}
+
+#[gpui::test]
+fn another_page_drops_what_was_not_saved(cx: &mut TestAppContext) {
+    let mut program = Program::start(cx);
+    program.open_sites();
+    program.click(&format!("編輯 {PTT}"));
+    program.type_into(ADDRESS_FIELD, OTHER);
+    program.click("圖片");
+    program.click("連線");
+    assert!(!program.has_form());
+    program.click(&format!("刪除 {PTT}"));
+    program.click("圖片");
+    program.click("連線");
+    assert!(!program.has(REMOVE_BUTTON));
+    program.click(&format!("編輯 {PTT}"));
+    program.click_on(SAVE_BUTTON);
+    assert_eq!(program.addresses(), [PTT, PTT_SSH]);
+}
+
+#[gpui::test]
+fn removing_asks_about_one_site_at_a_time_without_another_dialog(cx: &mut TestAppContext) {
+    let mut program = Program::start(cx);
+    program.open_sites();
+    program.click(&format!("刪除 {PTT}"));
+    assert!(program.shows("確定刪除 wss://ws.ptt.cc/bbs？"));
+    assert_eq!(program.open_dialogs(), 1);
+    for only_when_it_matters in [PASSWORD_STAYS, LAST_SITE, REMOVAL_ERROR] {
+        assert!(!program.shows(only_when_it_matters));
+    }
+    program.click(&format!("刪除 {PTT_SSH}"));
+    assert!(program.shows("確定刪除 ssh://bbsu@ptt.cc？"));
+    assert!(!program.shows("確定刪除 wss://ws.ptt.cc/bbs？"));
+    program.click_on(KEEP_BUTTON);
+    assert!(!program.has(REMOVE_BUTTON));
+    assert_eq!(program.settings(), Settings::default());
+
+    program.click(&format!("刪除 {PTT_SSH}"));
+    program.click_on(REMOVE_BUTTON);
+    assert_eq!(program.addresses(), [PTT]);
+    assert!(!program.has(REMOVE_BUTTON));
+}
+
+#[gpui::test]
+fn the_question_goes_away_with_a_site_that_another_window_removed(cx: &mut TestAppContext) {
+    let mut program = Program::start(cx);
+    program.open_sites();
+    program.click(&format!("刪除 {PTT_SSH}"));
+    program.store.update(program.cx, |store, cx| {
+        store.change(|settings| settings.remove_site(&Site::ptt_ssh()), cx);
+    });
+    assert!(!program.has(REMOVE_BUTTON));
 }
 
 #[gpui::test]
@@ -632,15 +768,7 @@ fn enter_removes_a_site_only_after_moving_to_that_button(cx: &mut TestAppContext
         for key in keys {
             program.cx.update(|window, cx| window.press(key, cx));
         }
-        program
-            .cx
-            .executor()
-            .advance_clock(std::time::Duration::from_millis(400));
-        program.draw();
-        let is_open = program
-            .cx
-            .update(|window, _| window.try_find(KEEP_BUTTON).is_some());
-        assert!(!is_open);
+        assert!(!program.has(KEEP_BUTTON));
         assert_eq!(program.settings().sites.len(), left);
     }
 }
@@ -685,15 +813,16 @@ fn a_password_that_cannot_be_read_is_an_error_and_not_a_missing_one(cx: &mut Tes
     program.open_sites();
     program.save_a_password_for_ptt("hunter2");
     assert!(!program.shows(UNREADABLE_PASSWORD));
-    program.press("escape");
+    program.close_settings();
 
     program.kept.refuse_to_read(true);
     program.open_sites();
     assert!(program.shows(UNREADABLE_PASSWORD));
+    assert!(program.shows("預設 · WebSocket · Big5-UAO · 讀不到存的密碼"));
     program.click(&format!("編輯 {PTT}"));
     assert!(program.shows(FORM_ERROR));
     program.click_on(CANCEL_BUTTON);
-    program.press("escape");
+    program.close_settings();
 
     program.kept.refuse_to_read(false);
     program.open_sites();

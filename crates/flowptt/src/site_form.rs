@@ -1,21 +1,22 @@
 use gpui::{
-    App, AppContext, Context, Entity, InteractiveElement, IntoElement, ParentElement, Render,
-    StatefulInteractiveElement, Styled, Subscription, Window, div, prelude::FluentBuilder, px,
+    App, AppContext, Context, Div, Entity, EventEmitter, InteractiveElement, IntoElement,
+    ParentElement, Render, StatefulInteractiveElement, Styled, Subscription, Window, div,
+    prelude::FluentBuilder,
 };
+use gpui_kit::assets::IconName as AssetIconName;
 use gpui_kit::component::{
-    Disableable, Sizable, WindowExt,
+    ActiveTheme, Disableable, Icon, Sizable,
     alert::Alert,
     button::{Button, ButtonVariants},
-    checkbox::Checkbox,
-    dialog::DialogFooter,
-    form::{field, v_form},
     input::{Input, InputEvent, InputState},
-    radio::{Radio, RadioGroup},
+    label::Label,
+    switch::Switch,
 };
 
 use crate::{
-    dialog_buttons::{KEY_CONTEXT, let_enter_press_the_focused_one},
+    dialog_buttons::KEY_CONTEXT,
     passwords::{Password, PasswordError, Passwords, SavedPassword},
+    segments::{Choice, segments},
     settings_store::SettingsStore,
     site::{ConnectionKind, Encoding, LoginError, SCHEME, Site, without_a_scheme_before_another},
     site_changes::{PasswordChoice, SiteChangeError, put_site},
@@ -29,12 +30,14 @@ pub const AUTO_LOGIN_BOX: &str = "auto-login";
 pub const FORM_ERROR: &str = "site-form-error";
 pub const SAVE_BUTTON: &str = "save-site";
 pub const CANCEL_BUTTON: &str = "cancel-site";
+pub const BACK_BUTTON: &str = "back-to-sites";
 
 const UNREADABLE_PASSWORD: &str =
-    "讀不到存的密碼。要換就重新輸入；要刪掉就取消「存密碼」，再按「儲存」";
-const WIDTH: f32 = 560.0;
-const SHORTEST: f32 = 120.0;
-const SPACE_AROUND: f32 = 220.0;
+    "讀不到存的密碼。要換就重新輸入；要刪掉就關掉「自動儲存密碼」，再按「儲存」";
+
+pub(crate) struct FormClosed;
+
+impl EventEmitter<FormClosed> for SiteForm {}
 
 pub struct SiteForm {
     store: Entity<SettingsStore>,
@@ -51,47 +54,6 @@ pub struct SiteForm {
     _subscriptions: [Subscription; 3],
 }
 
-pub fn open(
-    replacing: Option<Site>,
-    store: &Entity<SettingsStore>,
-    passwords: &Entity<Passwords>,
-    window: &mut Window,
-    cx: &mut App,
-) {
-    let_enter_press_the_focused_one(cx);
-    let title = if replacing.is_some() {
-        "編輯站台"
-    } else {
-        "新增站台"
-    };
-    let form = cx.new(|cx| SiteForm::new(replacing, store.clone(), passwords.clone(), window, cx));
-    let address = form.read(cx).address.clone();
-    window.open_dialog(cx, move |dialog, _, _| {
-        let saving = form.clone();
-        dialog
-            .title(title)
-            .w(px(WIDTH))
-            .on_ok(|_, _, _| false)
-            .child(form.clone())
-            .footer(
-                div().key_context(KEY_CONTEXT).child(
-                    DialogFooter::new()
-                        .child(
-                            Button::new(CANCEL_BUTTON)
-                                .label("取消")
-                                .on_click(|_, window, cx| window.close_dialog(cx)),
-                        )
-                        .child(Button::new(SAVE_BUTTON).primary().label("儲存").on_click(
-                            move |_, window, cx| {
-                                saving.update(cx, |form, cx| form.save(window, cx));
-                            },
-                        )),
-                ),
-            )
-    });
-    address.update(cx, |address, cx| address.focus(window, cx));
-}
-
 fn filled_in_with(text: &str, window: &mut Window, cx: &mut App) -> Entity<InputState> {
     cx.new(|cx| {
         let mut input = InputState::new(window, cx);
@@ -101,7 +63,7 @@ fn filled_in_with(text: &str, window: &mut Window, cx: &mut App) -> Entity<Input
 }
 
 impl SiteForm {
-    fn new(
+    pub(crate) fn new(
         replacing: Option<Site>,
         store: Entity<SettingsStore>,
         passwords: Entity<Passwords>,
@@ -122,12 +84,13 @@ impl SiteForm {
         let typed_account = replacing.as_ref().map_or("", Site::account);
         let account = filled_in_with(typed_account, window, cx);
         let subscriptions = [&address, &password, &account].map(|input| {
-            cx.subscribe_in(input, window, |this, _, event, window, cx| match event {
-                InputEvent::PressEnter { .. } => this.save(window, cx),
+            cx.subscribe_in(input, window, |this, _, event, _, cx| match event {
+                InputEvent::PressEnter { .. } => this.save(cx),
                 InputEvent::Change => this.show_error(None, cx),
                 InputEvent::Blur | InputEvent::Focus => {}
             })
         });
+        address.update(cx, |address, cx| address.focus(window, cx));
         Self {
             store,
             passwords,
@@ -144,9 +107,9 @@ impl SiteForm {
         }
     }
 
-    fn save(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    fn save(&mut self, cx: &mut Context<Self>) {
         match self.try_to_save(cx) {
-            Ok(()) => window.close_dialog(cx),
+            Ok(()) => cx.emit(FormClosed),
             Err(error) => self.show_error(Some(error), cx),
         }
     }
@@ -176,7 +139,7 @@ impl SiteForm {
             return Err("清單裡已經有這個位址的站台");
         }
         if self.logs_in && !self.saves_password {
-            return Err("要自動登入就要勾「存密碼」");
+            return Err("要自動登入就要開啟「自動儲存密碼」");
         }
         let choice = self.password_choice(&site, cx)?;
         put_site(
@@ -222,120 +185,205 @@ impl SiteForm {
     }
 }
 
-impl Render for SiteForm {
-    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let tallest = (f32::from(window.viewport_size().height) - SPACE_AROUND).max(SHORTEST);
+fn labeled(name: &'static str, control: impl IntoElement) -> Div {
+    div()
+        .flex()
+        .flex_col()
+        .gap_1()
+        .child(Label::new(name).text_sm())
+        .child(control)
+}
+
+fn switched(name: &'static str, switch: Switch) -> impl IntoElement {
+    div()
+        .flex()
+        .items_center()
+        .justify_between()
+        .gap_4()
+        .child(Label::new(name).text_sm())
+        .child(switch.accessibility_label(name))
+}
+
+impl SiteForm {
+    fn connection_and_encoding(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let (kinds, encodings) = (cx.entity(), cx.entity());
+        let connection = segments(
+            "連線方式",
+            ConnectionKind::ALL.map(|kind| Choice {
+                name: kind.name(),
+                accessible_name: kind.name().into(),
+                is_chosen: kind == self.connection,
+            }),
+            move |index, cx| {
+                kinds.update(cx, |form, cx| {
+                    form.connection = ConnectionKind::ALL[index];
+                    form.show_error(None, cx);
+                });
+            },
+            cx,
+        );
+        let encoding = segments(
+            "編碼",
+            Encoding::ALL.map(|encoding| Choice {
+                name: encoding.name(),
+                accessible_name: encoding.name().into(),
+                is_chosen: encoding == self.encoding,
+            }),
+            move |index, cx| {
+                encodings.update(cx, |form, cx| {
+                    form.encoding = Encoding::ALL[index];
+                    form.show_error(None, cx);
+                });
+            },
+            cx,
+        );
+        div()
+            .flex()
+            .flex_wrap()
+            .gap_x_4()
+            .gap_y_3()
+            .child(labeled("連線方式", connection).flex_1().min_w_40())
+            .child(labeled("編碼", encoding).flex_1().min_w_40())
+    }
+
+    fn password_and_login(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let can_save_passwords = self.passwords.read(cx).can_be_saved();
         div()
             .flex()
             .flex_col()
             .gap_3()
-            .child(div().id("site-form").max_h(px(tallest)).overflow_y_scroll().child(v_form()
-                    .child(
-                        field().label("位址").child(
-                            Input::new(&self.address)
-                                .id(ADDRESS_FIELD)
-                                .aria_label("位址"),
-                        ),
-                    )
-                    .child(
-                        field().label("連線方式").child(
-                            RadioGroup::horizontal("connection-kind")
-                                .children(ConnectionKind::ALL.map(|kind| {
-                                    Radio::new(kind.name()).label(kind.name())
-                                }))
-                                .selected_index(
-                                    ConnectionKind::ALL
-                                        .iter()
-                                        .position(|kind| *kind == self.connection),
-                                )
-                                .on_change(cx.listener(|this, index: &usize, _, cx| {
-                                    this.connection = ConnectionKind::ALL[*index];
-                                    this.show_error(None, cx);
-                                })),
-                        ),
-                    )
-                    .child(
-                        field().label("編碼").child(
-                            RadioGroup::horizontal("encoding")
-                                .children(Encoding::ALL.map(|encoding| {
-                                    Radio::new(encoding.name()).label(encoding.name())
-                                }))
-                                .selected_index(
-                                    Encoding::ALL
-                                        .iter()
-                                        .position(|encoding| *encoding == self.encoding),
-                                )
-                                .on_change(cx.listener(|this, index: &usize, _, cx| {
-                                    this.encoding = Encoding::ALL[*index];
-                                    this.show_error(None, cx);
-                                })),
-                        ),
-                    )
-                    .child(
-                        field()
-                            .label("BBS 帳號")
-                            .description("在登入頁打的代號，不是 SSH 位址裡的 bbsu。不自動登入可以不填")
-                            .child(
-                                Input::new(&self.account)
-                                    .id(ACCOUNT_FIELD)
-                                    .aria_label("BBS 帳號"),
-                            ),
-                    )
-                    .child(
-                        field()
-                            .label("密碼")
-                            .description(if can_save_passwords {
-                                "存在 Windows 認證管理員，不在設定檔裡。不自動登入時，要自己按「送出密碼」才會送"
-                            } else {
-                                "這台電腦沒有 Windows 認證管理員，不能存密碼"
-                            })
-                            .child(
-                                div()
-                                    .flex()
-                                    .flex_col()
-                                    .gap_2()
-                                    .child(
-                                        Checkbox::new(SAVE_PASSWORD_BOX)
-                                            .label("存密碼")
-                                            .checked(self.saves_password)
-                                            .disabled(!can_save_passwords)
-                                            .on_change(cx.listener(|this, saves: &bool, _, cx| {
-                                                this.saves_password = *saves;
-                                                this.show_error(None, cx);
-                                            })),
-                                    )
-                                    .when(self.saves_password, |fields| {
-                                        fields.child(
-                                            Input::new(&self.password)
-                                                .id(PASSWORD_FIELD)
-                                                .aria_label("密碼"),
-                                        )
-                                    }),
-                            ),
-                    )
-                    .child(
-                        field()
-                            .label("登入")
-                            .description("開程式後第一次連上時，自動送出帳號和密碼")
-                            .child(
-                                Checkbox::new(AUTO_LOGIN_BOX)
-                                    .label("自動登入")
-                                    .checked(self.logs_in)
-                                    .on_change(cx.listener(|this, logs_in: &bool, _, cx| {
-                                        this.logs_in = *logs_in;
-                                        this.show_error(None, cx);
-                                    })),
-                            ),
-                    ),
-                ),
-            )
-            .when_some(self.error, |form, error| {
-                form.child(
-                    div()
-                        .debug_selector(|| FORM_ERROR.to_owned())
-                        .child(Alert::error("site-form-alert", error).small()),
+            .pt_3()
+            .border_t_1()
+            .border_color(cx.theme().border)
+            .child(switched(
+                "自動儲存密碼",
+                Switch::new(SAVE_PASSWORD_BOX)
+                    .checked(self.saves_password)
+                    .disabled(!can_save_passwords)
+                    .on_change(cx.listener(|this, saves: &bool, _, cx| {
+                        this.saves_password = *saves;
+                        this.show_error(None, cx);
+                    })),
+            ))
+            .when(!can_save_passwords, |fields| {
+                fields.child(
+                    Label::new("這台電腦沒有 Windows 認證管理員，不能存密碼")
+                        .text_xs()
+                        .text_color(cx.theme().muted_foreground),
                 )
             })
+            .when(self.saves_password, |fields| {
+                fields.child(
+                    Input::new(&self.password)
+                        .id(PASSWORD_FIELD)
+                        .aria_label("密碼"),
+                )
+            })
+            .child(switched(
+                "自動登入",
+                Switch::new(AUTO_LOGIN_BOX)
+                    .checked(self.logs_in)
+                    .on_change(cx.listener(|this, logs_in: &bool, _, cx| {
+                        this.logs_in = *logs_in;
+                        this.show_error(None, cx);
+                    })),
+            ))
+    }
+
+    fn breadcrumb(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let title = if self.replacing.is_some() {
+            "編輯站台"
+        } else {
+            "新增站台"
+        };
+        div()
+            .key_context(KEY_CONTEXT)
+            .flex()
+            .flex_shrink_0()
+            .items_center()
+            .gap_1()
+            .text_sm()
+            .child(
+                Button::new(BACK_BUTTON)
+                    .small()
+                    .ghost()
+                    .icon(Icon::new(AssetIconName::ArrowLeft))
+                    .label("站台")
+                    .accessibility_label("回到站台清單")
+                    .on_click(cx.listener(|_, _, _, cx| cx.emit(FormClosed))),
+            )
+            .child(div().text_color(cx.theme().muted_foreground).child("/"))
+            .child(
+                div()
+                    .debug_selector(|| title.to_owned())
+                    .pl_1()
+                    .font_weight(gpui::FontWeight::SEMIBOLD)
+                    .child(title),
+            )
+    }
+
+    fn buttons(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        div()
+            .key_context(KEY_CONTEXT)
+            .flex()
+            .flex_shrink_0()
+            .justify_end()
+            .gap_2()
+            .pt_3()
+            .border_t_1()
+            .border_color(cx.theme().border)
+            .child(
+                Button::new(CANCEL_BUTTON)
+                    .label("取消")
+                    .on_click(cx.listener(|_, _, _, cx| cx.emit(FormClosed))),
+            )
+            .child(
+                Button::new(SAVE_BUTTON)
+                    .primary()
+                    .label("儲存")
+                    .on_click(cx.listener(|this, _, _, cx| this.save(cx))),
+            )
+    }
+}
+
+impl Render for SiteForm {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let mono = cx.theme().mono_font_family.clone();
+        let address = Input::new(&self.address)
+            .id(ADDRESS_FIELD)
+            .aria_label("位址")
+            .font_family(mono.clone());
+        let account = Input::new(&self.account)
+            .id(ACCOUNT_FIELD)
+            .aria_label("帳號")
+            .font_family(mono);
+        div()
+            .size_full()
+            .flex()
+            .flex_col()
+            .gap_3()
+            .child(self.breadcrumb(cx))
+            .child(
+                div()
+                    .id("site-form")
+                    .flex_1()
+                    .min_h_0()
+                    .overflow_y_scroll()
+                    .flex()
+                    .flex_col()
+                    .gap_3()
+                    .child(labeled("位址", address))
+                    .child(self.connection_and_encoding(cx))
+                    .child(labeled("帳號", account))
+                    .child(self.password_and_login(cx))
+                    .when_some(self.error, |form, error| {
+                        form.child(
+                            div()
+                                .debug_selector(|| FORM_ERROR.to_owned())
+                                .child(Alert::error("site-form-alert", error).small()),
+                        )
+                    }),
+            )
+            .child(self.buttons(cx))
     }
 }

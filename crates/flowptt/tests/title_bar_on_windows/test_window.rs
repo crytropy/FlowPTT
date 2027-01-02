@@ -19,8 +19,9 @@ use flowptt::settings::Settings;
 use flowptt::settings_page::{FirstShown, SettingsAccess};
 use flowptt::settings_store::SettingsStore;
 use flowptt::site::Site;
+use flowptt::site_list::SiteTask;
+use flowptt::titled_window;
 use flowptt::win32_window::win32_handle;
-use flowptt::{site_form, site_removal, titled_window};
 use gpui::{
     AnyWindowHandle, App, AppContext, AsyncApp, Entity, Focusable, Render, Window, WindowOptions,
 };
@@ -67,24 +68,20 @@ impl Dialog {
             store: cx.new(|_| SettingsStore::unsaved(Settings::default())),
             passwords: cx.new(|_| Passwords::default()),
             update: cx.new(|_| ProgramUpdate::default()),
+            grid: cx.new(|cx| {
+                let page = cx.new(|_| fake_page());
+                GridView::new(page, cx)
+            }),
             connect_to: None,
             reopen: None,
         };
         match self {
             Self::Settings => access.open(FirstShown::Sites, window, cx),
             Self::SiteForm => {
-                access.open(FirstShown::Sites, window, cx);
-                site_form::open(
-                    Some(Site::ptt()),
-                    &access.store,
-                    &access.passwords,
-                    window,
-                    cx,
-                );
+                access.open_at_a_site(SiteTask::Edit(Site::ptt()), window, cx);
             }
             Self::SiteRemoval => {
-                access.open(FirstShown::Sites, window, cx);
-                site_removal::ask(Site::ptt(), &access.store, &access.passwords, window, cx);
+                access.open_at_a_site(SiteTask::Remove(Site::ptt()), window, cx);
             }
             Self::PastePrompt => {
                 let focus = window.focused(cx).expect("the grid has the keyboard");

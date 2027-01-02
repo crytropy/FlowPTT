@@ -64,6 +64,7 @@ impl TypingTrial {
             store,
             passwords,
             update,
+            grid: self.grid.clone(),
             connect_to: None,
             reopen: None,
         });
