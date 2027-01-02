@@ -619,6 +619,7 @@ impl GridView {
     }
 
     fn follow_page(&mut self, cx: &mut Context<Self>) {
+        self.hovered_link = None;
         let page = self.shown_page(cx);
         let cursor = page.cursor();
         let text_blinks = match self.long_page(cx) {

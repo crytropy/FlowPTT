@@ -14,7 +14,6 @@ use gpui_kit::component::{
         NumberFieldOptions, SelectIndex, SettingField, SettingGroup, SettingItem, SettingPage,
         Settings as SettingsView,
     },
-    status_bar::StatusBar,
 };
 
 use semver::Version;
@@ -73,17 +72,11 @@ pub struct SettingsAccess {
 }
 
 impl SettingsAccess {
-    pub(crate) fn add_buttons_to(&self, bar: StatusBar) -> StatusBar {
-        bar.right(self.settings_button())
-    }
-
     pub(crate) fn settings_button(&self) -> Button {
         let access = self.clone();
         Button::new(SETTINGS_BUTTON)
             .small()
             .ghost()
-            .w_6()
-            .h_full()
             .icon(Icon::new(AssetIconName::Settings))
             .accessibility_label("設定")
             .tooltip("設定…")

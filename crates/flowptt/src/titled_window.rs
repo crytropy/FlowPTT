@@ -11,6 +11,7 @@ use crate::{
 };
 
 pub const TITLE: &str = "FlowPTT";
+const TITLE_BADGE: &str = "title-badge";
 pub const TITLE_BAR_HEIGHT: f32 = 32.0;
 const ABOVE_EVERY_DIALOG: usize = usize::MAX;
 
@@ -18,7 +19,6 @@ const ABOVE_EVERY_DIALOG: usize = usize::MAX;
 pub enum TitleBadgeTone {
     Live,
     Paused,
-    Disconnected,
 }
 
 impl TitleBadgeTone {
@@ -26,7 +26,6 @@ impl TitleBadgeTone {
         match self {
             Self::Live => cx.theme().success,
             Self::Paused => cx.theme().warning,
-            Self::Disconnected => cx.theme().danger,
         }
     }
 }
@@ -95,21 +94,26 @@ pub fn show_title_with_badge(title: &str, badge: TitleBadge, window: &mut Window
 }
 
 fn set_title(title: &str, badge: Option<TitleBadge>, window: &mut Window, cx: &mut App) {
-    window.set_window_title(title);
     let titled = window
         .root::<Root>()
         .flatten()
         .and_then(|root| root.read(cx).view().clone().downcast::<TitledWindow>().ok());
+    let next_title = SharedString::new(title);
     if let Some(titled) = titled {
-        titled.update(cx, |titled, cx| {
-            let next_title = SharedString::new(title);
-            if titled.title != next_title || titled.badge != badge {
-                titled.title = next_title;
-                titled.badge = badge;
-                cx.notify();
+        let changed = titled.update(cx, |titled, cx| {
+            if titled.title == next_title && titled.badge == badge {
+                return false;
             }
+            titled.title = next_title;
+            titled.badge = badge;
+            cx.notify();
+            true
         });
+        if !changed {
+            return;
+        }
     }
+    window.set_window_title(title);
 }
 
 #[cfg(windows)]
@@ -141,7 +145,7 @@ impl Render for TitledWindow {
             .min_w_0()
             .pl_2()
             .when_some(self.badge.clone(), |header, badge| {
-                let badge_selector = badge.text.clone();
+                let badge_selector = format!("{TITLE_BADGE}:{}", badge.text);
                 let color = badge.tone.color(cx);
                 header.child(
                     div()
@@ -155,7 +159,7 @@ impl Render for TitledWindow {
                         .bg(color.opacity(0.16))
                         .text_xs()
                         .text_color(color)
-                        .debug_selector(move || badge_selector.to_string())
+                        .debug_selector(move || badge_selector)
                         .child(div().size_1p5().rounded(cx.theme().radius_full()).bg(color))
                         .child(badge.text),
                 )
@@ -179,7 +183,7 @@ impl Render for TitledWindow {
                 deferred(
                     div().occlude().child(
                         TitleBar::new()
-                            .h_8()
+                            .h(px(TITLE_BAR_HEIGHT))
                             .bg(cx.theme().background)
                             .border_b_0()
                             .when(cfg!(windows), |bar| bar.pl_0())

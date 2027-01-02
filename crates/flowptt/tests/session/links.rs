@@ -1,6 +1,6 @@
 use bbs_net::ConnectOptions;
 use bbs_screen::Position;
-use gpui::{Modifiers, TestAppContext};
+use gpui::{Modifiers, MouseExitEvent, TestAppContext, point, px};
 
 use crate::long_page::{Pager, Site};
 use crate::{Client, site_sending};
@@ -36,6 +36,44 @@ fn hovering_a_link_previews_it_in_the_status_bar_until_the_mouse_moves_away(
     assert!(client.shows("https://a.example/b"));
 
     client.hover_cell(Position { row: 2, column: 1 });
+    assert!(!client.shows("https://a.example/b"));
+    assert!(client.shows("已連線"));
+
+    client.hover_cell(ON_THE_LINK);
+    assert!(client.shows("https://a.example/b"));
+    client.cx.simulate_event(MouseExitEvent {
+        position: point(px(-1.0), px(-1.0)),
+        pressed_button: None,
+        modifiers: Modifiers::none(),
+    });
+    client.cx.run_until_parked();
+    assert!(!client.shows("https://a.example/b"));
+    assert!(client.shows("已連線"));
+}
+
+#[gpui::test]
+fn scrolling_past_a_hovered_link_clears_its_preview(cx: &mut TestAppContext) {
+    let site = Site::with(Pager::new((1..=60).map(|number| {
+        if number == 3 {
+            vec!["see https://a.example/b now".to_owned()]
+        } else {
+            vec![format!("line {number}")]
+        }
+    })));
+    let mut client = site.reader(cx);
+    client.hover_cell(ON_THE_LINK);
+    assert!(client.shows("https://a.example/b"));
+
+    client.key("down");
+    client.settle();
+    assert!(!client.shows("https://a.example/b"));
+    assert!(client.shows("已連線"));
+
+    client.hover_cell(Position { row: 1, column: 8 });
+    assert!(client.shows("https://a.example/b"));
+    client.key("left");
+    client.wait_for_page_with("list of");
+    client.settle();
     assert!(!client.shows("https://a.example/b"));
     assert!(client.shows("已連線"));
 }

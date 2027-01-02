@@ -198,8 +198,12 @@ fn an_article_without_a_header_leaves_the_window_as_it_was(cx: &mut TestAppConte
 fn the_comment_field_and_the_buttons_are_inside_the_window_at_every_size(cx: &mut TestAppContext) {
     let site = Site::with(long_thread());
     let mut reader = Reader::of_a_thread(&site, "", cx);
+    for button in [LIVE_MODE_BUTTON, SETTINGS_BUTTON] {
+        let place = reader.client.cx.debug_bounds(button).expect(button);
+        assert_eq!(place.size, size(px(24.0), px(24.0)), "{button}");
+    }
     reader.enter();
-    assert!(reader.client.shows("3s"));
+    assert!(reader.client.shows("title-badge:3s"));
     assert!(reader.client.shows("實況模式"));
     assert!(!reader.client.shows("已連線"));
     assert!(!reader.client.shows("ws.ptt.cc"));

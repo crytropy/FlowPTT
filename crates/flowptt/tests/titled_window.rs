@@ -67,7 +67,9 @@ async fn the_title_bar_shows_another_title_until_it_is_taken_back(cx: &mut TestA
         );
     });
     cx.run_until_parked();
-    let badge = cx.debug_bounds("3s").expect("the title bar shows a badge");
+    let badge = cx
+        .debug_bounds("title-badge:3s")
+        .expect("the title bar shows a badge");
     let article = cx
         .debug_bounds("article")
         .expect("the title bar shows the article title");
@@ -76,7 +78,7 @@ async fn the_title_bar_shows_another_title_until_it_is_taken_back(cx: &mut TestA
 
     cx.update(|window, cx| titled_window::show_title(TITLE, window, cx));
     cx.run_until_parked();
-    assert!(cx.debug_bounds("3s").is_none());
+    assert!(cx.debug_bounds("title-badge:3s").is_none());
     assert!(cx.debug_bounds(TITLE).is_some());
     assert_eq!(cx.window_title().as_deref(), Some(TITLE));
 }

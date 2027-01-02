@@ -226,11 +226,14 @@ impl Render for CommentsAndTheBox {
             .child(under_the_comments(
                 refusal.map(|refusal| RefusalNotice {
                     text: told(refusal, most_columns),
-                    on_dismiss: None,
+                    on_dismiss: Rc::new(|_, _| {}),
                 }),
                 &self.comment_box,
                 DockStatus::live(cx),
-                DockActions::default(),
+                DockActions {
+                    on_leave: Rc::new(|_, _| {}),
+                    settings: None,
+                },
                 cx,
             ))
     }

@@ -8,7 +8,7 @@ use gpui::{
 };
 use gpui_kit::assets::IconName as AssetIconName;
 use gpui_kit::component::{
-    ActiveTheme, Colorize, Icon, Sizable,
+    ActiveTheme, Icon, Sizable,
     button::{Button, ButtonVariants},
     dialog::DialogId,
 };
@@ -24,11 +24,11 @@ use crate::{
     grid_view::{GridView, PATIENCE},
     keys::{PAGE_UP, bytes_for_key},
     leave_out_prompt::{SENDING_A_COMMENT, ask_to_leave_out},
-    live_window::{LIVE_MODE_BUTTON, RECONNECT_BUTTON},
+    live_window::LIVE_MODE_BUTTON,
     long_page::LongPage,
     session::Session,
     settings_page::SettingsAccess,
-    status_bar::status_dot,
+    status_bar::{status_dot, tinted_surface},
     titled_window::{TitleBadge, TitleBadgeTone},
 };
 
@@ -66,7 +66,7 @@ impl LeftOver {
     }
 }
 
-pub type WindowAction = Rc<dyn Fn(&mut Window, &mut App)>;
+type DockCallback = Rc<dyn Fn(&mut Window, &mut App)>;
 
 pub struct LiveMode {
     session: Entity<Session>,
@@ -74,7 +74,6 @@ pub struct LiveMode {
     comments: Entity<CommentListView>,
     comment_box: Entity<CommentBox>,
     settings: Option<SettingsAccess>,
-    on_reconnect: Option<WindowAction>,
     comment: Option<Draft>,
     refusal: Option<Refusal>,
     question: Option<DialogId>,
@@ -99,7 +98,6 @@ impl LiveMode {
         grid: Entity<GridView>,
         left_over: LeftOver,
         settings: Option<SettingsAccess>,
-        on_reconnect: Option<WindowAction>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
@@ -158,7 +156,6 @@ impl LiveMode {
             ],
             comment_box,
             settings,
-            on_reconnect,
             comment: None,
             refusal: None,
             question: None,
@@ -663,12 +660,7 @@ impl LiveMode {
     }
 
     pub(crate) fn title_badge(&self, cx: &App) -> TitleBadge {
-        if self.session.read(cx).status().is_over() {
-            TitleBadge {
-                text: "已斷線".into(),
-                tone: TitleBadgeTone::Disconnected,
-            }
-        } else if self.is_held() {
+        if self.is_held() {
             TitleBadge {
                 text: "暫停".into(),
                 tone: TitleBadgeTone::Paused,
@@ -686,13 +678,7 @@ impl LiveMode {
     }
 
     fn dock_status(&self, cx: &App) -> DockStatus {
-        if self.session.read(cx).status().is_over() {
-            DockStatus {
-                text: "已斷線",
-                dot: cx.theme().danger,
-                text_color: cx.theme().danger,
-            }
-        } else if self.comment.is_some() && self.leaves_after_the_comment {
+        if self.comment.is_some() && self.leaves_after_the_comment {
             DockStatus {
                 text: "送出中，送完就離開",
                 dot: cx.theme().info,
@@ -725,28 +711,26 @@ impl Focusable for LiveMode {
 impl Render for LiveMode {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let is_without_new_comments = self.is_paused_without_new_comments;
-        let is_disconnected = self.session.read(cx).status().is_over();
         let refusal = self.notice_of_the_refusal(cx).map(|text| {
             let this = cx.entity();
             let focus = self.comment_box.focus_handle(cx);
             RefusalNotice {
                 text,
-                on_dismiss: Some(Rc::new(move |window, cx| {
+                on_dismiss: Rc::new(move |window, cx| {
                     this.update(cx, |this, cx| {
                         this.refusal = None;
                         cx.notify();
                     });
                     window.focus(&focus, cx);
-                })),
+                }),
             }
         });
         let this = cx.entity();
         let actions = DockActions {
-            on_leave: Some(Rc::new(move |_, cx| {
+            on_leave: Rc::new(move |_, cx| {
                 this.update(cx, |this, cx| this.leave_once_the_comment_is_sent(cx));
-            })),
+            }),
             settings: self.settings.clone(),
-            on_reconnect: is_disconnected.then(|| self.on_reconnect.clone()).flatten(),
         };
         div()
             .size_full()
@@ -791,14 +775,12 @@ impl DockStatus {
 
 pub(crate) struct RefusalNotice {
     pub text: String,
-    pub on_dismiss: Option<WindowAction>,
+    pub on_dismiss: DockCallback,
 }
 
-#[derive(Default)]
 pub(crate) struct DockActions {
-    pub on_leave: Option<WindowAction>,
+    pub on_leave: DockCallback,
     pub settings: Option<SettingsAccess>,
-    pub on_reconnect: Option<WindowAction>,
 }
 
 pub(crate) fn told(refusal: &Refusal, most_columns: usize) -> String {
@@ -817,6 +799,7 @@ pub(crate) fn under_the_comments(
     cx: &App,
 ) -> impl IntoElement + use<> {
     let status_selector = status.text;
+    let on_leave = actions.on_leave;
     let leave = Button::new(LIVE_MODE_BUTTON)
         .small()
         .ghost()
@@ -824,9 +807,7 @@ pub(crate) fn under_the_comments(
         .accessibility_label("離開實況模式")
         .tooltip("離開實況模式 (Ctrl+Shift+L)")
         .debug_selector(|| LIVE_MODE_BUTTON.to_owned())
-        .when_some(actions.on_leave, |button, on_leave| {
-            button.on_click(move |_, window, cx| on_leave(window, cx))
-        });
+        .on_click(move |_, window, cx| on_leave(window, cx));
     div()
         .w_full()
         .flex()
@@ -839,6 +820,7 @@ pub(crate) fn under_the_comments(
         .border_color(cx.theme().border)
         .when_some(refusal, |dock, refusal| {
             let selector = refusal.text.clone();
+            let on_dismiss = refusal.on_dismiss;
             dock.child(
                 div()
                     .w_full()
@@ -848,7 +830,7 @@ pub(crate) fn under_the_comments(
                     .px_2()
                     .py_1()
                     .rounded(cx.theme().radius)
-                    .bg(cx.theme().danger.mix_oklab(cx.theme().background, 0.16))
+                    .bg(tinted_surface(cx.theme().danger, cx))
                     .border_1()
                     .border_color(cx.theme().danger.opacity(0.4))
                     .text_xs()
@@ -860,17 +842,15 @@ pub(crate) fn under_the_comments(
                             .debug_selector(move || selector)
                             .child(refusal.text),
                     )
-                    .when_some(refusal.on_dismiss, |strip, on_dismiss| {
-                        strip.child(
-                            Button::new(DISMISS_REFUSAL_BUTTON)
-                                .xsmall()
-                                .ghost()
-                                .icon(Icon::new(AssetIconName::Close))
-                                .accessibility_label("關閉提示")
-                                .debug_selector(|| DISMISS_REFUSAL_BUTTON.to_owned())
-                                .on_click(move |_, window, cx| on_dismiss(window, cx)),
-                        )
-                    }),
+                    .child(
+                        Button::new(DISMISS_REFUSAL_BUTTON)
+                            .xsmall()
+                            .ghost()
+                            .icon(Icon::new(AssetIconName::Close))
+                            .accessibility_label("關閉提示")
+                            .debug_selector(|| DISMISS_REFUSAL_BUTTON.to_owned())
+                            .on_click(move |_, window, cx| on_dismiss(window, cx)),
+                    ),
             )
         })
         .child(comment_box.clone())
@@ -904,16 +884,6 @@ pub(crate) fn under_the_comments(
                         .items_center()
                         .gap_1()
                         .flex_shrink_0()
-                        .when_some(actions.on_reconnect, |right, on_reconnect| {
-                            right.child(
-                                Button::new(RECONNECT_BUTTON)
-                                    .xsmall()
-                                    .danger()
-                                    .label("重新連線")
-                                    .debug_selector(|| RECONNECT_BUTTON.to_owned())
-                                    .on_click(move |_, window, cx| on_reconnect(window, cx)),
-                            )
-                        })
                         .child(leave)
                         .when_some(actions.settings, |right, settings| {
                             right.child(settings.settings_button())

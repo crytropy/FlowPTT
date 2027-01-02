@@ -1,7 +1,7 @@
 use bbs_screen::{Cells, Position, Selection};
 use gpui::{
-    App, Entity, Hitbox, KeyBinding, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent,
-    Pixels, Point, Window,
+    App, Entity, Hitbox, KeyBinding, MouseButton, MouseDownEvent, MouseExitEvent, MouseMoveEvent,
+    MouseUpEvent, Pixels, Point, Window,
 };
 
 use crate::{
@@ -161,6 +161,14 @@ pub fn follow_the_mouse(
                     grid.select(selection, cx);
                 }
             });
+        }
+    });
+    window.on_mouse_event({
+        let grid = grid.clone();
+        move |_: &MouseExitEvent, phase, _, cx| {
+            if phase.capture() {
+                grid.update(cx, |grid, cx| grid.set_hovered_link(None, cx));
+            }
         }
     });
     window.on_mouse_event({

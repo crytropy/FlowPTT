@@ -2,14 +2,15 @@ use std::rc::Rc;
 
 use gpui::{
     App, AppContext, Context, Div, Entity, FocusHandle, Focusable, InteractiveElement, IntoElement,
-    KeyBinding, ParentElement, Render, SharedString, Styled, Window, div, prelude::FluentBuilder,
-    rems,
+    KeyBinding, ParentElement, Rems, Render, SharedString, Styled, Window, div,
+    prelude::FluentBuilder, rems,
 };
 use gpui_kit::assets::IconName as AssetIconName;
 use gpui_kit::component::{
     ActiveTheme, Disableable, Icon, Sizable, WindowExt,
     button::{Button, ButtonVariants},
     dialog::DialogId,
+    status_bar::StatusBar,
 };
 
 use crate::{
@@ -36,7 +37,7 @@ use crate::{
     settings_store::{Problem, SettingsStore},
     site::Site,
     status_bar::{HEIGHT, StatusTone, status_dot, toned_status_bar},
-    titled_window::{self, TITLE, TitleBadge},
+    titled_window::{self, TITLE},
 };
 
 pub const RECONNECT_BUTTON: &str = "reconnect";
@@ -54,7 +55,7 @@ pub const UPDATE_BUTTON: &str = "update-and-reopen";
 pub const LIVE_MODE_ENDED_NOTICE: &str = "live-mode-ended";
 pub const TYPING_IS_IGNORED_NOTICE: &str = "typing-is-ignored";
 
-const LONGEST_HOST: f32 = 15.0;
+const LONGEST_HOST: Rems = rems(15.0);
 
 gpui_kit::actions!(live_window, [Paste, ToggleLiveMode]);
 
@@ -89,7 +90,6 @@ pub struct LiveWindow {
     paste_prompt: Option<DialogId>,
     close_prompt: Option<DialogId>,
     ask_to_reopen: Option<Box<dyn Fn()>>,
-    shown_title: (String, Option<TitleBadge>),
 }
 
 impl LiveWindow {
@@ -145,7 +145,6 @@ impl LiveWindow {
             paste_prompt: None,
             close_prompt: None,
             ask_to_reopen: None,
-            shown_title: (TITLE.to_owned(), None),
         }
     }
 
@@ -230,17 +229,12 @@ impl LiveWindow {
             });
             let left_over = std::mem::take(&mut self.left_over);
             let settings = self.settings.clone();
-            let this = cx.weak_entity();
-            let on_reconnect = Rc::new(move |window: &mut Window, cx: &mut App| {
-                let _ = this.update(cx, |this, cx| this.reconnect(window, cx));
-            });
             let live = cx.new(|cx| {
                 LiveMode::new(
                     self.session.clone(),
                     self.grid.clone(),
                     left_over,
                     settings,
-                    Some(on_reconnect),
                     window,
                     cx,
                 )
@@ -308,31 +302,25 @@ impl LiveWindow {
         self.sync_title(window, cx);
     }
 
-    fn sync_title(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let (title, badge) = match &self.live_mode {
-            Some(live) => (
-                self.grid
+    fn sync_title(&self, window: &mut Window, cx: &mut Context<Self>) {
+        match &self.live_mode {
+            Some(live) => {
+                let title = self
+                    .grid
                     .read(cx)
                     .article_title()
                     .unwrap_or(TITLE)
-                    .to_owned(),
-                Some(live.read(cx).title_badge(cx)),
-            ),
-            None => (
-                match self.grid.read(cx).article_title() {
+                    .to_owned();
+                let badge = live.read(cx).title_badge(cx);
+                titled_window::show_title_with_badge(&title, badge, window, cx);
+            }
+            None => {
+                let title = match self.grid.read(cx).article_title() {
                     Some(title) => format!("{TITLE} — {title}"),
                     None => TITLE.to_owned(),
-                },
-                None,
-            ),
-        };
-        if self.shown_title.0 == title && self.shown_title.1 == badge {
-            return;
-        }
-        self.shown_title = (title.clone(), badge.clone());
-        match badge {
-            Some(badge) => titled_window::show_title_with_badge(&title, badge, window, cx),
-            None => titled_window::show_title(&title, window, cx),
+                };
+                titled_window::show_title(&title, window, cx);
+            }
         }
     }
 
@@ -745,22 +733,70 @@ impl LiveWindow {
         }
     }
 
+    fn status_tone(&self, cx: &App) -> StatusTone {
+        let session = self.session.read(cx);
+        let grid = self.grid.read(cx);
+        let has_warning = grid.ignores_typing()
+            || self.why_live_mode_ended(cx).is_some()
+            || self.refused_login.is_some()
+            || self.starts_at_another_site_next_time(cx)
+            || self.password_notice.is_some()
+            || grid.not_sent_notice().is_some();
+        if session.status().is_over() {
+            StatusTone::Danger
+        } else if session.is_pasting() {
+            StatusTone::Info
+        } else if has_warning {
+            StatusTone::Warning
+        } else {
+            StatusTone::Normal
+        }
+    }
+
+    fn live_mode_tooltip(&self, cx: &App) -> &'static str {
+        let session = self.session.read(cx);
+        if self.can_enter_live_mode(cx) {
+            "開啟實況模式 (Ctrl+Shift+L)"
+        } else if session.status() != ConnectionStatus::Connected {
+            "連線後才能開啟實況模式"
+        } else if session.is_pasting() {
+            "貼上完成後才能開啟實況模式"
+        } else {
+            "在文章頁面才能開啟實況模式"
+        }
+    }
+
     fn status_bar_with_what_fits(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let tone = self.status_tone(cx);
         let offer = self
             .settings
             .as_ref()
             .filter(|_| self.live_mode.is_none())
             .and_then(|settings| settings.update_button(UPDATE_BUTTON, cx));
-        let with_the_offer = offer.map(|offer| self.status_bar(Some(offer), cx).into_any_element());
-        let without_it = self.status_bar(None, cx).into_any_element();
-        first_that_fits(HEIGHT, with_the_offer.into_iter().chain([without_it]))
+        let with_the_offer =
+            offer.map(|offer| self.status_bar(tone, Some(offer), cx).into_any_element());
+        let without_it = self.status_bar(tone, None, cx).into_any_element();
+        div()
+            .w_full()
+            .border_t_1()
+            .border_color(tone.border(cx))
+            .child(first_that_fits(
+                HEIGHT,
+                with_the_offer.into_iter().chain([without_it]),
+            ))
     }
 
     fn status_bar(
         &self,
+        tone: StatusTone,
         offer: Option<Button>,
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
+        let bar = self.status_bar_left(tone, cx);
+        self.status_bar_right(bar, offer, cx)
+    }
+
+    fn status_bar_left(&self, tone: StatusTone, cx: &mut Context<Self>) -> StatusBar {
         let session = self.session.read(cx);
         let (status, is_pasting) = (session.status(), session.is_pasting());
         let grid = self.grid.read(cx);
@@ -772,51 +808,15 @@ impl LiveWindow {
         let hovered_link = grid.hovered_link().map(str::to_owned);
         let host = session.site().host().to_owned();
         let why_ended = self.why_live_mode_ended(cx);
-        let has_warning = ignores_typing
-            || why_ended.is_some()
-            || self.refused_login.is_some()
-            || self.starts_at_another_site_next_time(cx)
-            || self.password_notice.is_some()
-            || notice.is_some();
-        let tone = if status.is_over() {
-            StatusTone::Danger
-        } else if is_pasting {
-            StatusTone::Info
-        } else if has_warning {
-            StatusTone::Warning
-        } else {
-            StatusTone::Normal
-        };
-        let dot_color = match tone {
-            StatusTone::Danger => cx.theme().danger,
-            StatusTone::Info => cx.theme().info,
-            StatusTone::Warning => cx.theme().warning,
-            StatusTone::Normal if status == ConnectionStatus::Connected => cx.theme().success,
-            StatusTone::Normal => cx.theme().warning,
-        };
+        let dot_color = tone.dot_color(status == ConnectionStatus::Connected, cx);
         let mono = cx.theme().mono_font_family.clone();
-        let can_enter_live = self.can_enter_live_mode(cx);
-        let live_tooltip = if can_enter_live {
-            "開啟實況模式 (Ctrl+Shift+L)"
-        } else if status != ConnectionStatus::Connected {
-            "連線後才能開啟實況模式"
-        } else if is_pasting {
-            "貼上完成後才能開啟實況模式"
-        } else {
-            "在文章頁面才能開啟實況模式"
-        };
-        let bar = match hovered_link {
+        match hovered_link {
             Some(url) => {
                 toned_status_bar(tone, named(url).font_family(mono).min_w_0().truncate(), cx)
             }
             None => toned_status_bar(tone, status_dot(dot_color, cx), cx)
                 .left(named(status_text(status)).flex_shrink_0())
-                .left(
-                    named(host)
-                        .font_family(mono)
-                        .max_w(rems(LONGEST_HOST))
-                        .truncate(),
-                )
+                .left(named(host).font_family(mono).max_w(LONGEST_HOST).truncate())
                 .when(self.offers_the_password(cx), |bar| {
                     bar.left(
                         Button::new(SEND_PASSWORD_BUTTON)
@@ -890,7 +890,20 @@ impl LiveWindow {
                             .child("貼上中…現在打的字貼完才送"),
                     )
                 }),
-        };
+        }
+    }
+
+    fn status_bar_right(
+        &self,
+        bar: StatusBar,
+        offer: Option<Button>,
+        cx: &mut Context<Self>,
+    ) -> StatusBar {
+        let session = self.session.read(cx);
+        let (status, is_pasting) = (session.status(), session.is_pasting());
+        let ignores_typing = self.grid.read(cx).ignores_typing();
+        let can_enter_live = self.can_enter_live_mode(cx);
+        let live_tooltip = self.live_mode_tooltip(cx);
         bar.when(ignores_typing, |bar| {
             bar.right(
                 Button::new(RESUME_TYPING_BUTTON)
@@ -932,8 +945,6 @@ impl LiveWindow {
             Button::new(LIVE_MODE_BUTTON)
                 .small()
                 .ghost()
-                .w_6()
-                .h_full()
                 .icon(Icon::new(AssetIconName::Radio))
                 .accessibility_label("開啟實況模式")
                 .tooltip(live_tooltip)
@@ -942,7 +953,7 @@ impl LiveWindow {
                 .on_click(cx.listener(|this, _, window, cx| this.toggle_live_mode(window, cx))),
         )
         .when_some(self.settings.as_ref(), |bar, settings| {
-            settings.add_buttons_to(bar)
+            bar.right(settings.settings_button())
         })
     }
 }
