@@ -54,7 +54,8 @@ impl GridElement {
                 .into_iter()
                 .filter_map(|preview| {
                     let Bounds { origin, size } = preview.bounds();
-                    let mut element = preview.into_element(self.typed_into.clone())?;
+                    let mut element =
+                        preview.into_element(text_area, self.typed_into.clone(), window, cx)?;
                     element.prepaint_as_root(
                         origin,
                         size.map(AvailableSpace::Definite),

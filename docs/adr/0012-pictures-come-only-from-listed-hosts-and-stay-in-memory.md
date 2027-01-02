@@ -10,7 +10,7 @@
 
 `imgur.com/xxx` 是網頁，不解析它，直接抓 `i.imgur.com/xxx.jpg`。Imgur 不管副檔名對不對，都送原本的檔案（2026-12-30 實際連過）。圖被刪掉時 Imgur 會轉到 `removed.png`，當成開不了。
 
-YouTube 影片的網址（`watch`、`shorts`、`live`、`embed`、`youtu.be`）抓 `i.ytimg.com` 上的縮圖，不連 `youtube.com`，也不送原本的網址。先抓 `hq720.jpg`；舊影片沒有這張，會回 404，就改抓每部影片都有的 `mqdefault.jpg`（2026-12-31 實際連過）。縮圖不寫比例也不能放大，整張點下去就用瀏覽器開原本的網址。小張的會放大到跟大張一樣寬，不然在高縮放比例的螢幕上會很小。
+YouTube 影片的網址（`watch`、`shorts`、`live`、`embed`、`youtu.be`）抓 `i.ytimg.com` 上的縮圖，不連 `youtube.com`，也不送原本的網址。先抓 `hq720.jpg`；舊影片沒有這張，會回 404，就改抓每部影片都有的 `mqdefault.jpg`（2026-12-31 實際連過）。縮圖不能放大，整張點下去就用瀏覽器開原本的網址。小張的會放大到跟大張一樣寬，不然在高縮放比例的螢幕上會很小。
 
 **X 貼文**的內文不是圖，跟 FxTwitter 要，見 [ADR 0016](0016-posts-on-x-are-read-through-fxtwitter.md)。
 
@@ -49,4 +49,5 @@ YouTube 影片的網址（`watch`、`shorts`、`live`、`embed`、`youtu.be`）�
 - 名單上的圖床看得到讀者的 IP 和抓圖的時間，YouTube 縮圖的那個主機是 Google 的。不想要就在設定裡把三個範圍都選「不開」。
 - 圖床換網址規則時要改程式。
 - 正在看的圖如果本身就超過 64 MB，會暫時超過上限。放大的那張、和播放 GIF 用的暫存，不算在 64 MB 裡，關掉或停播就放掉。
-- 放大時標題列還看得到，圖放在它下面，這樣放大時也能移動和關閉視窗。
+- 放大時標題列還看得到，遮罩和圖放在它下面，這樣放大時也能移動和關閉視窗。
+- 複製網址和用瀏覽器開，用的是比對過名單、整理好的圖片網址，不是文章裡寫的那個（例如 `imgur.com/xxx` 會變成 `i.imgur.com/xxx.jpg`）。

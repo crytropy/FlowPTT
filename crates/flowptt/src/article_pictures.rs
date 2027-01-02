@@ -3,7 +3,7 @@ use std::{
     sync::Arc,
 };
 
-use gpui::{AnyElement, App, AppContext, Bounds, Context, Entity, Pixels, RenderImage};
+use gpui::{AnyElement, App, AppContext, Bounds, Context, Entity, Pixels, RenderImage, Window};
 
 use crate::{
     article_page::ROWS_OF_TEXT,
@@ -14,6 +14,7 @@ use crate::{
     paint_plan::{CellMetrics, PixelRect},
     picture_address::{PictureAddress, PicturePreview, Preview},
     picture_element::{PlacedPicture, Shown},
+    picture_notice::{self, WhyNot},
     picture_size::{PictureSize, PixelSize},
     picture_store::{PictureStore, Seen},
     settings::PictureSettings,
@@ -58,10 +59,16 @@ impl Placed {
         }
     }
 
-    pub fn into_element(self, grid: Entity<GridView>) -> Option<AnyElement> {
+    pub fn into_element(
+        self,
+        in_sight: Bounds<Pixels>,
+        grid: Entity<GridView>,
+        window: &Window,
+        cx: &App,
+    ) -> Option<AnyElement> {
         match self {
-            Self::Picture(picture) => picture.into_element(grid),
-            Self::Post(post) => Some(post.into_element(grid)),
+            Self::Picture(picture) => picture.into_element(grid, window, cx),
+            Self::Post(post) => Some(post.into_element(in_sight, grid, window, cx)),
         }
     }
 }
@@ -288,13 +295,10 @@ impl ArticlePictures {
     fn shown(&self, address: &PictureAddress, cx: &App) -> Shown {
         match self.store.read(cx).see(address) {
             Seen::NotYet | Seen::WithoutItsPicture { .. } => Shown::Nothing,
-            Seen::Picture { image, .. } => Shown::Picture {
-                image: image.clone(),
-                percent: 100,
-            },
-            Seen::TooLarge => Shown::TooLarge,
-            Seen::FarTooLarge => Shown::FarTooLarge,
-            Seen::Broken => Shown::Broken,
+            Seen::Picture { image, .. } => Shown::Picture(image.clone()),
+            Seen::TooLarge => Shown::Notice(WhyNot::TooLarge),
+            Seen::FarTooLarge => Shown::Notice(WhyNot::FarTooLarge),
+            Seen::Broken => Shown::Notice(WhyNot::Broken),
         }
     }
 
@@ -316,10 +320,15 @@ impl ArticlePictures {
             width: metrics.grid_width() as u32,
             height: metrics.line_height as u32,
         };
-        let notice = |shown| Drawn {
-            size: whole_row,
-            rows: 1,
-            shown,
+        let notice = |why| Drawn {
+            size: PixelSize {
+                width: PictureSize::Normal
+                    .most_room(metrics)
+                    .map_or(whole_row.width, |room| room.width),
+                height: whole_row.height * picture_notice::ROWS as u32,
+            },
+            rows: picture_notice::ROWS,
+            shown: Shown::Notice(why),
         };
         let room = room_for(preview, size, metrics);
         let picture = |original: PixelSize| {
@@ -337,9 +346,9 @@ impl ArticlePictures {
                 rows: 0,
                 shown: Shown::Nothing,
             },
-            Seen::TooLarge => notice(Shown::TooLarge),
-            Seen::FarTooLarge => notice(Shown::FarTooLarge),
-            Seen::Broken => notice(Shown::Broken),
+            Seen::TooLarge => notice(WhyNot::TooLarge),
+            Seen::FarTooLarge => notice(WhyNot::FarTooLarge),
+            Seen::Broken => notice(WhyNot::Broken),
             Seen::WithoutItsPicture { original } => {
                 let (size, rows) = picture(original);
                 Drawn {
@@ -350,14 +359,10 @@ impl ArticlePictures {
             }
             Seen::Picture { original, image } => {
                 let (size, rows) = picture(original);
-                let share = f64::from(size.width) / f64::from(original.width);
                 Drawn {
                     size,
                     rows,
-                    shown: Shown::Picture {
-                        image: image.clone(),
-                        percent: (share * 100.0).round() as u32,
-                    },
+                    shown: Shown::Picture(image.clone()),
                 }
             }
         }
