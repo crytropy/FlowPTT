@@ -766,7 +766,7 @@ checksum = "2af50177e190e07a26ab74f8b1efbfe2ef87da2116221318cb1c2e82baf7de06"
 
 [[package]]
 name = "bbs-codec"
-version = "0.3.1"
+version = "0.4.0"
 dependencies = [
  "bbs-screen",
  "uao-rs",
@@ -775,7 +775,7 @@ dependencies = [
 
 [[package]]
 name = "bbs-net"
-version = "0.3.1"
+version = "0.4.0"
 dependencies = [
  "bbs-codec",
  "bbs-net",
@@ -791,7 +791,7 @@ dependencies = [
 
 [[package]]
 name = "bbs-screen"
-version = "0.3.1"
+version = "0.4.0"
 
 [[package]]
 name = "bit-set"
@@ -2148,7 +2148,7 @@ checksum = "8ce81f49ae8a0482e4c55ea62ebbd7e5a686af544c00b9d090bba3ff9be97b3d"
 
 [[package]]
 name = "flowptt"
-version = "0.3.1"
+version = "0.4.0"
 dependencies = [
  "anyhow",
  "async-channel",
