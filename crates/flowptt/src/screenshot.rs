@@ -2,7 +2,8 @@ use std::{cell::RefCell, rc::Rc, time::Duration};
 
 use bbs_screen::{ScreenModel, Selection};
 use gpui::{
-    App, AppContext, Context, Entity, IntoElement, ParentElement, Render, Styled, Window, div,
+    App, AppContext, Context, Entity, IntoElement, MouseDownEvent, MouseMoveEvent, MouseUpEvent,
+    ParentElement, Pixels, PlatformInput, Point, Render, Styled, Window, div,
 };
 use gpui_kit::base::{ReduceMotionPreference, Root, set_reduce_motion_preference};
 
@@ -54,6 +55,7 @@ pub struct Shot {
     pub with_comment_box: bool,
     pub refusal: Option<String>,
     pub picture: Option<Vec<u8>>,
+    pub mouse: Option<Mouse>,
     pub visible: Visible,
     pub selection: Option<Selection>,
     pub scale_factor: f32,
@@ -64,6 +66,38 @@ pub struct Shot {
     pub site_dialog: Option<SiteDialog>,
     pub title_bar: bool,
     pub status_bar: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Mouse {
+    pub position: Point<Pixels>,
+    pub clicks: bool,
+}
+
+impl Mouse {
+    fn act(self, window: &mut Window, cx: &mut App) {
+        let Self { position, clicks } = self;
+        let moved = MouseMoveEvent {
+            position,
+            ..MouseMoveEvent::default()
+        };
+        window.dispatch_event(PlatformInput::MouseMove(moved), cx);
+        if clicks {
+            let pressed = MouseDownEvent {
+                position,
+                click_count: 1,
+                ..MouseDownEvent::default()
+            };
+            let released = MouseUpEvent {
+                position,
+                click_count: 1,
+                ..MouseUpEvent::default()
+            };
+            window.dispatch_event(PlatformInput::MouseDown(pressed), cx);
+            window.dispatch_event(PlatformInput::MouseUp(released), cx);
+        }
+        window.draw(cx).clear(cx);
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

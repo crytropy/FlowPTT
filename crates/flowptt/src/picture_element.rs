@@ -1,46 +1,45 @@
 use std::sync::Arc;
 
 use gpui::{
-    AnyElement, App, Bounds, ClickEvent, Entity, InteractiveElement, IntoElement, ParentElement,
-    PathBuilder, Pixels, RenderImage, StatefulInteractiveElement, Styled, StyledImage, Window,
-    anchored, canvas, deferred, div, img, point, px, rgba, svg,
+    AnyElement, App, Bounds, ClipboardItem, Div, Entity, Hsla, InteractiveElement, IntoElement,
+    MouseButton, ParentElement, PathBuilder, Pixels, Rems, RenderImage, SharedString, Size,
+    StatefulInteractiveElement, StyleRefinement, Styled, Window, canvas, div, img, point,
+    prelude::FluentBuilder, rems, rgba,
+};
+use gpui_kit::{
+    assets::IconName,
+    component::{
+        ActiveTheme, Colorize, Icon, Sizable,
+        button::{Button, ButtonVariants},
+    },
 };
 
-use gpui_kit::{assets::IconName, component::tooltip::Tooltip};
-
 use crate::{
-    bundled_font,
+    download::ListedAddress,
     grid_view::GridView,
     picture_address::{PictureAddress, PicturePreview},
+    picture_notice::WhyNot,
 };
 
 pub const PICTURE: &str = "picture";
 pub const VIDEO: &str = "video";
-pub const SHRUNK_TO: &str = "picture-shrunk-to";
-pub const ZOOM_BUTTON: &str = "zoom-picture";
-pub const TRY_AGAIN: &str = "try-picture-again";
-pub const LOAD_ANYWAY: &str = "load-large-picture";
-pub const FAR_TOO_LARGE: &str = "picture-far-too-large";
-pub const ZOOMED_PICTURE: &str = "zoomed-picture";
+pub const COPY_ADDRESS: &str = "copy-picture-address";
+pub const OPEN_IN_BROWSER: &str = "open-picture-in-browser";
 
 const BEHIND_THE_PLAY_ICON: u32 = 0x0000_00b0;
-const UNDER_THE_MOUSE: u32 = 0x3030_30ff;
-const BESIDE_A_PICTURE: u32 = 0xa8a8_a8ff;
-const NOTICE_BACKGROUND: u32 = 0x3030_30ff;
-const AROUND_A_ZOOMED_PICTURE: u32 = 0x0000_00e0;
 const TEXT: u32 = 0xffff_ffff;
-const GAP: f32 = 8.0;
+const BUTTONS_OPACITY: f32 = 0.92;
+const BORDER_LEFT_WHEN_LIT: f32 = 0.7;
+const ROOM_FOR_THE_BUTTONS: Size<Rems> = Size {
+    width: rems(4.5),
+    height: rems(3.0),
+};
 
 #[derive(Clone)]
 pub enum Shown {
-    Picture {
-        image: Arc<RenderImage>,
-        percent: u32,
-    },
+    Picture(Arc<RenderImage>),
     Nothing,
-    TooLarge,
-    FarTooLarge,
-    Broken,
+    Notice(WhyNot),
 }
 
 pub struct PlacedPicture {
@@ -52,105 +51,128 @@ pub struct PlacedPicture {
 }
 
 impl PlacedPicture {
-    pub fn into_element(self, grid: Entity<GridView>) -> Option<AnyElement> {
+    pub fn into_element(
+        self,
+        grid: Entity<GridView>,
+        window: &Window,
+        cx: &App,
+    ) -> Option<AnyElement> {
         let size = self.bounds.size;
-        let room = div().w(size.width).h(size.height);
-        let line = self.line_height;
         let PicturePreview { address, video } = self.preview;
-        let element = match self.shown {
+        let image = match self.shown {
             Shown::Nothing => return None,
-            Shown::Picture { image, percent } => {
-                let room = room
-                    .debug_selector(|| PICTURE.to_owned())
-                    .relative()
-                    .child(img(image).id((PICTURE, self.order)).size_full());
-                match video {
-                    Some(video) => room
-                        .id((VIDEO, self.order))
-                        .cursor_pointer()
-                        .block_mouse_except_scroll()
-                        .child(play_icon(line))
-                        .on_click(move |_, _, cx| cx.open_url(&video))
-                        .into_any_element(),
-                    None => room
-                        .child(
-                            div()
-                                .debug_selector(|| SHRUNK_TO.to_owned())
-                                .absolute()
-                                .top_0()
-                                .right(size.width + px(GAP))
-                                .w(line * 3.0)
-                                .h(line)
-                                .flex()
-                                .justify_end()
-                                .line_height(line)
-                                .text_size(line * 0.6)
-                                .font_family(bundled_font::FAMILY)
-                                .text_color(rgba(BESIDE_A_PICTURE))
-                                .child(format!("{percent}%")),
-                        )
-                        .child(
-                            div()
-                                .id((ZOOM_BUTTON, self.order))
-                                .debug_selector(|| ZOOM_BUTTON.to_owned())
-                                .absolute()
-                                .top_0()
-                                .left(size.width + px(GAP))
-                                .size(line)
-                                .flex()
-                                .items_center()
-                                .justify_center()
-                                .rounded_sm()
-                                .hover(|button| button.bg(rgba(UNDER_THE_MOUSE)))
-                                .cursor_pointer()
-                                .block_mouse_except_scroll()
-                                .tooltip(|window, cx| Tooltip::new("放大").build(window, cx))
-                                .child(
-                                    svg()
-                                        .path(IconName::ZoomIn.path())
-                                        .size(line * 0.75)
-                                        .text_color(rgba(BESIDE_A_PICTURE)),
-                                )
-                                .on_click(move |_, window, cx| {
-                                    grid.update(cx, |grid, cx| grid.zoom(&address, window, cx));
-                                }),
-                        )
-                        .into_any_element(),
-                }
-            }
-            shown => return notice_about(&shown, self.order, &address, size.height, grid),
+            Shown::Picture(image) => image,
+            Shown::Notice(why) => return Some(why.across_the_grid(self.order, address, grid, cx)),
         };
-        Some(element)
+        let group = SharedString::from(format!("{PICTURE}-{}", self.order));
+        let radius = cx.theme().radius;
+        let picture = div()
+            .id((PICTURE, self.order))
+            .debug_selector(|| PICTURE.to_owned())
+            .group(group.clone())
+            .relative()
+            .w(size.width)
+            .h(size.height)
+            .rounded(radius)
+            .overflow_hidden()
+            .block_mouse_except_scroll()
+            .child(
+                img(image)
+                    .id(("image", self.order))
+                    .size_full()
+                    .rounded(radius),
+            );
+        let outline = outline_lit_with(&group, cx, |outline| outline)
+            .border_1()
+            .rounded(radius);
+        let element = match video {
+            Some(video) => picture
+                .cursor_pointer()
+                .child(play_icon(self.line_height))
+                .child(outline)
+                .on_click(move |_, _, cx| cx.open_url(&video)),
+            None => {
+                let room = ROOM_FOR_THE_BUTTONS.map(|side| side.to_pixels(window.rem_size()));
+                let has_room = size.width >= room.width && size.height >= room.height;
+                picture
+                    .cursor_default()
+                    .child(outline)
+                    .when(has_room, |picture| {
+                        picture.child(buttons_over_a_picture(&address, &group, cx))
+                    })
+                    .on_click(move |_, window, cx| {
+                        grid.update(cx, |grid, cx| grid.zoom(&address, window, cx));
+                    })
+            }
+        };
+        Some(element.into_any_element())
     }
 }
 
-pub(crate) fn notice_about(
-    shown: &Shown,
-    order: usize,
+pub(crate) fn lit(color: Hsla, cx: &App) -> Hsla {
+    color.mix_oklab(cx.theme().foreground, BORDER_LEFT_WHEN_LIT)
+}
+
+pub(crate) fn outline_lit_with(
+    group: &SharedString,
+    cx: &App,
+    under_the_mouse: impl FnOnce(StyleRefinement) -> StyleRefinement,
+) -> Div {
+    let color = lit(cx.theme().border, cx);
+    div()
+        .absolute()
+        .top_0()
+        .left_0()
+        .size_full()
+        .border_color(cx.theme().border)
+        .group_hover(group.clone(), |outline| {
+            under_the_mouse(outline.border_color(color))
+        })
+}
+
+fn buttons_over_a_picture(
     address: &PictureAddress,
-    height: Pixels,
-    grid: Entity<GridView>,
-) -> Option<AnyElement> {
-    let address = address.clone();
-    let element = match shown {
-        Shown::Picture { .. } | Shown::Nothing => return None,
-        Shown::FarTooLarge => notice(FAR_TOO_LARGE, order, "圖太大，開不了", height, |_, _, _| {}),
-        Shown::Broken => notice(
-            TRY_AGAIN,
-            order,
-            "開不了，點我重試",
-            height,
-            move |_, _, cx| grid.update(cx, |grid, cx| grid.try_picture_again(&address, cx)),
-        ),
-        Shown::TooLarge => notice(
-            LOAD_ANYWAY,
-            order,
-            "圖太大，點我下載",
-            height,
-            move |_, _, cx| grid.update(cx, |grid, cx| grid.load_large_picture(&address, cx)),
-        ),
+    group: &SharedString,
+    cx: &App,
+) -> impl IntoElement {
+    let radius = cx.theme().radius_tokens().sm;
+    let button = |id: &'static str, icon: IconName, tooltip: &'static str| {
+        Button::new(id)
+            .debug_selector(move || id.to_owned())
+            .ghost()
+            .small()
+            .rounded(radius)
+            .icon(Icon::new(icon))
+            .tooltip(tooltip)
     };
-    Some(element)
+    let (copied, opened) = (address.clone(), address.clone());
+    div()
+        .absolute()
+        .top_2()
+        .right_2()
+        .flex()
+        .gap_0p5()
+        .p_0p5()
+        .rounded(radius)
+        .border_1()
+        .border_color(cx.theme().border)
+        .bg(cx.theme().popover.opacity(BUTTONS_OPACITY))
+        .invisible()
+        .group_hover(group.clone(), |buttons| buttons.visible())
+        .cursor_default()
+        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+        .child(
+            button(COPY_ADDRESS, IconName::Copy, "複製圖片網址")
+                .on_click(move |_, _, cx| copy_address(&copied, cx)),
+        )
+        .child(
+            button(OPEN_IN_BROWSER, IconName::ExternalLink, "在瀏覽器開啟")
+                .on_click(move |_, _, cx| cx.open_url(opened.as_str())),
+        )
+}
+
+pub(crate) fn copy_address(address: &PictureAddress, cx: &mut App) {
+    cx.write_to_clipboard(ClipboardItem::new_string(address.as_str().to_owned()));
 }
 
 pub(crate) fn play_icon(line: Pixels) -> impl IntoElement {
@@ -186,71 +208,4 @@ pub(crate) fn play_icon(line: Pixels) -> impl IntoElement {
                 .justify_center()
                 .child(triangle.w(line * 0.7).h(line * 0.8)),
         )
-}
-
-fn notice(
-    id: &'static str,
-    order: usize,
-    text: &'static str,
-    height: Pixels,
-    on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
-) -> AnyElement {
-    div()
-        .w_full()
-        .h(height)
-        .flex()
-        .justify_center()
-        .child(
-            div()
-                .id((id, order))
-                .debug_selector(move || id.to_owned())
-                .h(height)
-                .px_2()
-                .flex()
-                .items_center()
-                .text_size(height * 0.6)
-                .line_height(height)
-                .font_family(bundled_font::FAMILY)
-                .text_color(rgba(TEXT))
-                .bg(rgba(NOTICE_BACKGROUND))
-                .cursor_pointer()
-                .block_mouse_except_scroll()
-                .child(text)
-                .on_click(on_click),
-        )
-        .into_any_element()
-}
-
-pub fn zoomed_picture(
-    image: Option<Arc<RenderImage>>,
-    height_above: Pixels,
-    grid: Entity<GridView>,
-    window: &Window,
-) -> impl IntoElement {
-    let size = window.viewport_size();
-    let mut cover = div()
-        .id(ZOOMED_PICTURE)
-        .debug_selector(|| ZOOMED_PICTURE.to_owned())
-        .w(size.width)
-        .h(size.height)
-        .pt(height_above)
-        .flex()
-        .items_center()
-        .justify_center()
-        .bg(rgba(AROUND_A_ZOOMED_PICTURE))
-        .occlude()
-        .on_click(move |_, _, cx| grid.update(cx, |grid, cx| grid.stop_zooming(cx)));
-    if let Some(image) = image {
-        let drawn = image.size(0);
-        let scale = window.scale_factor();
-        let side = |device: gpui::DevicePixels| px(f32::from(px(i32::from(device) as f32)) / scale);
-        cover = cover.child(
-            img(image)
-                .id("zoomed-image")
-                .object_fit(gpui::ObjectFit::Contain)
-                .w(side(drawn.width).min(size.width))
-                .h(side(drawn.height).min(size.height - height_above)),
-        );
-    }
-    deferred(anchored().position(point(px(0.0), px(0.0))).child(cover)).with_priority(1)
 }

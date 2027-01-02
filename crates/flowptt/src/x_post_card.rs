@@ -18,10 +18,9 @@ pub const FONT: &str = "PingFang TC";
 const ELLIPSIS: &str = "…";
 const MOST_CHARACTERS_MEASURED: usize = 2000;
 const ROWS_AROUND_THE_CARD: f32 = 0.3;
-const PADDING: f32 = 0.5;
-const GAP: f32 = 0.3;
+const GAP: f32 = 0.31;
 const BETWEEN_PICTURES: f32 = 0.08;
-const AVATAR: f32 = 1.65;
+const AVATAR: f32 = 1.54;
 const LINE: f32 = 0.92;
 const TEXT: f32 = 0.66;
 const BADGE: f32 = 0.7;
@@ -31,6 +30,7 @@ struct Shape {
     columns: i32,
     most_lines: usize,
     text_scale: f32,
+    padding: f32,
 }
 
 impl Shape {
@@ -40,11 +40,13 @@ impl Shape {
                 columns: 44,
                 most_lines: 10,
                 text_scale: 1.0,
+                padding: 0.62,
             }),
             PictureSize::Small => Some(Self {
                 columns: 32,
                 most_lines: 6,
                 text_scale: 0.88,
+                padding: 0.46,
             }),
             PictureSize::Off => None,
         }
@@ -71,6 +73,7 @@ pub struct Corners {
 #[derive(Clone, Debug)]
 pub struct XPostCard {
     pub post: Arc<XPost>,
+    pub size: PictureSize,
     pub rows: usize,
     pub outline: PixelRect,
     pub padding: i32,
@@ -83,7 +86,7 @@ pub struct XPostCard {
     pub first_line: PixelRect,
     pub font_size: f32,
     pub tiles: Vec<Tile>,
-    pub footer: PixelRect,
+    pub footer: Option<PixelRect>,
     pub posted_at: Option<String>,
 }
 
@@ -99,7 +102,7 @@ impl XPostCard {
         let rows_high = |rows: f32| (rows * row).round() as i32;
         let text_high = |rows: f32| rows_high(rows * shape.text_scale);
         let width = shape.columns * metrics.cell_width;
-        let (padding, gap) = (rows_high(PADDING), rows_high(GAP));
+        let (padding, gap) = (rows_high(shape.padding), rows_high(GAP));
         let inner = (width - 2 * padding).max(1);
         let (line, font_size) = (text_high(LINE), text_high(TEXT) as f32);
         let (badge, logo) = (text_high(BADGE), text_high(LOGO));
@@ -153,7 +156,8 @@ impl XPostCard {
         let posted_at = post
             .posted_at
             .map(|at| posted_at_as_told(at, TimeZone::system()));
-        below += if posted_at.is_some() || post.views.is_some() {
+        let has_a_footer = posted_at.is_some() || post.views.is_some();
+        below += if has_a_footer {
             line + padding
         } else {
             padding - gap
@@ -168,6 +172,7 @@ impl XPostCard {
         };
         Some(Self {
             post: post.clone(),
+            size,
             rows,
             outline,
             padding,
@@ -180,7 +185,7 @@ impl XPostCard {
             first_line,
             font_size,
             tiles,
-            footer,
+            footer: has_a_footer.then_some(footer),
             posted_at,
         })
     }

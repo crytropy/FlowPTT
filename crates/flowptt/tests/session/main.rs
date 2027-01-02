@@ -226,6 +226,18 @@ impl<'a> Client<'a> {
         self.cx.run_until_parked();
     }
 
+    fn hover(&mut self, selector: &'static str) {
+        self.cx.run_until_parked();
+        let place = self.cx.debug_bounds(selector).expect(selector);
+        self.cx
+            .simulate_mouse_move(place.center(), None, Modifiers::none());
+        self.cx.run_until_parked();
+    }
+
+    fn on_the_clipboard(&mut self) -> Option<String> {
+        self.cx.read_from_clipboard().and_then(|item| item.text())
+    }
+
     fn press(&mut self, key: &'static str) {
         let keystroke = Keystroke::parse(key).unwrap();
         self.cx.simulate_event(KeyDownEvent {

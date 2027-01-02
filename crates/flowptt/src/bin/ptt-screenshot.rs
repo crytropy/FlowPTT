@@ -9,11 +9,12 @@ use flowptt::{
     fake_page::fake_page,
     paint_plan::Visible,
     program_update::{DownloadFailed, NoAnswer, UpdateStatus},
-    screenshot::{self, Shot, SiteDialog},
+    screenshot::{self, Mouse, Shot, SiteDialog},
     settings::Settings,
     settings_page::FirstShown,
     settings_store::SettingsFile,
 };
+use gpui::{Pixels, Point, point, px};
 use semver::Version;
 
 const USAGE: &str = "\
@@ -25,7 +26,7 @@ usage:
                  [--site-list | --site-form | --site-removal]
                  [--replay RECORDING [--at MILLIS] [--from MILLIS]] [--scroll ROWS]
                  [--live] [--comment-box [--refusal WHY]]
-                 [--picture PICTURE] OUT.png
+                 [--picture PICTURE] [--hover X,Y | --click X,Y] OUT.png
       Draws a page in the background and saves it as a PNG.
       Without --replay, it is the fake page.
       With --replay, it is the page RECORDING ends on. With --at, the replay stops after the
@@ -43,6 +44,8 @@ usage:
       With --picture, every address of a picture in the article shows the file PICTURE.
       Nothing is downloaded. Without it, no picture opens. Posts on X are made up,
       unless SETTINGS.toml turns them off.
+      With --hover, the mouse is at that place, in pixels of the window at scale 1. With
+      --click, it has also clicked there, so a picture under it is zoomed.
       FACTOR is the display scale: 1 (default), 1.25, 1.5, 2...
       WIDTHxHEIGHT is the size of the picture in pixels. Without --size, it is what the first
       window of flowptt measures at that scale.
@@ -81,6 +84,7 @@ struct Request {
     with_comment_box: bool,
     refusal: Option<String>,
     picture: Option<PathBuf>,
+    mouse: Option<Mouse>,
     path: PathBuf,
 }
 
@@ -103,6 +107,7 @@ fn parse(mut arguments: impl Iterator<Item = String>) -> Option<Request> {
     let mut with_comment_box = false;
     let mut refusal = None;
     let mut picture = None;
+    let mut mouse = None;
     let mut path = None;
     while let Some(argument) = arguments.next() {
         match argument.as_str() {
@@ -132,6 +137,12 @@ fn parse(mut arguments: impl Iterator<Item = String>) -> Option<Request> {
             "--comment-box" => with_comment_box = true,
             "--refusal" => refusal = Some(arguments.next()?),
             "--picture" => picture = Some(PathBuf::from(arguments.next()?)),
+            "--hover" | "--click" => {
+                mouse = Some(Mouse {
+                    position: parse_place(&arguments.next()?)?,
+                    clicks: argument == "--click",
+                });
+            }
             flag if flag.starts_with("--") => return None,
             _ if path.is_some() => return None,
             out => path = Some(PathBuf::from(out)),
@@ -167,6 +178,7 @@ fn parse(mut arguments: impl Iterator<Item = String>) -> Option<Request> {
         with_comment_box,
         refusal,
         picture,
+        mouse,
         path: path?,
     })
 }
@@ -198,6 +210,11 @@ fn parse_size(text: &str) -> Option<(u32, u32)> {
     };
     let (width, height) = text.split_once('x')?;
     Some((side(width)?, side(height)?))
+}
+
+fn parse_place(text: &str) -> Option<Point<Pixels>> {
+    let (x, y) = text.split_once(',')?;
+    Some(point(px(x.parse().ok()?), px(y.parse().ok()?)))
 }
 
 fn parse_selection(text: &str) -> Option<Selection> {
@@ -252,6 +269,7 @@ fn run(request: &Request) -> Result<()> {
             Some(path) => Some(std::fs::read(path).with_context(|| path.display().to_string())?),
             None => None,
         },
+        mouse: request.mouse,
         visible: request.visible,
         selection: request.selection,
         settings: match &request.settings {

@@ -30,14 +30,13 @@ use crate::{
     mouse_selection::{CopySelection, KEY_CONTEXT, MouseSelection},
     paint_plan::{Visible, has_blinking_text},
     picture_address::PictureAddress,
-    picture_element::zoomed_picture,
     picture_file,
     picture_player::{PlayedFrame, play},
-    picture_size::PixelSize,
     picture_store::PictureStore,
     settings::{LiveSettings, PictureSettings},
     site::Encoding,
     web_address::{RowOfALine, WebLink, links_in_a_line},
+    zoomed_picture::{ZoomedPicture, room_for_the_picture},
 };
 
 pub const INITIAL_WIDTH: f32 = 960.0;
@@ -73,7 +72,7 @@ impl Cells for Surface<'_> {
 }
 
 struct Zoomed {
-    image: Option<Arc<RenderImage>>,
+    picture: ZoomedPicture,
     _drawing: Task<()>,
 }
 
@@ -379,12 +378,7 @@ impl GridView {
         let Some((file, original)) = self.pictures().read(cx).file(address) else {
             return;
         };
-        let device = |length: Pixels| (f32::from(length) * window.scale_factor()) as u32;
-        let viewport = window.viewport_size();
-        let size = original.shrunk_into(PixelSize {
-            width: device(viewport.width),
-            height: device(viewport.height - self.height_above_the_grid),
-        });
+        let size = original.shrunk_into(room_for_the_picture(self.height_above_the_grid, window));
         let animates = self.pictures().read(cx).animates();
         let drawing = cx.spawn(async move |this, cx| {
             let still = file.clone();
@@ -419,7 +413,11 @@ impl GridView {
             }
         });
         self.zoomed = Some(Zoomed {
-            image: None,
+            picture: ZoomedPicture {
+                address: address.clone(),
+                original,
+                image: None,
+            },
             _drawing: drawing,
         });
         self.set_composition(None, cx);
@@ -430,7 +428,7 @@ impl GridView {
 
     fn show_zoomed(&mut self, image: Arc<RenderImage>, cx: &mut Context<Self>) {
         if let Some(zoomed) = &mut self.zoomed
-            && let Some(before) = zoomed.image.replace(image)
+            && let Some(before) = zoomed.picture.image.replace(image)
         {
             cx.drop_image(before, None);
         }
@@ -438,10 +436,7 @@ impl GridView {
     }
 
     pub(crate) fn stop_zooming(&mut self, cx: &mut Context<Self>) {
-        if let Some(Zoomed {
-            image: Some(image), ..
-        }) = self.zoomed.take()
-        {
+        if let Some(image) = self.zoomed.take().and_then(|zoomed| zoomed.picture.image) {
             cx.drop_image(image, None);
         }
         cx.notify();
@@ -866,11 +861,11 @@ impl Render for GridView {
             .bg(self.look.hsla(DEFAULT_BACKGROUND))
             .child(GridElement::new(cx.entity(), self.visible()))
             .when_some(self.zoomed.as_ref(), |grid, zoomed| {
-                grid.child(zoomed_picture(
-                    zoomed.image.clone(),
+                grid.child(zoomed.picture.clone().into_element(
                     self.height_above_the_grid,
                     cx.entity(),
                     window,
+                    cx,
                 ))
             })
             .when(self.is_resetting_the_input_method, |grid| {

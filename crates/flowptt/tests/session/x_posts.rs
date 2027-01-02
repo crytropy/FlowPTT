@@ -3,14 +3,18 @@ use std::sync::Arc;
 use bbs_screen::Position;
 use flowptt::link_mark::LinkMark;
 use flowptt::paint_plan::CellMetrics;
-use flowptt::picture_element::{TRY_AGAIN, ZOOM_BUTTON, ZOOMED_PICTURE};
+use flowptt::picture_notice::{FAR_TOO_LARGE, LOAD_ANYWAY, TRY_AGAIN};
 use flowptt::picture_size::PictureSize;
+use flowptt::picture_store::LARGEST_WITHOUT_ASKING;
 use flowptt::settings::PictureSettings;
 use flowptt::x_post::XPost;
 use flowptt::x_post_card::XPostCard;
-use flowptt::x_post_element::{LENGTH_OF_A_VIDEO, POST, POST_AVATAR, POST_PICTURE};
+use flowptt::x_post_element::{
+    LEADS_TO_THE_POST, LENGTH_OF_A_VIDEO, POST, POST_AVATAR, POST_PICTURE,
+};
 use flowptt::x_post_store::MOST_BYTES;
-use gpui::{TestAppContext, px};
+use flowptt::zoomed_picture::ZOOMED_PICTURE;
+use gpui::{Modifiers, TestAppContext, px};
 use serde_json::{Value, json};
 
 use crate::Client;
@@ -127,26 +131,76 @@ fn a_post_opens_under_its_address_and_a_click_leads_to_it(cx: &mut TestAppContex
 }
 
 #[gpui::test]
-fn photos_of_a_post_are_shown_and_zoomed(cx: &mut TestAppContext) {
-    let photos = ["A", "B", "C", "D"];
-    let answers = photos.map(large);
-    let mut serving: Vec<_> = answers
-        .iter()
-        .map(|address| (address.as_str(), png(1600, 900)))
-        .collect();
-    serving.push((ASKED_FOR, post("four", &photos.map(photo))));
-    let host = Host::serving(&serving, cx);
+fn a_click_on_a_photo_of_a_post_zooms_it(cx: &mut TestAppContext) {
+    for photos in [&["A"][..], &["A", "B", "C", "D"]] {
+        let answers: Vec<_> = photos.iter().map(|name| large(name)).collect();
+        let media: Vec<_> = photos.iter().map(|name| photo(name)).collect();
+        let mut serving: Vec<_> = answers
+            .iter()
+            .map(|address| (address.as_str(), png(1600, 900)))
+            .collect();
+        serving.push((ASKED_FOR, post("photos", &media)));
+        let host = Host::serving(&serving, cx);
+        let site = article(&[(PICTURE_ROW, WRITTEN)], 100);
+        let mut client = site.reader(cx);
+        client.turn_posts_on();
+        let asked = host.asked();
+        assert!(answers.iter().all(|address| asked.contains(address)));
+        let card = client.cx.debug_bounds(POST).unwrap();
+        assert!(card.size.height < px(client.line_height() * 22.0));
+        client.click(POST_PICTURE);
+        client.settle();
+        assert!(client.shows(ZOOMED_PICTURE));
+        assert!(client.shows("1600 × 900"));
+        assert_eq!(client.cx.opened_url(), None);
+        assert_eq!(site.server.upstream(), b"");
+    }
+}
+
+#[gpui::test]
+fn a_card_says_where_it_leads_while_the_mouse_is_on_it(cx: &mut TestAppContext) {
+    Host::serving(&[(ASKED_FOR, post("hello", &[]))], cx);
     let site = article(&[(PICTURE_ROW, WRITTEN)], 100);
     let mut client = site.reader(cx);
     client.turn_posts_on();
-    let asked = host.asked();
-    assert!(answers.iter().all(|address| asked.contains(address)));
-    let card = client.cx.debug_bounds(POST).unwrap();
-    assert!(card.size.height < px(client.line_height() * 22.0));
-    client.click(ZOOM_BUTTON);
+    assert!(!client.shows(LEADS_TO_THE_POST));
+    client.hover(POST);
+    assert!(client.shows(LEADS_TO_THE_POST));
+    client.click(LEADS_TO_THE_POST);
+    assert_eq!(client.cx.opened_url().as_deref(), Some(WRITTEN));
+    let away = client.middle_of(Position { row: 0, column: 0 });
+    client.cx.simulate_mouse_move(away, None, Modifiers::none());
+    assert!(!client.shows(LEADS_TO_THE_POST));
+}
+
+#[gpui::test]
+fn a_photo_too_large_for_a_card_is_loaded_after_a_click_and_moves_nothing(cx: &mut TestAppContext) {
+    let address = large("A");
+    let host = Host::serving(
+        &[
+            (ASKED_FOR, post("one", &[photo("A")])),
+            (
+                &address,
+                Answer::Announced(LARGEST_WITHOUT_ASKING.bytes + 1),
+            ),
+        ],
+        cx,
+    );
+    let site = article(&[(PICTURE_ROW, WRITTEN)], 100);
+    let mut client = site.reader(cx);
+    client.turn_posts_on();
+    let rows = client.rows_of_the_card();
+    let asked = host.asked().len();
+    host.answer(&address, Answer::Announced(1024 * 1024 * 1024));
+    client.click(LOAD_ANYWAY);
     client.settle();
-    assert!(client.shows(ZOOMED_PICTURE));
+    assert_eq!(host.asked().len(), asked + 1);
+    client.click(FAR_TOO_LARGE);
+    client.settle();
+    assert!(client.shows(FAR_TOO_LARGE) && !client.shows(ZOOMED_PICTURE));
+    assert_eq!(host.asked().len(), asked + 1);
     assert_eq!(client.cx.opened_url(), None);
+    assert_eq!(client.rows_of_the_card(), rows);
 }
 
 #[gpui::test]
@@ -172,7 +226,7 @@ fn a_card_has_its_whole_height_before_its_pictures_arrive(cx: &mut TestAppContex
     host.answer(&address, png(1600, 900));
     client.click(TRY_AGAIN);
     client.settle();
-    assert!(client.shows(ZOOM_BUTTON));
+    assert!(!client.shows(TRY_AGAIN));
     assert_eq!(client.cx.opened_url(), None);
     assert_eq!(client.rows_of_the_card(), waiting);
 }
@@ -196,7 +250,7 @@ fn the_cover_of_a_video_leads_to_the_post(cx: &mut TestAppContext) {
     let site = article(&[(PICTURE_ROW, WRITTEN)], 100);
     let mut client = site.reader(cx);
     client.turn_posts_on();
-    assert!(client.shows(LENGTH_OF_A_VIDEO) && !client.shows(ZOOM_BUTTON));
+    assert!(client.shows(LENGTH_OF_A_VIDEO));
     client.click(POST_PICTURE);
     assert_eq!(client.cx.opened_url().as_deref(), Some(WRITTEN));
 }

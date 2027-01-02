@@ -47,6 +47,7 @@ async fn capture_hidden_window(shot: Shot, cx: &mut AsyncApp) -> Result<RgbaImag
     let with_status_bar = shot.status_bar;
     let has_pictures = shot.picture.is_some();
     cx.update(|cx| prepare(&shot, cx))?;
+    let mouse = shot.mouse;
     let options = WindowOptions {
         show: false,
         focus: false,
@@ -87,6 +88,10 @@ async fn capture_hidden_window(shot: Shot, cx: &mut AsyncApp) -> Result<RgbaImag
     }
     if with_settings_page {
         cx.background_executor().timer(TIME_TO_LIST_FONTS).await;
+    }
+    if let Some(mouse) = mouse {
+        cx.update_window(window.into(), |_, window, cx| mouse.act(window, cx))?;
+        cx.background_executor().timer(TIME_TO_OPEN_PICTURES).await;
     }
     let image = cx.update_window(window.into(), |_, window, cx| {
         window.draw(cx).clear(cx);

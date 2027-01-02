@@ -22,6 +22,7 @@ pub fn capture(shot: Shot) -> Result<RgbaImage> {
     let with_settings_page = shot.settings_page.is_some();
     let with_status_bar = shot.status_bar;
     let has_pictures = shot.picture.is_some();
+    let mouse = shot.mouse;
     let logical = |device: u32| px(device as f32 / scale_factor);
     let once_laid_out = OnceLaidOut::default();
     let window = cx.open_window(size(logical(width), logical(height)), |window, cx| {
@@ -47,6 +48,11 @@ pub fn capture(shot: Shot) -> Result<RgbaImage> {
     }
     if with_settings_page {
         std::thread::sleep(TIME_TO_LIST_FONTS);
+        cx.run_until_parked();
+        cx.update_window(window.into(), |_, window, cx| window.draw(cx).clear(cx))?;
+    }
+    if let Some(mouse) = mouse {
+        cx.update_window(window.into(), |_, window, cx| mouse.act(window, cx))?;
         cx.run_until_parked();
         cx.update_window(window.into(), |_, window, cx| window.draw(cx).clear(cx))?;
     }
