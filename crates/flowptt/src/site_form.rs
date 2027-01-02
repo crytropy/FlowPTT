@@ -1,7 +1,7 @@
 use gpui::{
     App, AppContext, Context, Div, Entity, EventEmitter, InteractiveElement, IntoElement,
-    ParentElement, Render, StatefulInteractiveElement, Styled, Subscription, Window, div,
-    prelude::FluentBuilder,
+    ParentElement, Pixels, Render, StatefulInteractiveElement, Styled, Subscription, Window, div,
+    prelude::FluentBuilder, px,
 };
 use gpui_kit::assets::IconName as AssetIconName;
 use gpui_kit::base::actions::Confirm;
@@ -35,6 +35,8 @@ pub const BACK_BUTTON: &str = "back-to-sites";
 
 const UNREADABLE_PASSWORD: &str =
     "讀不到存的密碼。要換就重新輸入；要刪掉就關掉「自動儲存密碼」，再按「儲存」";
+
+const ROOM_FOR_THE_FOCUS_RING: Pixels = px(4.0);
 
 pub(crate) struct FormClosed;
 
@@ -361,7 +363,9 @@ impl Render for SiteForm {
             .font_family(mono);
         div()
             .id("site-page")
-            .size_full()
+            .mx(-ROOM_FOR_THE_FOCUS_RING)
+            .px(ROOM_FOR_THE_FOCUS_RING)
+            .h_full()
             .overflow_y_scroll()
             .flex()
             .flex_col()
@@ -370,6 +374,8 @@ impl Render for SiteForm {
             .child(
                 div()
                     .id("site-form")
+                    .mx(-ROOM_FOR_THE_FOCUS_RING)
+                    .px(ROOM_FOR_THE_FOCUS_RING)
                     .flex_1()
                     .min_h_24()
                     .overflow_y_scroll()
