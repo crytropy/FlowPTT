@@ -1,17 +1,22 @@
+use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 use gpui::{
-    App, AppContext, Context, Entity, EventEmitter, FocusHandle, Focusable, InteractiveElement,
-    IntoElement, KeystrokeEvent, ParentElement, Render, Styled, Subscription, Task, Window, div,
-    prelude::FluentBuilder,
+    App, AppContext, Context, Entity, EventEmitter, FocusHandle, Focusable, Hsla,
+    InteractiveElement, IntoElement, KeystrokeEvent, ParentElement, Render, Styled, Subscription,
+    Task, Window, div, prelude::FluentBuilder,
 };
-use gpui_kit::component::{ActiveTheme, Disableable, Sizable, button::Button, dialog::DialogId};
+use gpui_kit::assets::IconName as AssetIconName;
+use gpui_kit::component::{
+    ActiveTheme, Colorize, Icon, Sizable,
+    button::{Button, ButtonVariants},
+    dialog::DialogId,
+};
 
 use crate::{
     article_header::ArticleHeader,
     article_page::{PageRead, read_page},
     article_reader::LastPage,
-    bundled_font,
     comment_box::{CommentBox, EnterPressed, Unsent},
     comment_list_view::{CommentListView, HasRoomForOlder, over_the_comments},
     comment_sending::{Draft, LONGEST_NAME, Refusal, most_columns_with_a_name_of},
@@ -19,12 +24,15 @@ use crate::{
     grid_view::{GridView, PATIENCE},
     keys::{PAGE_UP, bytes_for_key},
     leave_out_prompt::{SENDING_A_COMMENT, ask_to_leave_out},
+    live_window::{LIVE_MODE_BUTTON, RECONNECT_BUTTON},
     long_page::LongPage,
     session::Session,
-    status_bar::status_bar,
+    settings_page::SettingsAccess,
+    status_bar::status_dot,
+    titled_window::{TitleBadge, TitleBadgeTone},
 };
 
-pub const PAUSE_BUTTON: &str = "pause-updates";
+pub const DISMISS_REFUSAL_BUTTON: &str = "dismiss-refusal";
 pub const LONG_ENOUGH_FOR_THE_REST_OF_A_PAGE: Duration = Duration::from_secs(1);
 const CONTINUE_NOTICE: &str = "continue-updates";
 const LONGEST_WITHOUT_A_NEW_COMMENT: Duration = Duration::from_secs(30 * 60);
@@ -40,12 +48,6 @@ enum Phase {
         was_paused: bool,
     },
     Over,
-}
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Pause {
-    ByThePerson,
-    WithoutNewComments,
 }
 
 pub struct ReadyToLeave;
@@ -64,11 +66,15 @@ impl LeftOver {
     }
 }
 
+pub type WindowAction = Rc<dyn Fn(&mut Window, &mut App)>;
+
 pub struct LiveMode {
     session: Entity<Session>,
     grid: Entity<GridView>,
     comments: Entity<CommentListView>,
     comment_box: Entity<CommentBox>,
+    settings: Option<SettingsAccess>,
+    on_reconnect: Option<WindowAction>,
     comment: Option<Draft>,
     refusal: Option<Refusal>,
     question: Option<DialogId>,
@@ -76,7 +82,7 @@ pub struct LiveMode {
     comment_may_have_been_sent: bool,
     header: Option<ArticleHeader>,
     phase: Phase,
-    pause: Option<Pause>,
+    is_paused_without_new_comments: bool,
     is_in_sight: bool,
     newest_comment_at: Instant,
     timer: Option<Task<()>>,
@@ -92,6 +98,8 @@ impl LiveMode {
         session: Entity<Session>,
         grid: Entity<GridView>,
         left_over: LeftOver,
+        settings: Option<SettingsAccess>,
+        on_reconnect: Option<WindowAction>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
@@ -149,6 +157,8 @@ impl LiveMode {
                 }),
             ],
             comment_box,
+            settings,
+            on_reconnect,
             comment: None,
             refusal: None,
             question: None,
@@ -159,7 +169,7 @@ impl LiveMode {
             grid,
             header: None,
             phase: Phase::WaitingForTheLastPage,
-            pause: None,
+            is_paused_without_new_comments: false,
             is_in_sight: window.is_visible(),
             newest_comment_at: cx.background_executor().now(),
             timer: None,
@@ -215,9 +225,7 @@ impl LiveMode {
             .update(cx, |comment_box, cx| comment_box.take(encoding, window, cx));
         if self.comment.is_some() {
             self.refusal = None;
-            if self.pause == Some(Pause::WithoutNewComments) {
-                self.pause = None;
-            }
+            self.is_paused_without_new_comments = false;
             self.update_at_once(cx);
         }
     }
@@ -359,7 +367,7 @@ impl LiveMode {
     fn start_an_update(&mut self, cx: &mut Context<Self>) {
         let now = cx.background_executor().now();
         if now.duration_since(self.newest_comment_at) >= LONGEST_WITHOUT_A_NEW_COMMENT {
-            self.pause = Some(Pause::WithoutNewComments);
+            self.is_paused_without_new_comments = true;
             self.hold_still(cx);
             return;
         }
@@ -589,17 +597,13 @@ impl LiveMode {
         }
     }
 
-    fn pause_or_go_on(&mut self, cx: &mut Context<Self>) {
-        if self.pause.take().is_none() {
-            self.pause = Some(Pause::ByThePerson);
-            self.hold_still(cx);
-        } else {
-            self.update_at_once(cx);
-        }
+    fn resume_after_inactivity(&mut self, cx: &mut Context<Self>) {
+        self.is_paused_without_new_comments = false;
+        self.update_at_once(cx);
     }
 
     fn is_paused(&self) -> bool {
-        self.pause.is_some() || !self.is_in_sight
+        self.is_paused_without_new_comments || !self.is_in_sight
     }
 
     fn is_held(&self) -> bool {
@@ -612,8 +616,8 @@ impl LiveMode {
         self.is_in_sight = is_in_sight;
         if !is_in_sight {
             self.hold_still(cx);
-        } else if self.pause != Some(Pause::ByThePerson) {
-            self.pause = None;
+        } else {
+            self.is_paused_without_new_comments = false;
             self.update_at_once(cx);
         }
     }
@@ -644,8 +648,8 @@ impl LiveMode {
 
     fn continue_notice(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let button = Button::new(CONTINUE_NOTICE)
-            .on_click(cx.listener(|this, _, _, cx| this.pause_or_go_on(cx)));
-        over_the_comments(button, "已暫停，按一下繼續").top_2()
+            .on_click(cx.listener(|this, _, _, cx| this.resume_after_inactivity(cx)));
+        over_the_comments(button, "已暫停更新 · 點擊繼續", cx.theme().warning, cx).top_2()
     }
 
     fn notice_of_the_refusal(&self, cx: &App) -> Option<String> {
@@ -658,17 +662,56 @@ impl LiveMode {
         })
     }
 
+    pub(crate) fn title_badge(&self, cx: &App) -> TitleBadge {
+        if self.session.read(cx).status().is_over() {
+            TitleBadge {
+                text: "已斷線".into(),
+                tone: TitleBadgeTone::Disconnected,
+            }
+        } else if self.is_held() {
+            TitleBadge {
+                text: "暫停".into(),
+                tone: TitleBadgeTone::Paused,
+            }
+        } else {
+            TitleBadge {
+                text: format!("{}s", self.seconds_between_updates(cx)).into(),
+                tone: TitleBadgeTone::Live,
+            }
+        }
+    }
+
     fn seconds_between_updates(&self, cx: &App) -> u16 {
         self.grid.read(cx).live_settings().seconds_between_updates
     }
 
-    fn status(&self) -> Option<&'static str> {
-        if self.comment.is_some() && self.leaves_after_the_comment {
-            Some("送出中，送完就離開")
+    fn dock_status(&self, cx: &App) -> DockStatus {
+        if self.session.read(cx).status().is_over() {
+            DockStatus {
+                text: "已斷線",
+                dot: cx.theme().danger,
+                text_color: cx.theme().danger,
+            }
+        } else if self.comment.is_some() && self.leaves_after_the_comment {
+            DockStatus {
+                text: "送出中，送完就離開",
+                dot: cx.theme().info,
+                text_color: cx.theme().info,
+            }
         } else if self.comment.is_some() {
-            Some("送出中")
+            DockStatus {
+                text: "送出中",
+                dot: cx.theme().info,
+                text_color: cx.theme().info,
+            }
+        } else if self.is_held() {
+            DockStatus {
+                text: "暫停",
+                dot: cx.theme().warning,
+                text_color: cx.theme().warning,
+            }
         } else {
-            self.is_held().then_some("已暫停")
+            DockStatus::live(cx)
         }
     }
 }
@@ -681,10 +724,30 @@ impl Focusable for LiveMode {
 
 impl Render for LiveMode {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let pause = pause_button(self.pause.is_some())
-            .disabled(matches!(self.phase, Phase::WaitingForTheLastPage))
-            .on_click(cx.listener(|this, _, _, cx| this.pause_or_go_on(cx)));
-        let is_without_new_comments = self.pause == Some(Pause::WithoutNewComments);
+        let is_without_new_comments = self.is_paused_without_new_comments;
+        let is_disconnected = self.session.read(cx).status().is_over();
+        let refusal = self.notice_of_the_refusal(cx).map(|text| {
+            let this = cx.entity();
+            let focus = self.comment_box.focus_handle(cx);
+            RefusalNotice {
+                text,
+                on_dismiss: Some(Rc::new(move |window, cx| {
+                    this.update(cx, |this, cx| {
+                        this.refusal = None;
+                        cx.notify();
+                    });
+                    window.focus(&focus, cx);
+                })),
+            }
+        });
+        let this = cx.entity();
+        let actions = DockActions {
+            on_leave: Some(Rc::new(move |_, cx| {
+                this.update(cx, |this, cx| this.leave_once_the_comment_is_sent(cx));
+            })),
+            settings: self.settings.clone(),
+            on_reconnect: is_disconnected.then(|| self.on_reconnect.clone()).flatten(),
+        };
         div()
             .size_full()
             .flex()
@@ -701,20 +764,41 @@ impl Render for LiveMode {
                     }),
             )
             .child(under_the_comments(
-                self.notice_of_the_refusal(cx),
+                refusal,
                 &self.comment_box,
-                self.status(),
-                pause,
+                self.dock_status(cx),
+                actions,
                 cx,
             ))
     }
 }
 
-pub(crate) fn pause_button(is_paused: bool) -> Button {
-    Button::new(PAUSE_BUTTON)
-        .small()
-        .label(if is_paused { "繼續" } else { "暫停" })
-        .debug_selector(|| PAUSE_BUTTON.to_owned())
+pub(crate) struct DockStatus {
+    pub text: &'static str,
+    pub dot: Hsla,
+    pub text_color: Hsla,
+}
+
+impl DockStatus {
+    pub(crate) fn live(cx: &App) -> Self {
+        Self {
+            text: "實況模式",
+            dot: cx.theme().success,
+            text_color: cx.theme().muted_foreground,
+        }
+    }
+}
+
+pub(crate) struct RefusalNotice {
+    pub text: String,
+    pub on_dismiss: Option<WindowAction>,
+}
+
+#[derive(Default)]
+pub(crate) struct DockActions {
+    pub on_leave: Option<WindowAction>,
+    pub settings: Option<SettingsAccess>,
+    pub on_reconnect: Option<WindowAction>,
 }
 
 pub(crate) fn told(refusal: &Refusal, most_columns: usize) -> String {
@@ -726,33 +810,114 @@ pub(crate) fn told(refusal: &Refusal, most_columns: usize) -> String {
 }
 
 pub(crate) fn under_the_comments(
-    refusal: Option<String>,
+    refusal: Option<RefusalNotice>,
     comment_box: &Entity<CommentBox>,
-    status: Option<&'static str>,
-    pause: Button,
+    status: DockStatus,
+    actions: DockActions,
     cx: &App,
 ) -> impl IntoElement + use<> {
+    let status_selector = status.text;
+    let leave = Button::new(LIVE_MODE_BUTTON)
+        .small()
+        .ghost()
+        .icon(Icon::new(AssetIconName::LogOut))
+        .accessibility_label("離開實況模式")
+        .tooltip("離開實況模式 (Ctrl+Shift+L)")
+        .debug_selector(|| LIVE_MODE_BUTTON.to_owned())
+        .when_some(actions.on_leave, |button, on_leave| {
+            button.on_click(move |_, window, cx| on_leave(window, cx))
+        });
     div()
+        .w_full()
         .flex()
         .flex_col()
         .flex_shrink_0()
-        .when_some(refusal, |bottom, refusal| {
-            let selector = refusal.clone();
-            bottom.child(
+        .p_2()
+        .gap_2()
+        .bg(cx.theme().background)
+        .border_t_1()
+        .border_color(cx.theme().border)
+        .when_some(refusal, |dock, refusal| {
+            let selector = refusal.text.clone();
+            dock.child(
                 div()
-                    .debug_selector(move || selector)
+                    .w_full()
+                    .flex()
+                    .items_center()
+                    .gap_2()
                     .px_2()
-                    .pt_1()
-                    .font_family(bundled_font::FAMILY)
+                    .py_1()
+                    .rounded(cx.theme().radius)
+                    .bg(cx.theme().danger.mix_oklab(cx.theme().background, 0.16))
+                    .border_1()
+                    .border_color(cx.theme().danger.opacity(0.4))
+                    .text_xs()
                     .text_color(cx.theme().danger)
-                    .child(refusal),
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .debug_selector(move || selector)
+                            .child(refusal.text),
+                    )
+                    .when_some(refusal.on_dismiss, |strip, on_dismiss| {
+                        strip.child(
+                            Button::new(DISMISS_REFUSAL_BUTTON)
+                                .xsmall()
+                                .ghost()
+                                .icon(Icon::new(AssetIconName::Close))
+                                .accessibility_label("關閉提示")
+                                .debug_selector(|| DISMISS_REFUSAL_BUTTON.to_owned())
+                                .on_click(move |_, window, cx| on_dismiss(window, cx)),
+                        )
+                    }),
             )
         })
         .child(comment_box.clone())
         .child(
-            status_bar(div().when_some(status, |bar, status| {
-                bar.debug_selector(|| status.to_owned()).child(status)
-            }))
-            .right(pause),
+            div()
+                .h_6()
+                .w_full()
+                .flex()
+                .items_center()
+                .justify_between()
+                .gap_2()
+                .text_xs()
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap_2()
+                        .min_w_0()
+                        .child(status_dot(status.dot, cx))
+                        .child(
+                            div()
+                                .truncate()
+                                .text_color(status.text_color)
+                                .debug_selector(move || status_selector.to_owned())
+                                .child(status.text),
+                        ),
+                )
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap_1()
+                        .flex_shrink_0()
+                        .when_some(actions.on_reconnect, |right, on_reconnect| {
+                            right.child(
+                                Button::new(RECONNECT_BUTTON)
+                                    .xsmall()
+                                    .danger()
+                                    .label("重新連線")
+                                    .debug_selector(|| RECONNECT_BUTTON.to_owned())
+                                    .on_click(move |_, window, cx| on_reconnect(window, cx)),
+                            )
+                        })
+                        .child(leave)
+                        .when_some(actions.settings, |right, settings| {
+                            right.child(settings.settings_button())
+                        }),
+                ),
         )
 }

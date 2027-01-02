@@ -1078,7 +1078,7 @@ fn reconnecting_forgets_the_article(cx: &mut TestAppContext) {
     let site = Site::with(Pager::with_lines(100));
     let mut client = site.reader(cx);
     client.press_until("space", "line 60");
-    client.click_reconnect();
+    client.reconnect();
     client.wait_for_page_with("line 1");
     client.settle();
     assert_eq!(client.joined_rows(), numbered(1..=23));

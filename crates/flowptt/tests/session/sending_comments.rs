@@ -1,15 +1,16 @@
 use std::time::{Duration, Instant};
 
 use bbs_net::ConnectOptions;
-use flowptt::comment_box::{ARROW_BUTTON, BOO_BUTTON, PUSH_BUTTON};
+use flowptt::comment_box::{COMMENT_COLUMNS, COMMENT_KIND_BUTTON};
 use flowptt::comment_list_view::{COMMENT_LIST, NEW_COMMENTS_BUTTON};
 use flowptt::destination::Destination;
 use flowptt::grid_view::PATIENCE;
 use flowptt::leave_out_prompt::{CANCEL_BUTTON, LEAVE_OUT_BUTTON, PROMPT};
-use flowptt::live_mode::{LONG_ENOUGH_FOR_THE_REST_OF_A_PAGE, PAUSE_BUTTON};
+use flowptt::live_mode::{DISMISS_REFUSAL_BUTTON, LONG_ENOUGH_FOR_THE_REST_OF_A_PAGE};
 use flowptt::live_window::{LIVE_MODE_BUTTON, LIVE_MODE_ENDED_NOTICE};
 use flowptt::session::ConnectionStatus;
-use gpui::{ClipboardItem, TestAppContext, WindowVisibility};
+use gpui::{ClipboardItem, Modifiers, TestAppContext, WindowVisibility};
+use gpui_kit::test::TestQueryExt;
 
 use crate::big5::big5;
 use crate::comment_prompts::{CommentPrompts, Offers, Refuses};
@@ -102,6 +103,26 @@ impl Client<'_> {
         self.key("enter");
         self.settle();
     }
+
+    pub(crate) fn choose_comment_kind(&mut self, mark: &str) {
+        self.click(COMMENT_KIND_BUTTON);
+        self.cx.update(|window, cx| window.draw(cx).clear(cx));
+        self.cx.run_until_parked();
+        let item = self.cx.update(|window, _| {
+            window
+                .try_find_by_label(mark)
+                .unwrap_or_else(|| panic!("no menu item {mark:?}"))
+                .bounds()
+                .center()
+        });
+        self.cx.simulate_click(item, Modifiers::none());
+        self.cx.run_until_parked();
+    }
+
+    fn shows_columns(&mut self, count: &str) -> bool {
+        let selector: &'static str = format!("{COMMENT_COLUMNS}:{count}").leak();
+        self.shows(selector)
+    }
 }
 
 #[gpui::test]
@@ -123,19 +144,42 @@ fn enter_sends_what_was_typed_and_lists_it(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn every_kind_can_be_sent(cx: &mut TestAppContext) {
-    for (button, key, mark) in [
-        (BOO_BUTTON, b"2", "噓"),
-        (ARROW_BUTTON, b"3", "→"),
-        (PUSH_BUTTON, b"1", "推"),
-    ] {
+    for (mark, key) in [("噓", b"2"), ("→", b"3"), ("推", b"1")] {
         let site = site();
         let mut client = live(&site, cx);
-        client.click(BOO_BUTTON);
-        client.click(button);
+        client.choose_comment_kind("噓");
+        client.choose_comment_kind(mark);
         client.send_a_comment("a word");
         assert_eq!(site.sent_since_entering(), one_comment(key, "a word"));
         assert_eq!(client.last_listed(), format!("{mark} somebody: a word"));
     }
+}
+
+#[gpui::test]
+fn escape_closes_the_kind_menu_and_returns_focus_to_the_box(cx: &mut TestAppContext) {
+    let site = site();
+    let mut client = live(&site, cx);
+    client.click(COMMENT_KIND_BUTTON);
+    client.cx.update(|window, cx| window.draw(cx).clear(cx));
+    client.cx.run_until_parked();
+    let trigger = client.cx.debug_bounds(COMMENT_KIND_BUTTON).unwrap();
+    let boo = client.cx.update(|window, _| {
+        window
+            .try_find_by_label("噓")
+            .expect("the menu is open")
+            .bounds()
+    });
+    assert!(boo.bottom() <= trigger.top(), "{boo:?} vs {trigger:?}");
+
+    client.key("escape");
+    client.cx.update(|window, cx| window.draw(cx).clear(cx));
+    client.cx.run_until_parked();
+    let still_open = client
+        .cx
+        .update(|window, _| window.try_find_by_label("噓").is_some());
+    assert!(!still_open);
+    client.cx.simulate_input("back");
+    assert_eq!(client.typed(), "back");
 }
 
 #[gpui::test]
@@ -151,7 +195,7 @@ fn a_comment_too_soon_after_another_is_sent_as_an_arrow(cx: &mut TestAppContext)
 fn a_boo_on_a_board_without_boos_is_sent_as_an_arrow(cx: &mut TestAppContext) {
     let site = site_offering(Offers::NoBoo);
     let mut client = live(&site, cx);
-    client.click(BOO_BUTTON);
+    client.choose_comment_kind("噓");
     client.send_a_comment("bad");
     assert_eq!(site.sent_since_entering(), one_comment(b"3", "bad"));
     assert_eq!(client.last_listed(), "→ somebody: bad");
@@ -398,9 +442,9 @@ fn a_refusal_keeps_live_mode_on_when_the_person_was_leaving(cx: &mut TestAppCont
 fn refused_text_does_not_replace_what_was_typed_after_it(cx: &mut TestAppContext) {
     let site = site_refusing(Refuses::AtOnce);
     let mut client = live(&site, cx);
-    client.click(BOO_BUTTON);
+    client.choose_comment_kind("噓");
     client.write("first");
-    client.click(PUSH_BUTTON);
+    client.choose_comment_kind("推");
     client.cx.simulate_input("second");
     client.wait_for_page_with("禁止推薦");
     client.pass(LONG_ENOUGH_FOR_THE_REST_OF_A_PAGE);
@@ -432,6 +476,23 @@ fn the_reason_goes_away_with_the_text(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn the_refusal_notice_can_be_dismissed_without_losing_focus(cx: &mut TestAppContext) {
+    let site = site_refusing(Refuses::AtOnce);
+    let mut client = live(&site, cx);
+    client.write("x");
+    client.wait_for_page_with("禁止推薦");
+    client.pass(LONG_ENOUGH_FOR_THE_REST_OF_A_PAGE);
+    client.finish_sending();
+    assert!(client.shows(SAYS_BANNED));
+    assert!(client.shows(DISMISS_REFUSAL_BUTTON));
+    client.click(DISMISS_REFUSAL_BUTTON);
+    assert!(!client.shows(SAYS_BANNED));
+    assert_eq!(client.typed(), "x");
+    client.cx.simulate_input("y");
+    assert_eq!(client.typed(), "xy");
+}
+
+#[gpui::test]
 fn a_comment_the_site_cut_off_is_not_confirmed(cx: &mut TestAppContext) {
     let site = site();
     site.prompts(|prompts| prompts.most_columns = 5);
@@ -450,7 +511,7 @@ fn what_is_typed_goes_to_the_box_wherever_was_clicked(cx: &mut TestAppContext) {
     let site = site();
     let mut client = live(&site, cx);
     let mut expected = String::new();
-    for place in [COMMENT_LIST, ARROW_BUTTON, PAUSE_BUTTON, COMMENT_LIST] {
+    for place in [COMMENT_LIST, "實況模式", COMMENT_LIST] {
         client.click(place);
         client.cx.simulate_input("Xy ");
         client.key("tab");
@@ -458,6 +519,10 @@ fn what_is_typed_goes_to_the_box_wherever_was_clicked(cx: &mut TestAppContext) {
         expected += "Xy ";
         assert_eq!(client.typed(), expected, "{place}");
     }
+    client.choose_comment_kind("→");
+    client.cx.simulate_input("Xy ");
+    expected += "Xy ";
+    assert_eq!(client.typed(), expected);
     assert_eq!(site.sent_since_entering(), b"");
 }
 
@@ -489,34 +554,6 @@ fn another_enter_while_a_comment_is_sent_keeps_the_text(cx: &mut TestAppContext)
 }
 
 #[gpui::test]
-fn a_comment_is_sent_while_paused_and_the_pause_goes_on(cx: &mut TestAppContext) {
-    for in_an_update in [false, true] {
-        let site = site();
-        let mut client = live(&site, cx);
-        let mut before = Vec::new();
-        if in_an_update {
-            site.stops_answering();
-            client.pass(INTERVAL);
-            client.settle();
-            before = one_update();
-        }
-        client.click(PAUSE_BUTTON);
-        if in_an_update {
-            client.gets_the_answer_to_and_the_rest(LEFT, &site);
-        }
-        client.send_a_comment("a word");
-        client.settle();
-        assert_eq!(client.last_listed(), "推 somebody: a word");
-        assert!(client.shows(PAUSED));
-        let expected = [before, one_comment(b"1", "a word")].concat();
-        assert_eq!(site.sent_since_entering(), expected);
-        client.pass(INTERVAL * 5);
-        client.settle();
-        assert_eq!(site.sent_since_entering(), expected);
-    }
-}
-
-#[gpui::test]
 fn a_comment_ends_a_pause_for_want_of_comments(cx: &mut TestAppContext) {
     let site = site();
     let mut client = live_with_a_minute_between_updates(&site, cx);
@@ -542,21 +579,6 @@ fn a_minimized_window_does_not_stop_a_comment_half_way(cx: &mut TestAppContext) 
     client.pass(INTERVAL * 5);
     client.settle();
     assert_eq!(site.sent_since_entering(), one_comment(b"1", "a word"));
-}
-
-#[gpui::test]
-fn a_pause_does_not_stop_a_comment_half_way(cx: &mut TestAppContext) {
-    let site = site();
-    let mut client = live(&site, cx);
-    site.stops_answering();
-    client.write("a word");
-    client.gets_the_answer_to(LEFT, &site);
-    client.click(PAUSE_BUTTON);
-    client.gets_the_answer_to_and_the_rest(b"X", &site);
-    client.finish_sending();
-    assert!(client.shows(PAUSED));
-    assert_eq!(site.sent_since_entering(), one_comment(b"1", "a word"));
-    assert_eq!(client.last_listed(), "推 somebody: a word");
 }
 
 #[gpui::test]
@@ -638,7 +660,7 @@ fn losing_the_connection_while_a_comment_is_sent_ends_live_mode(cx: &mut TestApp
 fn text_not_sent_comes_back_with_live_mode(cx: &mut TestAppContext) {
     let site = site();
     let mut client = live(&site, cx);
-    client.click(ARROW_BUTTON);
+    client.choose_comment_kind("→");
     client.cx.simulate_input("half a tho");
     client.click(LIVE_MODE_BUTTON);
     assert!(!client.is_live());
@@ -676,16 +698,16 @@ fn a_comment_cut_short_comes_back_unless_it_was_confirmed(cx: &mut TestAppContex
 fn the_box_shows_how_much_still_fits_and_takes_no_more(cx: &mut TestAppContext) {
     let site = site();
     let mut client = live(&site, cx);
-    assert!(client.shows("剩 48 欄"));
+    assert!(client.shows_columns("48"));
     client.cx.simulate_input("a中★");
-    assert!(client.shows("剩 43 欄"));
+    assert!(client.shows_columns("43"));
     client.cx.simulate_input(&"文".repeat(21));
-    assert!(client.shows("剩 1 欄"));
+    assert!(client.shows_columns("1"));
     let full = client.typed();
     client.cx.simulate_input("文");
     assert_eq!(client.typed(), full);
     client.cx.simulate_input("b");
-    assert!(client.shows("剩 0 欄"));
+    assert!(client.shows_columns("0"));
     client.cx.simulate_input("cd");
     assert_eq!(client.typed(), format!("{full}b"));
 }
@@ -726,11 +748,11 @@ fn text_being_composed_is_only_cut_once_it_is_done(cx: &mut TestAppContext) {
     for composed in ["ㄋ", "ㄋㄧ", "你", "你ㄏㄠ", "你好"] {
         client.compose_in_the_comment_box(composed);
         assert_eq!(client.typed(), format!("{written}{composed}"));
-        assert!(client.shows("剩 2 欄"));
+        assert!(client.shows_columns("2"));
     }
     client.confirm_in_the_comment_box("你好");
     assert_eq!(client.typed(), format!("{written}你"));
-    assert!(client.shows("剩 0 欄"));
+    assert!(client.shows_columns("0"));
     client.compose_in_the_comment_box("ㄏㄠ");
     client.compose_in_the_comment_box("");
     assert_eq!(client.typed(), format!("{written}你"));
@@ -750,7 +772,7 @@ fn the_account_of_the_site_tells_how_much_fits_at_first(cx: &mut TestAppContext)
     client.leave_room_for_one_page_of_comments();
     client.key(TOGGLE);
     client.wait_for_page_with("(100%)");
-    assert!(client.shows("剩 52 欄"));
+    assert!(client.shows_columns("52"));
 }
 
 #[gpui::test]
@@ -758,7 +780,7 @@ fn the_field_ptt_draws_decides_how_much_fits(cx: &mut TestAppContext) {
     let site = site();
     let mut client = live(&site, cx);
     client.send_a_comment("a word");
-    assert!(client.shows("剩 52 欄"));
+    assert!(client.shows_columns("52"));
     let longest = "x".repeat(52);
     client.paste(&"x".repeat(53));
     assert_eq!(client.typed(), longest);
@@ -767,7 +789,7 @@ fn the_field_ptt_draws_decides_how_much_fits(cx: &mut TestAppContext) {
     assert_eq!(client.last_listed(), format!("推 somebody: {longest}"));
     client.click(LIVE_MODE_BUTTON);
     client.key(TOGGLE);
-    assert!(client.shows("剩 52 欄"));
+    assert!(client.shows_columns("52"));
 }
 
 #[gpui::test]
@@ -782,7 +804,7 @@ fn a_comment_longer_than_the_field_goes_back_to_the_box(cx: &mut TestAppContext)
     client.write(&content);
     client.finish_sending();
     assert!(client.shows("太長了，還沒送出：這裡一則最多 33 欄"));
-    assert!(client.shows("超過 7 欄"));
+    assert!(client.shows_columns("-7"));
     assert_eq!(client.typed(), content);
     let sent = [LEFT, b"X1", ENTER, RIGHT, END].concat();
     assert_eq!(site.sent_since_entering(), sent);

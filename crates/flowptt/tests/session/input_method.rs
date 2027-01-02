@@ -213,7 +213,7 @@ fn the_not_sent_notice_goes_away_with_the_next_key_or_a_reconnect(cx: &mut TestA
         );
     }
     client.confirm("😀");
-    client.click_reconnect();
+    client.reconnect();
     client.cx.run_until_parked();
     assert!(client.cx.debug_bounds(NOT_SENT_NOTICE).is_none());
 }
@@ -241,7 +241,7 @@ fn reconnecting_drops_the_composition(cx: &mut TestAppContext) {
     let site = site_with_a_page();
     let mut client = Client::on_a_page(&site, cx);
     client.compose("你好");
-    client.click_reconnect();
+    client.reconnect();
     assert!(!client.shown().contains("你好"));
 
     assert!(!client.accepts_text_input());

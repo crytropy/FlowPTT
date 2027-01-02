@@ -43,6 +43,7 @@ use flowptt::live_window::{LiveWindow, RECONNECT_BUTTON};
 use flowptt::mouse_selection;
 use flowptt::session::{ConnectionStatus, Session};
 use flowptt::site::Site;
+use flowptt::titled_window::TitledWindow;
 use gpui::{
     AnyView, AppContext, Context, Entity, EntityInputHandler, IntoElement, KeyDownEvent,
     KeyUpEvent, Keystroke, Modifiers, ParentElement, Render, Styled, TestAppContext, VisualContext,
@@ -60,7 +61,6 @@ const DO: u8 = 253;
 const NAWS: u8 = 31;
 
 struct CountsRenders {
-    live: Entity<LiveWindow>,
     content: AnyView,
     renders: Rc<Cell<usize>>,
 }
@@ -111,25 +111,25 @@ impl<'a> Client<'a> {
         cx.update(mouse_selection::bind_keys);
         let session = cx.new(|cx| Session::start(destination, cx));
         let renders = Rc::new(Cell::new(0));
-        let (window, cx) = cx.add_window_view({
-            let (session, renders) = (session.clone(), renders.clone());
-            move |window, cx| {
-                let live = cx.new(|cx| {
-                    let mut live = LiveWindow::new(session, window, cx);
-                    live.grid()
-                        .update(cx, |grid, cx| grid.set_cursor_blinks(false, cx));
-                    prepare(&mut live, cx);
-                    live
-                });
-                CountsRenders {
-                    live: live.clone(),
-                    content: cx.new(|cx| Root::new(live, window, cx)).into(),
-                    renders,
-                }
-            }
+        let mut live_window = None;
+        let (_, cx) = cx.add_window_view(|window, cx| {
+            let live = cx.new(|cx| {
+                let mut live = LiveWindow::new(session.clone(), window, cx);
+                live.grid()
+                    .update(cx, |grid, cx| grid.set_cursor_blinks(false, cx));
+                prepare(&mut live, cx);
+                live
+            });
+            live_window = Some(live.clone());
+            let counted = cx.new(|_| CountsRenders {
+                content: live.into(),
+                renders: renders.clone(),
+            });
+            let titled = cx.new(|_| TitledWindow::new(counted));
+            Root::new(titled, window, cx)
         });
         Self {
-            live: window.read_with(cx, |window, _| window.live.clone()),
+            live: live_window.unwrap(),
             session,
             renders,
             cx,
@@ -248,6 +248,13 @@ impl<'a> Client<'a> {
         self.cx.debug_bounds(selector).is_some()
     }
 
+    fn reconnect(&mut self) {
+        let live = self.live.clone();
+        self.cx
+            .update(|window, cx| live.update(cx, |live, cx| live.reconnect(window, cx)));
+        self.cx.run_until_parked();
+    }
+
     fn click_reconnect(&mut self) {
         self.click(RECONNECT_BUTTON);
     }
@@ -340,6 +347,7 @@ fn a_hang_up_is_shown_and_leaves_the_last_page_in_place(cx: &mut TestAppContext)
     client.wait_for_page_with("last page");
     assert!(client.shows("ws.ptt.cc"));
     assert!(client.shows("已連線"));
+    assert!(!client.offers_to_reconnect());
     site.hang_up();
     client.wait_for_status(ConnectionStatus::Disconnected);
     assert!(client.shows("已斷線"));
@@ -395,9 +403,7 @@ fn clicking_reconnect_starts_over_on_an_empty_grid(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn clicking_reconnect_while_connected_leaves_the_old_connection_for_a_new_one(
-    cx: &mut TestAppContext,
-) {
+fn reconnecting_while_connected_leaves_the_old_connection_for_a_new_one(cx: &mut TestAppContext) {
     let site = FakeServer::start_with_one_script_per_visit([
         script(&[(0, PAGE_LEAVING_MORE_THAN_TEXT_BEHIND)]),
         login_page_at_once(),
@@ -405,8 +411,9 @@ fn clicking_reconnect_while_connected_leaves_the_old_connection_for_a_new_one(
     let mut client = Client::open(ConnectOptions::new(site.endpoint()), cx);
     client.wait_for_page_with("old page");
     assert_eq!(client.status(), ConnectionStatus::Connected);
+    assert!(!client.offers_to_reconnect());
 
-    client.click_reconnect();
+    client.reconnect();
     let login_page = RecordedPage::LOGIN.snapshot();
     client.wait_until("login page", |client| client.page() == login_page);
     client.keep_running_for(LONG_ENOUGH_TO_NOTICE_UNWANTED_ACTIVITY);

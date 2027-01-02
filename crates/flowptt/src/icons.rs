@@ -3,7 +3,7 @@ use std::borrow::Cow;
 use gpui::{AssetSource, Result, SharedString};
 use gpui_kit::assets::{Assets, icon_assets};
 
-icon_assets!(IconsMissingFromTheDefaults, [ZoomIn]);
+icon_assets!(IconsMissingFromTheDefaults, [LogOut, Radio, ZoomIn]);
 
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Icons;

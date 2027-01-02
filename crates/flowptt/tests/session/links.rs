@@ -14,6 +14,57 @@ impl Client<'_> {
         self.cx.simulate_click(point, Modifiers::none());
         self.cx.run_until_parked();
     }
+
+    fn hover_cell(&mut self, cell: Position) {
+        let point = self.middle_of(cell);
+        self.cx.simulate_mouse_move(point, None, Modifiers::none());
+        self.cx.run_until_parked();
+    }
+}
+
+#[gpui::test]
+fn hovering_a_link_previews_it_in_the_status_bar_until_the_mouse_moves_away(
+    cx: &mut TestAppContext,
+) {
+    let site = site_sending(&[(0, PAGE_WITH_A_LINK)]);
+    let mut client = Client::open(ConnectOptions::new(site.endpoint()), cx);
+    client.wait_for_page_with("a.example");
+    assert!(client.shows("已連線"));
+    assert!(!client.shows("https://a.example/b"));
+
+    client.hover_cell(ON_THE_LINK);
+    assert!(client.shows("https://a.example/b"));
+
+    client.hover_cell(Position { row: 2, column: 1 });
+    assert!(!client.shows("https://a.example/b"));
+    assert!(client.shows("已連線"));
+}
+
+#[gpui::test]
+fn hovering_a_wrapped_link_previews_the_whole_address(cx: &mut TestAppContext) {
+    let start = format!("https://a.example/{}", "b".repeat(60));
+    let marked = format!("{start}\x1b[0;1;37m\\\x1b[m");
+    let site = Site::with(Pager::new((1..=100).map(|number| {
+        if number == 40 {
+            vec![marked.clone(), "the-end".to_owned()]
+        } else {
+            vec![format!("line {number}")]
+        }
+    })));
+    let mut client = site.reader(cx);
+    client.press_until("down", "the-end");
+    let row = client
+        .text()
+        .iter()
+        .position(|line| line == "the-end")
+        .unwrap();
+    let full: &'static str = format!("{start}the-end").leak();
+    for row in [row, row - 1] {
+        client.hover_cell(Position { row, column: 2 });
+        assert!(client.shows(full), "{row}");
+    }
+    client.hover_cell(Position { row: 0, column: 0 });
+    assert!(!client.shows(full));
 }
 
 #[gpui::test]

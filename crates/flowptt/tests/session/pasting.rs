@@ -201,8 +201,10 @@ fn reconnect_in_the_middle_of_a_paste(hangs_up_first: bool, cx: &mut TestAppCont
         client.wait_for_status(ConnectionStatus::Disconnected);
         assert!(!client.shows(PASTE_NOTICE));
         client.send_everything();
+        client.click_reconnect();
+    } else {
+        client.reconnect();
     }
-    client.click_reconnect();
     client.wait_for_page_with("second visit");
     assert!(!client.shows(PASTE_NOTICE));
     client.send_everything();

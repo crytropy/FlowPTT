@@ -236,7 +236,7 @@ mod a_published_build {
     const NEWEST: &[u8] = b"the newest one";
     const EVERYONE_MAY_NOT_ADD_OR_REMOVE_FILES: &str = "*S-1-1-0:(WD,AD,DC)";
     const EVERYONE: &str = "*S-1-1-0";
-    const FROM_THE_BOTTOM_TO_THE_STATUS_BAR: i32 = 16;
+    const FROM_THE_BOTTOM_TO_THE_STATUS_BAR: i32 = 12;
     const NARROWER_THAN_A_BUTTON: usize = 24;
     const LONG_ENOUGH_TO_ANSWER_A_CLICK: Duration = Duration::from_millis(25);
     const LONG_ENOUGH_TO_CLOSE_A_DIALOG: Duration = Duration::from_millis(50);

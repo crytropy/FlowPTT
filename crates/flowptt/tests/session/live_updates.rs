@@ -3,7 +3,6 @@ use std::time::{Duration, Instant};
 use flowptt::article_page::text_in;
 use flowptt::comment_list_view::NEW_COMMENTS_BUTTON;
 use flowptt::grid_view::PATIENCE;
-use flowptt::live_mode::PAUSE_BUTTON;
 use flowptt::live_window::{LIVE_MODE_BUTTON, LIVE_MODE_ENDED_NOTICE};
 use flowptt::session::ConnectionStatus;
 use flowptt::settings::LiveSettings;
@@ -20,7 +19,7 @@ const PAGE_UP: &[u8] = b"\x1b[5~";
 const PAGE_DOWN: &[u8] = b"\x1b[6~";
 pub(crate) const INTERVAL: Duration = Duration::from_secs(3);
 const MOMENT: Duration = Duration::from_millis(100);
-pub(crate) const PAUSED: &str = "已暫停";
+pub(crate) const PAUSED: &str = "暫停";
 
 pub(crate) fn one_update() -> Vec<u8> {
     [LEFT, RIGHT, END].concat()
@@ -164,34 +163,13 @@ fn the_list_stays_in_sight_through_every_step(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn nothing_is_sent_while_paused_and_going_on_updates_at_once(cx: &mut TestAppContext) {
-    let site = Site::with(long_thread());
-    let mut client = live(&site, cx);
-    client.click(PAUSE_BUTTON);
-    assert!(client.shows(PAUSED));
-    site.gets_comments(61..=61);
-    client.pass(INTERVAL * 10);
-    client.keep_running_for(LONG_ENOUGH_TO_NOTICE_UNWANTED_ACTIVITY);
-    assert_eq!(site.sent_since_entering(), b"");
-    client.click(PAUSE_BUTTON);
-    client.finish_the_update();
-    assert_eq!(site.sent_since_entering(), one_update());
-    assert_eq!(client.listed().last(), numbered(61..=61).last());
-    client.wait_for_an_update();
-    assert_eq!(
-        site.sent_since_entering(),
-        [one_update(), one_update()].concat()
-    );
-    client.key("home");
-    assert_eq!(client.listed()[0], numbered(38..=38)[0]);
-}
-
-#[gpui::test]
-fn a_pause_in_the_middle_of_an_update_sends_nothing_more(cx: &mut TestAppContext) {
+fn minimizing_in_the_middle_of_an_update_sends_nothing_more(cx: &mut TestAppContext) {
     let site = Site::with(long_thread());
     let mut client = live(&site, cx);
     client.pass(INTERVAL);
-    client.click(PAUSE_BUTTON);
+    client
+        .cx
+        .simulate_visibility_change(WindowVisibility::Hidden);
     client.settle();
     let sent = site.sent_since_entering();
     client.keep_running_for(LONG_ENOUGH_TO_NOTICE_UNWANTED_ACTIVITY);
@@ -199,7 +177,9 @@ fn a_pause_in_the_middle_of_an_update_sends_nothing_more(cx: &mut TestAppContext
     client.settle();
     assert!(client.is_live());
     assert_eq!(site.sent_since_entering(), sent);
-    client.click(PAUSE_BUTTON);
+    client
+        .cx
+        .simulate_visibility_change(WindowVisibility::Visible);
     client.finish_the_update();
     let twice = [one_update(), one_update()].concat();
     assert_eq!(site.sent_since_entering(), twice);
@@ -236,7 +216,9 @@ fn leaving_at_any_step_of_an_update_ends_at_the_end_of_the_article(cx: &mut Test
             }
             let next = [LEFT, RIGHT, END][steps];
             if paused {
-                client.click(PAUSE_BUTTON);
+                client
+                    .cx
+                    .simulate_visibility_change(WindowVisibility::Hidden);
                 client.page_gets(&site.would_answer(next));
                 site.answers_again();
             }
@@ -426,7 +408,7 @@ fn losing_the_connection_in_an_update_ends_live_mode(cx: &mut TestAppContext) {
 fn reconnecting_from_live_mode_gives_no_reason_for_leaving_it(cx: &mut TestAppContext) {
     let site = Site::with(long_thread());
     let mut client = live(&site, cx);
-    client.click_reconnect();
+    client.reconnect();
     assert!(!client.is_live());
     assert!(!client.shows(LIVE_MODE_ENDED_NOTICE));
 }
@@ -674,7 +656,7 @@ fn a_key_up_in_a_list_that_fits_keeps_following(cx: &mut TestAppContext) {
 }
 
 pub(crate) const HALF_AN_HOUR: Duration = Duration::from_secs(30 * 60);
-pub(crate) const PAUSED_FOR_WANT_OF_COMMENTS: &str = "已暫停，按一下繼續";
+pub(crate) const PAUSED_FOR_WANT_OF_COMMENTS: &str = "已暫停更新 · 點擊繼續";
 
 impl Client<'_> {
     fn wait_for_the_first_update(&mut self) {
@@ -750,20 +732,6 @@ fn a_minimized_window_sends_nothing_until_it_is_restored(cx: &mut TestAppContext
         site.sent_since_entering(),
         [one_update(), one_update()].concat()
     );
-}
-
-#[gpui::test]
-fn restoring_the_window_leaves_a_pause_of_the_person_alone(cx: &mut TestAppContext) {
-    let site = Site::with(long_thread());
-    let mut client = live(&site, cx);
-    client.click(PAUSE_BUTTON);
-    for visibility in [WindowVisibility::Hidden, WindowVisibility::Visible] {
-        client.cx.simulate_visibility_change(visibility);
-        client.pass(INTERVAL * 5);
-        client.settle();
-    }
-    assert!(client.shows(PAUSED));
-    assert_eq!(site.sent_since_entering(), b"");
 }
 
 #[gpui::test]
@@ -892,7 +860,9 @@ fn a_page_asked_for_before_live_mode_does_not_stop_the_scrolling_after_it(cx: &m
     client.settle();
     assert_eq!(site.got(PAGE_UP), 1);
     client.key(crate::live_mode::TOGGLE);
-    client.click(PAUSE_BUTTON);
+    client
+        .cx
+        .simulate_visibility_change(WindowVisibility::Hidden);
     client.key(crate::live_mode::TOGGLE);
     assert!(!client.is_live());
     site.answers_again();

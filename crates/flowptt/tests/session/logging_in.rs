@@ -302,7 +302,7 @@ fn reconnecting_after_a_login_does_not_log_in_again(cx: &mut TestAppContext) {
     let server = asking_for_both_then("");
     let mut started = Started::at(&server, cx);
     started.wait_until_typed(&server, BOTH_LINES);
-    started.client.click_reconnect();
+    started.client.reconnect();
     started.client.wait_for_page_with("請輸入代號");
     assert_eq!(server.connection_count(), 2);
     started.sends_nothing_after(&server, BOTH_LINES);
@@ -572,7 +572,7 @@ fn an_automatic_login_that_could_not_be_turned_off_in_the_file_is_not_reported_a
     assert!(started.client.shows(LOGIN_NOTICE));
     assert!(!started.client.shows(LOGIN_STAYS_ON_NOTICE));
 
-    started.client.click_reconnect();
+    started.client.reconnect();
     assert!(!started.client.shows(LOGIN_NOTICE));
 }
 
@@ -599,7 +599,7 @@ fn a_file_changed_elsewhere_that_still_logs_in_is_not_reported_as_off(cx: &mut T
     assert!(!started.client.shows(LOGIN_NOTICE));
     assert!(started.client.shows(LOGIN_STAYS_ON_NOTICE));
 
-    started.client.click_reconnect();
+    started.client.reconnect();
     assert!(!started.client.shows(LOGIN_STAYS_ON_NOTICE));
 }
 

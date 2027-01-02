@@ -3,10 +3,11 @@ use std::rc::Rc;
 use gpui::{
     App, AppContext, Context, Div, Entity, FocusHandle, Focusable, InteractiveElement, IntoElement,
     KeyBinding, ParentElement, Render, SharedString, Styled, Window, div, prelude::FluentBuilder,
-    px,
+    rems,
 };
+use gpui_kit::assets::IconName as AssetIconName;
 use gpui_kit::component::{
-    Disableable, Sizable, WindowExt,
+    ActiveTheme, Disableable, Icon, Sizable, WindowExt,
     button::{Button, ButtonVariants},
     dialog::DialogId,
 };
@@ -34,11 +35,12 @@ use crate::{
     settings_page::SettingsAccess,
     settings_store::{Problem, SettingsStore},
     site::Site,
-    status_bar::{HEIGHT, status_bar},
-    titled_window::{self, TITLE},
+    status_bar::{HEIGHT, StatusTone, status_dot, toned_status_bar},
+    titled_window::{self, TITLE, TitleBadge},
 };
 
 pub const RECONNECT_BUTTON: &str = "reconnect";
+pub const RESUME_TYPING_BUTTON: &str = "resume-typing";
 pub const NOT_SENT_NOTICE: &str = "not-sent";
 pub const PASTE_NOTICE: &str = "pasting";
 pub const SEND_PASSWORD_BUTTON: &str = "send-password";
@@ -52,7 +54,7 @@ pub const UPDATE_BUTTON: &str = "update-and-reopen";
 pub const LIVE_MODE_ENDED_NOTICE: &str = "live-mode-ended";
 pub const TYPING_IS_IGNORED_NOTICE: &str = "typing-is-ignored";
 
-const LONGEST_HOST: f32 = 240.0;
+const LONGEST_HOST: f32 = 15.0;
 
 gpui_kit::actions!(live_window, [Paste, ToggleLiveMode]);
 
@@ -87,6 +89,7 @@ pub struct LiveWindow {
     paste_prompt: Option<DialogId>,
     close_prompt: Option<DialogId>,
     ask_to_reopen: Option<Box<dyn Fn()>>,
+    shown_title: (String, Option<TitleBadge>),
 }
 
 impl LiveWindow {
@@ -118,6 +121,7 @@ impl LiveWindow {
         cx.observe_in(&grid, window, |this, _, window, cx| {
             this.follow_the_login(cx);
             this.leave_live_mode_without_an_article(window, cx);
+            this.sync_title(window, cx);
             cx.notify();
         })
         .detach();
@@ -141,6 +145,7 @@ impl LiveWindow {
             paste_prompt: None,
             close_prompt: None,
             ask_to_reopen: None,
+            shown_title: (TITLE.to_owned(), None),
         }
     }
 
@@ -224,11 +229,18 @@ impl LiveWindow {
                 grid.go_to_the_end(cx);
             });
             let left_over = std::mem::take(&mut self.left_over);
+            let settings = self.settings.clone();
+            let this = cx.weak_entity();
+            let on_reconnect = Rc::new(move |window: &mut Window, cx: &mut App| {
+                let _ = this.update(cx, |this, cx| this.reconnect(window, cx));
+            });
             let live = cx.new(|cx| {
                 LiveMode::new(
                     self.session.clone(),
                     self.grid.clone(),
                     left_over,
+                    settings,
+                    Some(on_reconnect),
                     window,
                     cx,
                 )
@@ -241,11 +253,16 @@ impl LiveWindow {
                 this.leave_live_mode(window, cx);
             })
             .detach();
+            cx.observe_in(&live, window, |this, _, window, cx| {
+                this.sync_title(window, cx);
+            })
+            .detach();
             window.focus(&live.focus_handle(cx), cx);
             live.update(cx, |live, cx| live.take_over_at_the_last_page(cx));
             self.live_mode = Some(live);
             self.live_mode_ended = None;
             self.float(window, cx);
+            self.sync_title(window, cx);
             cx.notify();
         }
     }
@@ -281,20 +298,41 @@ impl LiveWindow {
         let store = self.settings.as_ref().map(|settings| &settings.store);
         let remembered = store.and_then(|store| store.read(cx).settings().live.window);
         self.floating = Some(FloatingWindow::float(remembered, window, cx));
-        let title = self
-            .grid
-            .read(cx)
-            .article_title()
-            .unwrap_or(TITLE)
-            .to_owned();
-        titled_window::show_title(&title, window, cx);
     }
 
     fn sink(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.save_the_place(window, cx);
         if let Some(floating) = self.floating.take() {
             floating.sink(window, cx);
-            titled_window::show_title(TITLE, window, cx);
+        }
+        self.sync_title(window, cx);
+    }
+
+    fn sync_title(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let (title, badge) = match &self.live_mode {
+            Some(live) => (
+                self.grid
+                    .read(cx)
+                    .article_title()
+                    .unwrap_or(TITLE)
+                    .to_owned(),
+                Some(live.read(cx).title_badge(cx)),
+            ),
+            None => (
+                match self.grid.read(cx).article_title() {
+                    Some(title) => format!("{TITLE} — {title}"),
+                    None => TITLE.to_owned(),
+                },
+                None,
+            ),
+        };
+        if self.shown_title.0 == title && self.shown_title.1 == badge {
+            return;
+        }
+        self.shown_title = (title.clone(), badge.clone());
+        match badge {
+            Some(badge) => titled_window::show_title_with_badge(&title, badge, window, cx),
+            None => titled_window::show_title(&title, window, cx),
         }
     }
 
@@ -726,116 +764,186 @@ impl LiveWindow {
         let session = self.session.read(cx);
         let (status, is_pasting) = (session.status(), session.is_pasting());
         let grid = self.grid.read(cx);
-        let (notice, is_composing) = (grid.not_sent_notice(), grid.is_composing());
+        let (notice, is_composing, ignores_typing) = (
+            grid.not_sent_notice(),
+            grid.is_composing(),
+            grid.ignores_typing(),
+        );
+        let hovered_link = grid.hovered_link().map(str::to_owned);
         let host = session.site().host().to_owned();
-        let is_live = self.live_mode.is_some();
-        status_bar(named(status_text(status)).flex_shrink_0())
-            .when(!is_live, |bar| {
-                bar.left(named(host).max_w(px(LONGEST_HOST)).truncate())
-            })
-            .when(self.offers_the_password(cx), |bar| {
-                bar.left(
-                    Button::new(SEND_PASSWORD_BUTTON)
-                        .small()
-                        .label("送出密碼")
-                        .disabled(is_pasting || is_composing)
-                        .debug_selector(|| SEND_PASSWORD_BUTTON.to_owned())
-                        .on_click(
-                            cx.listener(|this, _, window, cx| this.send_password(window, cx)),
+        let why_ended = self.why_live_mode_ended(cx);
+        let has_warning = ignores_typing
+            || why_ended.is_some()
+            || self.refused_login.is_some()
+            || self.starts_at_another_site_next_time(cx)
+            || self.password_notice.is_some()
+            || notice.is_some();
+        let tone = if status.is_over() {
+            StatusTone::Danger
+        } else if is_pasting {
+            StatusTone::Info
+        } else if has_warning {
+            StatusTone::Warning
+        } else {
+            StatusTone::Normal
+        };
+        let dot_color = match tone {
+            StatusTone::Danger => cx.theme().danger,
+            StatusTone::Info => cx.theme().info,
+            StatusTone::Warning => cx.theme().warning,
+            StatusTone::Normal if status == ConnectionStatus::Connected => cx.theme().success,
+            StatusTone::Normal => cx.theme().warning,
+        };
+        let mono = cx.theme().mono_font_family.clone();
+        let can_enter_live = self.can_enter_live_mode(cx);
+        let live_tooltip = if can_enter_live {
+            "開啟實況模式 (Ctrl+Shift+L)"
+        } else if status != ConnectionStatus::Connected {
+            "連線後才能開啟實況模式"
+        } else if is_pasting {
+            "貼上完成後才能開啟實況模式"
+        } else {
+            "在文章頁面才能開啟實況模式"
+        };
+        let bar = match hovered_link {
+            Some(url) => {
+                toned_status_bar(tone, named(url).font_family(mono).min_w_0().truncate(), cx)
+            }
+            None => toned_status_bar(tone, status_dot(dot_color, cx), cx)
+                .left(named(status_text(status)).flex_shrink_0())
+                .left(
+                    named(host)
+                        .font_family(mono)
+                        .max_w(rems(LONGEST_HOST))
+                        .truncate(),
+                )
+                .when(self.offers_the_password(cx), |bar| {
+                    bar.left(
+                        Button::new(SEND_PASSWORD_BUTTON)
+                            .xsmall()
+                            .label("送出密碼")
+                            .disabled(is_pasting || is_composing)
+                            .debug_selector(|| SEND_PASSWORD_BUTTON.to_owned())
+                            .on_click(
+                                cx.listener(|this, _, window, cx| this.send_password(window, cx)),
+                            ),
+                    )
+                })
+                .when_some(self.password_notice, |bar, notice| {
+                    bar.left(
+                        div()
+                            .debug_selector(|| PASSWORD_NOTICE.to_owned())
+                            .child(notice),
+                    )
+                })
+                .when_some(self.refused_login, |bar, login| {
+                    let (selector, notice) = match login {
+                        RefusedLogin::TurnedOff => {
+                            (LOGIN_NOTICE, "密碼不對，已關掉這個站台的自動登入")
+                        }
+                        RefusedLogin::StillOnInTheFile => (
+                            LOGIN_STAYS_ON_NOTICE,
+                            "密碼不對，但設定存不進檔案，下次開程式還會自動登入",
                         ),
-                )
-            })
-            .when_some(self.password_notice, |bar, notice| {
-                bar.left(
-                    div()
-                        .debug_selector(|| PASSWORD_NOTICE.to_owned())
-                        .child(notice),
-                )
-            })
-            .when_some(self.refused_login, |bar, login| {
-                let (selector, notice) = match login {
-                    RefusedLogin::TurnedOff => (LOGIN_NOTICE, "密碼不對，已關掉這個站台的自動登入"),
-                    RefusedLogin::StillOnInTheFile => (
-                        LOGIN_STAYS_ON_NOTICE,
-                        "密碼不對，但設定存不進檔案，下次開程式還會自動登入",
-                    ),
-                };
-                bar.left(
-                    div()
-                        .debug_selector(move || selector.to_owned())
-                        .child(notice),
-                )
-            })
-            .when(self.starts_at_another_site_next_time(cx), |bar| {
-                bar.left(
-                    div()
-                        .debug_selector(|| SITE_NOT_SAVED_NOTICE.to_owned())
-                        .child("設定存不進檔案，下次開程式還是連原本的站台"),
-                )
-            })
-            .when_some(notice, |bar, notice| {
-                bar.left(
-                    div()
-                        .debug_selector(|| NOT_SENT_NOTICE.to_owned())
-                        .child(notice),
-                )
-            })
-            .when(grid.ignores_typing(), |bar| {
-                bar.left(
-                    div()
-                        .debug_selector(|| TYPING_IS_IGNORED_NOTICE.to_owned())
-                        .flex_shrink_0()
-                        .child("現在打的字不會送出，按 Esc 或點畫面繼續。"),
-                )
-            })
-            .when_some(self.why_live_mode_ended(cx), |bar, notice| {
-                bar.left(
-                    div()
-                        .debug_selector(|| LIVE_MODE_ENDED_NOTICE.to_owned())
-                        .min_w_0()
-                        .truncate()
-                        .child(notice),
-                )
-            })
-            .when(is_pasting, |bar| {
-                bar.left(
-                    div()
-                        .debug_selector(|| PASTE_NOTICE.to_owned())
-                        .child("貼上中…現在打的字貼完才送"),
-                )
-                .right(
-                    Button::new(STOP_PASTING_BUTTON)
-                        .small()
-                        .label("停止貼上")
-                        .debug_selector(|| STOP_PASTING_BUTTON.to_owned())
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            this.session
-                                .update(cx, |session, cx| session.stop_pasting(cx));
-                        })),
-                )
-            })
-            .when_some(offer, |bar, offer| bar.right(offer))
-            .right(
-                Button::new(LIVE_MODE_BUTTON)
-                    .small()
-                    .label(if is_live { "離開實況" } else { "實況" })
-                    .disabled(!is_live && !self.can_enter_live_mode(cx))
-                    .debug_selector(|| LIVE_MODE_BUTTON.to_owned())
-                    .on_click(cx.listener(|this, _, window, cx| this.toggle_live_mode(window, cx))),
+                    };
+                    bar.left(
+                        div()
+                            .debug_selector(move || selector.to_owned())
+                            .child(notice),
+                    )
+                })
+                .when(self.starts_at_another_site_next_time(cx), |bar| {
+                    bar.left(
+                        div()
+                            .debug_selector(|| SITE_NOT_SAVED_NOTICE.to_owned())
+                            .child("設定存不進檔案，下次開程式還是連原本的站台"),
+                    )
+                })
+                .when_some(notice, |bar, notice| {
+                    bar.left(
+                        div()
+                            .debug_selector(|| NOT_SENT_NOTICE.to_owned())
+                            .child(notice),
+                    )
+                })
+                .when(ignores_typing, |bar| {
+                    bar.left(
+                        div()
+                            .debug_selector(|| TYPING_IS_IGNORED_NOTICE.to_owned())
+                            .flex_shrink_0()
+                            .child("現在打的字不會送出，按 Esc 或點畫面繼續。"),
+                    )
+                })
+                .when_some(why_ended, |bar, notice| {
+                    bar.left(
+                        div()
+                            .debug_selector(|| LIVE_MODE_ENDED_NOTICE.to_owned())
+                            .min_w_0()
+                            .truncate()
+                            .child(notice),
+                    )
+                })
+                .when(is_pasting, |bar| {
+                    bar.left(
+                        div()
+                            .debug_selector(|| PASTE_NOTICE.to_owned())
+                            .child("貼上中…現在打的字貼完才送"),
+                    )
+                }),
+        };
+        bar.when(ignores_typing, |bar| {
+            bar.right(
+                Button::new(RESUME_TYPING_BUTTON)
+                    .xsmall()
+                    .warning()
+                    .label("繼續輸入")
+                    .debug_selector(|| RESUME_TYPING_BUTTON.to_owned())
+                    .on_click(cx.listener(|this, _, window, cx| {
+                        this.grid.update(cx, |grid, cx| grid.listen_to_typing(cx));
+                        window.focus(&this.grid.focus_handle(cx), cx);
+                    })),
             )
-            .when(status.can_reconnect(), |bar| {
-                bar.right(
-                    Button::new(RECONNECT_BUTTON)
-                        .when(status.is_over(), |button| button.primary())
-                        .small()
-                        .label("重新連線")
-                        .debug_selector(|| RECONNECT_BUTTON.to_owned())
-                        .on_click(cx.listener(|this, _, window, cx| this.reconnect(window, cx))),
-                )
-            })
-            .when_some(self.settings.as_ref(), |bar, settings| {
-                settings.add_buttons_to(bar)
-            })
+        })
+        .when(is_pasting, |bar| {
+            bar.right(
+                Button::new(STOP_PASTING_BUTTON)
+                    .xsmall()
+                    .info()
+                    .label("停止貼上")
+                    .debug_selector(|| STOP_PASTING_BUTTON.to_owned())
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.session
+                            .update(cx, |session, cx| session.stop_pasting(cx));
+                    })),
+            )
+        })
+        .when(status.is_over(), |bar| {
+            bar.right(
+                Button::new(RECONNECT_BUTTON)
+                    .xsmall()
+                    .danger()
+                    .label("重新連線")
+                    .debug_selector(|| RECONNECT_BUTTON.to_owned())
+                    .on_click(cx.listener(|this, _, window, cx| this.reconnect(window, cx))),
+            )
+        })
+        .when_some(offer, |bar, offer| bar.right(offer))
+        .right(
+            Button::new(LIVE_MODE_BUTTON)
+                .small()
+                .ghost()
+                .w_6()
+                .h_full()
+                .icon(Icon::new(AssetIconName::Radio))
+                .accessibility_label("開啟實況模式")
+                .tooltip(live_tooltip)
+                .disabled(!can_enter_live)
+                .debug_selector(|| LIVE_MODE_BUTTON.to_owned())
+                .on_click(cx.listener(|this, _, window, cx| this.toggle_live_mode(window, cx))),
+        )
+        .when_some(self.settings.as_ref(), |bar, settings| {
+            settings.add_buttons_to(bar)
+        })
     }
 }
 
@@ -859,7 +967,9 @@ impl Render for LiveWindow {
                         None => area.child(self.grid.clone()),
                     }),
             )
-            .child(self.status_bar_with_what_fits(cx))
+            .when(self.live_mode.is_none(), |window| {
+                window.child(self.status_bar_with_what_fits(cx))
+            })
     }
 }
 

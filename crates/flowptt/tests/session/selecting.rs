@@ -1,7 +1,7 @@
 use bbs_net::ConnectOptions;
 use bbs_net::test_support::FakeServer;
 use bbs_screen::{Position, Selection};
-use flowptt::{grid_placement::GridPlacement, grid_view::GRID, live_window::RECONNECT_BUTTON};
+use flowptt::{grid_placement::GridPlacement, grid_view::GRID, live_window::LIVE_MODE_BUTTON};
 use gpui::{
     ClipboardItem, EntityInputHandler, Modifiers, MouseButton, Pixels, Point, TestAppContext,
     point, px,
@@ -154,7 +154,7 @@ fn only_the_left_button_on_the_grid_clears_the_selection(cx: &mut TestAppContext
         .simulate_mouse_down(elsewhere, MouseButton::Right, Modifiers::none());
     assert_eq!(client.copied().as_deref(), Some("hello"));
 
-    let status_bar = client.cx.debug_bounds(RECONNECT_BUTTON).unwrap().center();
+    let status_bar = client.cx.debug_bounds(LIVE_MODE_BUTTON).unwrap().center();
     let beside_the_buttons = point(px(2.0), status_bar.y);
     client.mouse_down(beside_the_buttons);
     client.mouse_up(beside_the_buttons);

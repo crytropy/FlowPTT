@@ -14,7 +14,7 @@ use crate::{
     comment_sending::Refusal,
     following_settings::grid_follows,
     grid_view::{GridView, INITIAL_HEIGHT, INITIAL_WIDTH},
-    live_mode::{pause_button, told, under_the_comments},
+    live_mode::{DockActions, DockStatus, RefusalNotice, told, under_the_comments},
     live_window::LiveWindow,
     long_page::LongPage,
     paint_plan::Visible,
@@ -224,10 +224,13 @@ impl Render for CommentsAndTheBox {
             .flex_col()
             .child(div().flex_1().min_h_0().child(self.comments.clone()))
             .child(under_the_comments(
-                refusal.map(|refusal| told(refusal, most_columns)),
+                refusal.map(|refusal| RefusalNotice {
+                    text: told(refusal, most_columns),
+                    on_dismiss: None,
+                }),
                 &self.comment_box,
-                None,
-                pause_button(false),
+                DockStatus::live(cx),
+                DockActions::default(),
                 cx,
             ))
     }

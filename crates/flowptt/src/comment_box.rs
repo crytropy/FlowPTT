@@ -1,20 +1,20 @@
 use std::{collections::VecDeque, ops::Range};
 
 use gpui::{
-    App, AppContext, Context, Entity, EventEmitter, FocusHandle, Focusable, InteractiveElement,
-    IntoElement, ParentElement, Render, SharedString, Styled, Subscription, Window, div,
-    prelude::FluentBuilder,
+    Anchor, App, AppContext, Context, Entity, EventEmitter, FocusHandle, Focusable,
+    InteractiveElement, IntoElement, ParentElement, Render, SharedString, Styled, Subscription,
+    Window, div, prelude::FluentBuilder, px,
 };
 use gpui_kit::component::{
-    Selectable, Sizable,
-    button::{Button, ButtonGroup, ButtonVariants},
+    ActiveTheme, Sizable,
+    button::{Button, ButtonVariants},
     input::{Input, InputEvent, InputState, Paste, Undo},
+    menu::{DropdownMenu, PopupMenuItem},
 };
 
 #[cfg(windows)]
 use crate::composed_text;
 use crate::{
-    bundled_font,
     comment::CommentKind,
     comment_sending::{
         Draft, LONGEST_NAME, columns_of, columns_of_a_character, most_columns_with_a_name_of,
@@ -25,17 +25,9 @@ use crate::{
 };
 
 pub const COMMENT_FIELD: &str = "comment-field";
-pub const PUSH_BUTTON: &str = "comment-push";
-pub const BOO_BUTTON: &str = "comment-boo";
-pub const ARROW_BUTTON: &str = "comment-arrow";
-
-const fn button_of(kind: CommentKind) -> &'static str {
-    match kind {
-        CommentKind::Push => PUSH_BUTTON,
-        CommentKind::Boo => BOO_BUTTON,
-        CommentKind::Arrow => ARROW_BUTTON,
-    }
-}
+pub const COMMENT_COLUMNS: &str = "comment-columns";
+pub const COMMENT_KIND_BUTTON: &str = "comment-kind";
+const WARNING_COLUMNS: usize = 10;
 
 pub struct EnterPressed;
 
@@ -211,42 +203,70 @@ impl CommentBox {
         cx.notify();
     }
 
-    fn room(&self) -> impl IntoElement + use<> {
+    fn room(&self, cx: &App) -> impl IntoElement + use<> {
         let columns = columns_of(&self.text_that_fits);
-        let room = match self.most_columns.checked_sub(columns) {
-            Some(left) => format!("剩 {left} 欄"),
-            None => format!("超過 {} 欄", columns - self.most_columns),
+        let (shown, color) = match self.most_columns.checked_sub(columns) {
+            Some(left) if left > WARNING_COLUMNS => (left.to_string(), cx.theme().muted_foreground),
+            Some(left) => (left.to_string(), cx.theme().warning),
+            None => (
+                format!("-{}", columns - self.most_columns),
+                cx.theme().danger,
+            ),
         };
-        let selector = room.clone();
+        let selector = format!("{COMMENT_COLUMNS}:{shown}");
         div()
-            .debug_selector(move || selector)
+            .debug_selector(|| COMMENT_COLUMNS.to_owned())
             .flex_shrink_0()
-            .text_sm()
-            .child(room)
+            .font_family(cx.theme().mono_font_family.clone())
+            .text_xs()
+            .text_color(color)
+            .child(div().debug_selector(move || selector).child(shown))
     }
 
-    fn kinds(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
-        ButtonGroup::new("comment-kind")
+    fn kind_button(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let this = cx.entity();
+        let selected = self.kind;
+        let field_focus = self.field.focus_handle(cx);
+        let restore_focus = field_focus.clone();
+        let inner_radius = (cx.theme().radius - px(4.0)).max(px(0.0));
+        Button::new(COMMENT_KIND_BUTTON)
             .small()
-            .children(CommentKind::ALL.map(|kind| {
-                let selector = button_of(kind);
-                Button::new(selector)
-                    .label(kind.mark().to_string())
-                    .map(|button| {
-                        if self.kind == kind {
-                            button.primary().selected(true)
-                        } else {
-                            button.outline()
-                        }
-                    })
-                    .debug_selector(move || selector.to_owned())
-            }))
-            .on_click(cx.listener(|this, clicked: &Vec<usize>, _, cx| {
-                if let Some(index) = clicked.first() {
-                    this.kind = CommentKind::ALL[*index];
-                    cx.notify();
+            .ghost()
+            .size_6()
+            .px_0()
+            .text_xs()
+            .rounded(inner_radius)
+            .text_color(cx.theme().muted_foreground)
+            .label(selected.mark().to_string())
+            .accessibility_label(format!("推文類型：{}", selected.mark()))
+            .tooltip("選擇推文類型")
+            .debug_selector(|| COMMENT_KIND_BUTTON.to_owned())
+            .dropdown_menu_with_anchor(Anchor::BottomRight, move |mut menu, _, _| {
+                menu = menu
+                    .action_context(field_focus.clone())
+                    .accessibility_label("推文類型");
+                for kind in CommentKind::ALL {
+                    let this = this.clone();
+                    let field_focus = field_focus.clone();
+                    menu = menu.item(
+                        PopupMenuItem::new(kind.mark().to_string())
+                            .checked(kind == selected)
+                            .on_click(move |_, window, cx| {
+                                this.update(cx, |this, cx| {
+                                    this.kind = kind;
+                                    cx.notify();
+                                });
+                                window.focus(&field_focus, cx);
+                            }),
+                    );
                 }
-            }))
+                menu
+            })
+            .on_open_change(move |open, window, cx| {
+                if !open {
+                    window.focus(&restore_focus, cx);
+                }
+            })
     }
 }
 
@@ -258,13 +278,18 @@ impl Focusable for CommentBox {
 
 impl Render for CommentBox {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let suffix = div()
+            .flex()
+            .items_center()
+            .gap_1()
+            .flex_shrink_0()
+            .child(self.room(cx))
+            .child(self.kind_button(cx));
         div()
+            .w_full()
             .flex()
             .flex_shrink_0()
             .items_center()
-            .gap_2()
-            .p_2()
-            .font_family(bundled_font::FAMILY)
             .capture_action(cx.listener(|this, _: &Undo, _, _| this.is_undoing = true))
             .on_action(cx.listener(|this, _: &Undo, _, _| this.is_undoing = false))
             .on_action(cx.listener(|_, _: &live_window::Paste, window, cx| {
@@ -275,7 +300,7 @@ impl Render for CommentBox {
                     .debug_selector(|| COMMENT_FIELD.to_owned())
                     .flex_1()
                     .min_w_0()
-                    .child(Input::new(&self.field).small())
+                    .child(Input::new(&self.field).h_8().pr_1().suffix(suffix))
                     .map(|field| {
                         #[cfg(windows)]
                         let field = field
@@ -283,8 +308,6 @@ impl Render for CommentBox {
                         field
                     }),
             )
-            .child(self.room())
-            .child(self.kinds(cx))
     }
 }
 
