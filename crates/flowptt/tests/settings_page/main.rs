@@ -20,7 +20,7 @@ use flowptt::{
     program_update::ProgramUpdate,
     session::Session,
     settings::{LiveSettings, PictureSettings, Settings},
-    settings_page::{PROBLEM, SETTINGS_BUTTON, SITES_BUTTON},
+    settings_page::{PROBLEM, SETTINGS_BUTTON},
     settings_store::{Problem, SettingsStore},
     site::{ConnectionKind, Encoding, Site},
     typing_trial::TypingTrial,
@@ -120,7 +120,8 @@ impl<'a> Program<'a> {
     }
 
     fn open_sites(&mut self) {
-        self.open_with(SITES_BUTTON);
+        self.open_settings();
+        self.click("連線");
     }
 
     fn open_with(&mut self, button: &'static str) {

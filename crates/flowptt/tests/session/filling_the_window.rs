@@ -1,6 +1,5 @@
 use flowptt::comment_list_view::COMMENT_LIST;
-use flowptt::live_mode::PAUSE_BUTTON;
-use gpui::TestAppContext;
+use gpui::{TestAppContext, WindowVisibility};
 
 use crate::Client;
 use crate::live_mode::{TOGGLE, comment, live, long_thread, numbered, thread};
@@ -106,12 +105,16 @@ fn an_article_edited_in_between_is_still_filled(cx: &mut TestAppContext) {
 fn a_paused_list_is_not_filled(cx: &mut TestAppContext) {
     let site = Site::with(long_thread());
     let mut client = live(&site, cx);
-    client.click(PAUSE_BUTTON);
+    client
+        .cx
+        .simulate_visibility_change(WindowVisibility::Hidden);
     client.resize_the_window(800.0, TALL);
     client.pass(INTERVAL * 5);
     client.settle();
     assert_eq!(site.sent_since_entering(), b"");
-    client.click(PAUSE_BUTTON);
+    client
+        .cx
+        .simulate_visibility_change(WindowVisibility::Visible);
     client.finish_the_update();
     assert_eq!(client.whole_list(), numbered(16..=60));
 }

@@ -36,8 +36,8 @@ usage:
       With --live, the comments on the last page of the article are drawn as in live mode.
       With --live and --scroll, the comments are scrolled on the first last page, and the last
       pages after it are then read as updates.
-      With --live and --comment-box, the box to write a comment in and the button that
-      pauses the updates are drawn under them.
+      With --live and --comment-box, the chat dock (comment input and live action bar) is
+      drawn under them.
       With --refusal, the notice that PTT did not take the comment, for the reason WHY, is
       drawn above the box.
       With --picture, every address of a picture in the article shows the file PICTURE.

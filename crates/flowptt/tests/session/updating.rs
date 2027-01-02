@@ -136,7 +136,7 @@ fn a_window_without_room_for_the_offer_keeps_every_other_button_in_sight(cx: &mu
     let site = site_sending(&[(0, b"hello")]);
     let mut updating = Updating::with_a_newer_version(&site, cx);
     let mut shown_at = Vec::new();
-    for width in (400..=900).rev().step_by(20) {
+    for width in (240..=900).rev().step_by(20) {
         updating.client.resize_the_window(width as f32, 640.0);
         let settings = updating.client.cx.debug_bounds(SETTINGS_BUTTON).unwrap();
         let space_after_it = width as f32 - f32::from(settings.right());
@@ -146,7 +146,7 @@ fn a_window_without_room_for_the_offer_keeps_every_other_button_in_sight(cx: &mu
         }
     }
     assert!(shown_at.contains(&900));
-    assert!(!shown_at.contains(&400));
+    assert!(!shown_at.contains(&240));
     let narrowest = *shown_at.last().unwrap();
     assert_eq!(shown_at.len(), (900 - narrowest) / 20 + 1);
     updating.client.resize_the_window(900.0, 640.0);

@@ -3,7 +3,7 @@ use std::rc::Rc;
 
 use bbs_net::ConnectOptions;
 use bbs_net::test_support::FakeServer;
-use flowptt::live_window::RECONNECT_BUTTON;
+use flowptt::live_window::LIVE_MODE_BUTTON;
 use flowptt::session::ConnectionStatus;
 use gpui::{
     KeyBinding, KeyDownEvent, Keystroke, Modifiers, MouseButton, PlatformInput, TestAppContext,
@@ -116,6 +116,8 @@ fn typing_goes_on_after_a_click_on_reconnect(cx: &mut TestAppContext) {
     ]);
     let mut client = connected(&site, cx);
     client.wait_for_page_with("first visit");
+    site.hang_up();
+    client.wait_for_status(ConnectionStatus::Disconnected);
     client.click_reconnect();
     client.wait_for_page_with("second visit");
     client.cx.simulate_input("x");
@@ -126,9 +128,8 @@ fn typing_goes_on_after_a_click_on_reconnect(cx: &mut TestAppContext) {
 #[gpui::test]
 fn typing_goes_on_after_other_clicks_in_the_window(cx: &mut TestAppContext) {
     let site = site_sending(&[]);
-    let mut client = connected(&site, cx);
-    assert!(client.offers_to_reconnect());
-    let button = client.cx.debug_bounds(RECONNECT_BUTTON).unwrap().center();
+    let client = connected(&site, cx);
+    let button = client.cx.debug_bounds(LIVE_MODE_BUTTON).unwrap().center();
     let grid = point(px(100.0), px(100.0));
     let status_bar = point(px(300.0), button.y);
     client

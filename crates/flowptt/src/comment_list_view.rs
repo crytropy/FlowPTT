@@ -1,17 +1,17 @@
 use bbs_screen::DEFAULT_BACKGROUND;
 use gpui::{
-    App, Bounds, Context, CursorStyle, Div, Entity, EventEmitter, Hitbox, HitboxBehavior,
+    App, Bounds, Context, CursorStyle, Div, Entity, EventEmitter, Hitbox, HitboxBehavior, Hsla,
     InteractiveElement, IntoElement, Keystroke, MouseButton, MouseDownEvent, MouseUpEvent,
     ParentElement, Pixels, Render, SharedString, Styled, Subscription, Window, canvas, div,
+    relative,
 };
 use gpui_kit::component::{
-    Sizable,
+    ActiveTheme,
     button::{Button, ButtonVariants},
 };
 
 use crate::{
     article_reader::LastPage,
-    bundled_font,
     comment_list::{CommentList, FoldedRow, Gap},
     glide::Glide,
     grid_element::{Part, underline_links},
@@ -25,7 +25,9 @@ use crate::{
 };
 
 pub const COMMENT_LIST: &str = "comment-list";
+pub const COMMENT_SCROLLBAR: &str = "comment-scrollbar";
 pub const NEW_COMMENTS_BUTTON: &str = "new-comments";
+const SMALLEST_THUMB_RATIO: f32 = 0.08;
 
 pub struct CommentListView {
     grid: Entity<GridView>,
@@ -221,7 +223,36 @@ impl CommentListView {
         let button = Button::new(NEW_COMMENTS_BUTTON)
             .debug_selector(|| NEW_COMMENTS_BUTTON.to_owned())
             .on_click(cx.listener(|this, _, _, cx| this.scroll_to_the_bottom(cx)));
-        over_the_comments(button, label).bottom_2()
+        over_the_comments(button, label, cx.theme().info, cx).bottom_2()
+    }
+
+    fn scrollbar(&self, cx: &App) -> Option<impl IntoElement + use<>> {
+        let lowest = self.lowest_top();
+        if self.stays_at_the_bottom || lowest <= 0.0 {
+            return None;
+        }
+        let total = self.rows.len() as f32;
+        let thumb_ratio = ((self.room.rows as f32) / total).clamp(SMALLEST_THUMB_RATIO, 1.0);
+        let progress = (self.shown_top(cx) / lowest).clamp(0.0, 1.0) as f32;
+        let top_ratio = progress * (1.0 - thumb_ratio);
+        Some(
+            div()
+                .debug_selector(|| COMMENT_SCROLLBAR.to_owned())
+                .absolute()
+                .top_1()
+                .bottom_1()
+                .right_0p5()
+                .w_1()
+                .child(
+                    div()
+                        .absolute()
+                        .w_full()
+                        .top(relative(top_ratio))
+                        .h(relative(thumb_ratio))
+                        .rounded(cx.theme().radius_full())
+                        .bg(cx.theme().scrollbar_thumb),
+                ),
+        )
     }
 
     fn prepare(
@@ -301,21 +332,35 @@ impl CommentListView {
     }
 }
 
-pub(crate) fn over_the_comments(button: Button, label: impl Into<SharedString>) -> Div {
+pub(crate) fn over_the_comments(
+    button: Button,
+    label: impl Into<SharedString>,
+    accent: Hsla,
+    cx: &App,
+) -> Div {
     let label = label.into();
     let selector = label.clone();
-    div()
-        .absolute()
-        .w_full()
-        .flex()
-        .justify_center()
-        .font_family(bundled_font::FAMILY)
-        .child(
-            div()
-                .block_mouse_except_scroll()
-                .debug_selector(move || selector.to_string())
-                .child(button.small().primary().label(label)),
-        )
+    let radius = cx.theme().radius_full();
+    div().absolute().w_full().flex().justify_center().child(
+        div()
+            .block_mouse_except_scroll()
+            .debug_selector(move || selector.to_string())
+            .rounded(radius)
+            .overflow_hidden()
+            .bg(cx.theme().popover.opacity(0.92))
+            .border_1()
+            .border_color(accent.opacity(0.45))
+            .child(
+                button
+                    .ghost()
+                    .h_8()
+                    .px_3()
+                    .rounded(radius)
+                    .text_xs()
+                    .text_color(cx.theme().popover_foreground)
+                    .label(label),
+            ),
+    )
 }
 
 fn open_clicked_links(
@@ -359,6 +404,7 @@ impl Render for CommentListView {
         }
         let (prepared, painted) = (cx.entity(), cx.entity());
         let new_comments = (self.new_comments_below > 0).then(|| self.new_comments_button(cx));
+        let scrollbar = self.scrollbar(cx);
         div()
             .relative()
             .debug_selector(|| COMMENT_LIST.to_owned())
@@ -371,6 +417,7 @@ impl Render for CommentListView {
                 )
                 .size_full(),
             )
+            .children(scrollbar)
             .children(new_comments)
     }
 }

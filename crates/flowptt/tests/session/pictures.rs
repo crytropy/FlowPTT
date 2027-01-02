@@ -602,7 +602,7 @@ fn a_zoomed_picture_takes_every_key_until_it_is_closed(cx: &mut TestAppContext) 
     client.settle();
     client
         .cx
-        .simulate_click(point(px(5.0), px(5.0)), Modifiers::none());
+        .simulate_click(point(px(5.0), px(40.0)), Modifiers::none());
     assert!(!client.shows(ZOOMED_PICTURE));
     client.settle();
     assert_eq!(client.first_line(), "line 1");

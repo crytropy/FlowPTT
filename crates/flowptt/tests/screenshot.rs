@@ -1044,10 +1044,13 @@ fn new_comments_below_are_told_over_the_ones_being_read() {
             take_screenshot(&window, &[&options[..], &[recording]].concat())
         };
         let (before, updated) = (picture(&before), picture(&updated));
+        let scrollbar_margin = (8.0 * window.scale.parse::<f32>().unwrap()).ceil() as u32;
         let changed = |rows: Range<u32>| {
             let height = window.line_height;
             (rows.start * height..rows.end * height)
-                .flat_map(|y| (0..before.image.width()).map(move |x| (x, y)))
+                .flat_map(|y| {
+                    (0..before.image.width().saturating_sub(scrollbar_margin)).map(move |x| (x, y))
+                })
                 .filter(|(x, y)| before.image.get_pixel(*x, *y) != updated.image.get_pixel(*x, *y))
                 .count()
         };

@@ -1,7 +1,7 @@
 use bbs_screen::{Cells, Position, Selection};
 use gpui::{
-    App, Entity, Hitbox, KeyBinding, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent,
-    Pixels, Point, Window,
+    App, Entity, Hitbox, KeyBinding, MouseButton, MouseDownEvent, MouseExitEvent, MouseMoveEvent,
+    MouseUpEvent, Pixels, Point, Window,
 };
 
 use crate::{
@@ -118,6 +118,7 @@ pub fn follow_the_mouse(
     grid: &Entity<GridView>,
     placement: GridPlacement,
     hitbox: Hitbox,
+    links: Vec<(Hitbox, String)>,
     window: &mut Window,
 ) {
     let wheel_hitbox = hitbox.clone();
@@ -136,11 +137,16 @@ pub fn follow_the_mouse(
     });
     window.on_mouse_event({
         let grid = grid.clone();
-        move |event: &MouseMoveEvent, phase, _, cx| {
+        move |event: &MouseMoveEvent, phase, window, cx| {
             if !phase.capture() {
                 return;
             }
+            let hovered = links
+                .iter()
+                .find(|(area, _)| area.is_hovered(window))
+                .map(|(_, address)| address.clone());
             grid.update(cx, |grid, cx| {
+                grid.set_hovered_link(hovered, cx);
                 if event.pressed_button != Some(MouseButton::Left) {
                     grid.mouse_selection.release();
                     return;
@@ -155,6 +161,14 @@ pub fn follow_the_mouse(
                     grid.select(selection, cx);
                 }
             });
+        }
+    });
+    window.on_mouse_event({
+        let grid = grid.clone();
+        move |_: &MouseExitEvent, phase, _, cx| {
+            if phase.capture() {
+                grid.update(cx, |grid, cx| grid.set_hovered_link(None, cx));
+            }
         }
     });
     window.on_mouse_event({

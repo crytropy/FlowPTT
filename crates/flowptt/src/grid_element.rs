@@ -110,7 +110,7 @@ pub struct PreparedGrid {
     pictures: Vec<AnyElement>,
     text_area: Bounds<Pixels>,
     hitbox: Hitbox,
-    links: Vec<Hitbox>,
+    links: Vec<(Hitbox, String)>,
 }
 
 pub(crate) struct Part {
@@ -223,7 +223,12 @@ impl Element for GridElement {
         let hitbox = window.insert_hitbox(bounds, HitboxBehavior::Normal);
         let links = link_areas
             .into_iter()
-            .map(|(area, _)| window.insert_hitbox(area.intersect(&bounds), HitboxBehavior::Normal))
+            .map(|(area, link)| {
+                (
+                    window.insert_hitbox(area.intersect(&bounds), HitboxBehavior::Normal),
+                    link.address.clone(),
+                )
+            })
             .collect();
         PreparedGrid {
             placement,
@@ -266,8 +271,14 @@ impl Element for GridElement {
                 window,
             );
         }
-        follow_the_mouse(&self.typed_into, *placement, hitbox.clone(), window);
-        for link in links {
+        follow_the_mouse(
+            &self.typed_into,
+            *placement,
+            hitbox.clone(),
+            links.clone(),
+            window,
+        );
+        for (link, _) in links {
             window.set_cursor_style(CursorStyle::PointingHand, link);
         }
         let look = self.typed_into.read(cx).look().clone();

@@ -101,6 +101,7 @@ pub struct GridView {
     pictures: ArticlePictures,
     height_above_the_grid: Pixels,
     zoomed: Option<Zoomed>,
+    hovered_link: Option<String>,
     _follows_the_site: Subscription,
     _follows_the_pictures: Subscription,
     _follows_the_posts: Subscription,
@@ -118,6 +119,7 @@ impl GridView {
             pictures,
             height_above_the_grid: Pixels::ZERO,
             zoomed: None,
+            hovered_link: None,
             model,
             look: Look::default(),
             live_settings: LiveSettings::default(),
@@ -253,6 +255,17 @@ impl GridView {
             self.pictures.mark(link, cx)
         } else {
             LinkMark::Plain
+        }
+    }
+
+    pub fn hovered_link(&self) -> Option<&str> {
+        self.hovered_link.as_deref()
+    }
+
+    pub(crate) fn set_hovered_link(&mut self, link: Option<String>, cx: &mut Context<Self>) {
+        if self.hovered_link != link {
+            self.hovered_link = link;
+            cx.notify();
         }
     }
 
@@ -557,7 +570,10 @@ impl GridView {
     }
 
     pub fn article_title(&self) -> Option<&str> {
-        self.reader.header().map(ArticleHeader::full_title)
+        self.reader
+            .article()
+            .and_then(|_| self.reader.header())
+            .map(ArticleHeader::full_title)
     }
 
     pub fn waits_for_a_page(&self) -> bool {
@@ -566,6 +582,7 @@ impl GridView {
 
     pub fn hand_the_site_over(&mut self) -> Option<ArticleHeader> {
         self.has_handed_the_site_over = true;
+        self.hovered_link = None;
         self.patience = None;
         self.patience_with_a_key = None;
         self.reader.stop_waiting();
@@ -602,6 +619,7 @@ impl GridView {
     }
 
     fn follow_page(&mut self, cx: &mut Context<Self>) {
+        self.hovered_link = None;
         let page = self.shown_page(cx);
         let cursor = page.cursor();
         let text_blinks = match self.long_page(cx) {
@@ -632,6 +650,7 @@ impl GridView {
     pub fn start_over(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.characters_not_sent.clear();
         self.mouse_selection = MouseSelection::default();
+        self.hovered_link = None;
         self.reader = ArticleReader::default();
         self.has_handed_the_site_over = false;
         self.stop_zooming(cx);

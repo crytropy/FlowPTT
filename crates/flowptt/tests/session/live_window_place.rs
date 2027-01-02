@@ -1,11 +1,11 @@
 use flowptt::close_prompt::{CLOSE_BUTTON, KEEP_OPEN_BUTTON, PROMPT};
-use flowptt::comment_box::{ARROW_BUTTON, BOO_BUTTON, COMMENT_FIELD, PUSH_BUTTON};
+use flowptt::comment_box::{COMMENT_COLUMNS, COMMENT_FIELD, COMMENT_KIND_BUTTON};
 use flowptt::comment_list_view::COMMENT_LIST;
-use flowptt::live_mode::PAUSE_BUTTON;
 use flowptt::live_window::LIVE_MODE_BUTTON;
 use flowptt::passwords::Passwords;
 use flowptt::passwords_in_memory::PasswordsInMemory;
 use flowptt::program_update::ProgramUpdate;
+use flowptt::settings_page::SETTINGS_BUTTON;
 use flowptt::settings_store::{SettingsFile, SettingsStore};
 use flowptt::titled_window::TITLE;
 use gpui::{Pixels, Size, px, size};
@@ -158,12 +158,24 @@ fn a_hang_up_gives_the_window_its_size_back(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn the_window_is_named_after_the_article_in_live_mode(cx: &mut TestAppContext) {
+fn the_window_is_named_after_the_article_while_reading_and_in_live_mode(cx: &mut TestAppContext) {
     let site = Site::with(long_thread());
     let mut reader = Reader::of_a_thread(&site, "", cx);
+    let reading_title = format!("{TITLE} — {FULL_TITLE}");
+    assert_eq!(
+        reader.client.cx.window_title().as_deref(),
+        Some(reading_title.as_str())
+    );
     reader.enter();
     assert_eq!(reader.client.cx.window_title().as_deref(), Some(FULL_TITLE));
     reader.leave();
+    assert_eq!(
+        reader.client.cx.window_title().as_deref(),
+        Some(reading_title.as_str())
+    );
+    reader.client.key("left");
+    reader.client.wait_for_page_with("list of");
+    reader.client.settle();
     assert_eq!(reader.client.cx.window_title().as_deref(), Some(TITLE));
 }
 
@@ -186,17 +198,25 @@ fn an_article_without_a_header_leaves_the_window_as_it_was(cx: &mut TestAppConte
 fn the_comment_field_and_the_buttons_are_inside_the_window_at_every_size(cx: &mut TestAppContext) {
     let site = Site::with(long_thread());
     let mut reader = Reader::of_a_thread(&site, "", cx);
+    for button in [LIVE_MODE_BUTTON, SETTINGS_BUTTON] {
+        let place = reader.client.cx.debug_bounds(button).expect(button);
+        assert_eq!(place.size, size(px(24.0), px(24.0)), "{button}");
+    }
     reader.enter();
+    assert!(reader.client.shows("title-badge:3s"));
+    assert!(reader.client.shows("實況模式"));
+    assert!(!reader.client.shows("已連線"));
+    assert!(!reader.client.shows("ws.ptt.cc"));
     for (width, height) in [(360.0, 600.0), (240.0, 200.0)] {
         reader.client.resize_the_window(width, height);
         for what in [
             COMMENT_LIST,
             COMMENT_FIELD,
-            PUSH_BUTTON,
-            BOO_BUTTON,
-            ARROW_BUTTON,
-            PAUSE_BUTTON,
+            COMMENT_COLUMNS,
+            COMMENT_KIND_BUTTON,
+            "實況模式",
             LIVE_MODE_BUTTON,
+            SETTINGS_BUTTON,
         ] {
             let place = reader.client.cx.debug_bounds(what).expect(what);
             let is_inside = place.size.width > px(0.0)
@@ -207,5 +227,8 @@ fn the_comment_field_and_the_buttons_are_inside_the_window_at_every_size(cx: &mu
                 && place.bottom() <= px(height);
             assert!(is_inside, "{what}: {place:?} in {width}x{height}");
         }
+        let leave = reader.client.cx.debug_bounds(LIVE_MODE_BUTTON).unwrap();
+        let settings = reader.client.cx.debug_bounds(SETTINGS_BUTTON).unwrap();
+        assert!(leave.right() <= settings.left(), "{width}x{height}");
     }
 }

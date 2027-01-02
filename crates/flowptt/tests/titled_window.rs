@@ -1,7 +1,7 @@
 use flowptt::{
     fake_page::fake_page,
     grid_view::{GRID, GridView, INITIAL_HEIGHT, INITIAL_WIDTH},
-    titled_window::{self, TITLE},
+    titled_window::{self, TITLE, TitleBadge, TitleBadgeTone},
 };
 use gpui::{AppContext, TestAppContext, VisualTestContext, px, size};
 
@@ -55,8 +55,30 @@ async fn the_title_bar_shows_another_title_until_it_is_taken_back(cx: &mut TestA
     assert_eq!(cx.window_title().as_deref(), Some(long));
     assert!(cx.debug_bounds(TITLE).is_none());
 
+    cx.update(|window, cx| {
+        titled_window::show_title_with_badge(
+            "article",
+            TitleBadge {
+                text: "3s".into(),
+                tone: TitleBadgeTone::Live,
+            },
+            window,
+            cx,
+        );
+    });
+    cx.run_until_parked();
+    let badge = cx
+        .debug_bounds("title-badge:3s")
+        .expect("the title bar shows a badge");
+    let article = cx
+        .debug_bounds("article")
+        .expect("the title bar shows the article title");
+    assert!(badge.right() <= article.left());
+    assert_eq!(cx.window_title().as_deref(), Some("article"));
+
     cx.update(|window, cx| titled_window::show_title(TITLE, window, cx));
     cx.run_until_parked();
+    assert!(cx.debug_bounds("title-badge:3s").is_none());
     assert!(cx.debug_bounds(TITLE).is_some());
     assert_eq!(cx.window_title().as_deref(), Some(TITLE));
 }

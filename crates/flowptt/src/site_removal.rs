@@ -10,7 +10,6 @@ use gpui_kit::component::{
 };
 
 use crate::{
-    bundled_font,
     dialog_buttons::{KEY_CONTEXT, let_enter_press_the_focused_one},
     passwords::Passwords,
     settings_store::SettingsStore,
@@ -86,7 +85,6 @@ impl Render for Removal {
         let is_the_last_one = settings.listed_sites().len() == 1;
         let password_stays = settings.has_another_site_at_the_address_of(&self.site);
         div()
-            .font_family(bundled_font::FAMILY)
             .flex()
             .flex_col()
             .gap_2()

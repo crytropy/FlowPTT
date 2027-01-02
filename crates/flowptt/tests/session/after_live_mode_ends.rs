@@ -4,7 +4,9 @@ use bbs_net::ConnectOptions;
 use flowptt::destination::Destination;
 use flowptt::grid_view::{GRID, PATIENCE};
 use flowptt::live_mode::LONG_ENOUGH_FOR_THE_REST_OF_A_PAGE;
-use flowptt::live_window::{LIVE_MODE_BUTTON, LIVE_MODE_ENDED_NOTICE, TYPING_IS_IGNORED_NOTICE};
+use flowptt::live_window::{
+    LIVE_MODE_BUTTON, LIVE_MODE_ENDED_NOTICE, RESUME_TYPING_BUTTON, TYPING_IS_IGNORED_NOTICE,
+};
 use flowptt::session::ConnectionStatus;
 use flowptt::site::Site as SiteToConnectTo;
 use gpui::{ClipboardItem, TestAppContext};
@@ -122,11 +124,28 @@ fn the_status_bar_says_how_to_go_on_until_the_person_does(cx: &mut TestAppContex
     let site = site();
     let mut client = typing_while_live_mode_ends(Ends::UnknownPage, &site, cx);
     assert!(client.shows(TYPING_IS_IGNORED_NOTICE));
+    assert!(client.shows(RESUME_TYPING_BUTTON));
     client.page_gets(&site.would_answer(LEFT));
     assert!(client.shows(TYPING_IS_IGNORED_NOTICE));
     assert!(client.shows(LIVE_MODE_ENDED_NOTICE));
     client.click(GRID);
     assert!(!client.shows(TYPING_IS_IGNORED_NOTICE));
+    assert!(!client.shows(RESUME_TYPING_BUTTON));
+}
+
+#[gpui::test]
+fn clicking_resume_typing_gives_the_keyboard_back_to_the_site(cx: &mut TestAppContext) {
+    let site = site();
+    let mut client = typing_while_live_mode_ends(Ends::UnknownPage, &site, cx);
+    let sent = site.sent_since_entering();
+    assert!(client.shows(RESUME_TYPING_BUTTON));
+    client.click(RESUME_TYPING_BUTTON);
+    assert!(!client.shows(TYPING_IS_IGNORED_NOTICE));
+    assert!(!client.shows(RESUME_TYPING_BUTTON));
+    assert!(client.accepts_text_input());
+    client.key("n");
+    client.settle();
+    assert_eq!(site.sent_since_entering(), [&sent[..], b"n"].concat());
 }
 
 #[gpui::test]

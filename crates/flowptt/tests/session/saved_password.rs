@@ -5,12 +5,12 @@ use flowptt::passwords_in_memory::PasswordsInMemory;
 use flowptt::pasted_text::BYTES_PER_PIECE;
 use flowptt::program_update::ProgramUpdate;
 use flowptt::settings::Settings;
-use flowptt::settings_page::SITES_BUTTON;
+use flowptt::settings_page::SETTINGS_BUTTON;
 use flowptt::settings_store::SettingsStore;
 use flowptt::site_changes::{PasswordChoice, put_site, remove_site};
 use flowptt::upstream::PAUSE_BETWEEN_PIECES;
 use gpui::Focusable;
-use gpui_kit::test::TestWindowExt;
+use gpui_kit::test::{TestQueryExt, TestWindowExt};
 
 use super::*;
 
@@ -109,6 +109,8 @@ fn the_password_is_sent_once_per_connection(cx: &mut TestAppContext) {
     server.wait_for_upstream(|bytes| bytes.ends_with(b"\r"), TIMEOUT);
     assert_eq!(server.upstream(), b"hunter2\r");
 
+    server.hang_up();
+    client.wait_for_status(ConnectionStatus::Disconnected);
     client.click_reconnect();
     client.wait_for_page_with("password:");
     assert!(client.shows(SEND_PASSWORD_BUTTON));
@@ -327,8 +329,18 @@ fn choosing_a_site_in_the_list_leaves_the_old_one_and_connects(cx: &mut TestAppC
     let sites = [SITE, chosen.as_str()];
     let (mut client, store) = Client::open_with_passwords(at(&server, SITE), &kept, &sites, cx);
     client.wait_for_page_with("hello");
-    client.click(SITES_BUTTON);
+    client.click(SETTINGS_BUTTON);
     client.pass(Duration::from_millis(400));
+    client.cx.update(|window, cx| window.render_frame(cx));
+    let connection_tab = client.cx.update(|window, _| {
+        window
+            .try_find_by_label("連線")
+            .expect("the connection page")
+            .bounds()
+            .center()
+    });
+    client.cx.simulate_click(connection_tab, Modifiers::none());
+    client.cx.run_until_parked();
     client.cx.update(|window, cx| window.render_frame(cx));
     client
         .cx
@@ -357,6 +369,8 @@ fn reconnecting_gives_the_keyboard_to_the_grid(cx: &mut TestAppContext) {
     let kept = PasswordsInMemory::default();
     let (mut client, _) = Client::open_with_passwords(at(&server, SITE), &kept, &[SITE], cx);
     client.wait_for_page_with("hello");
+    server.hang_up();
+    client.wait_for_status(ConnectionStatus::Disconnected);
     client.cx.update(|window, cx| window.focus_prev(cx));
     assert!(!client.grid_has_the_keyboard());
 

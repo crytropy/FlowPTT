@@ -14,7 +14,6 @@ use gpui_kit::component::{
 };
 
 use crate::{
-    bundled_font,
     dialog_buttons::{KEY_CONTEXT, let_enter_press_the_focused_one},
     passwords::{Password, PasswordError, Passwords, SavedPassword},
     settings_store::SettingsStore,
@@ -72,7 +71,6 @@ pub fn open(
         dialog
             .title(title)
             .w(px(WIDTH))
-            .font_family(bundled_font::FAMILY)
             .on_ok(|_, _, _| false)
             .child(form.clone())
             .footer(

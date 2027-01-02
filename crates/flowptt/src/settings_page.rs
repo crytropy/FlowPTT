@@ -4,8 +4,9 @@ use gpui::{
     App, AppContext, Context, Entity, InteractiveElement, IntoElement, ParentElement, Render,
     SharedString, Styled, Subscription, TextSystem, Window, div, prelude::FluentBuilder, px,
 };
+use gpui_kit::assets::IconName as AssetIconName;
 use gpui_kit::component::{
-    Disableable, Sizable, WindowExt,
+    Disableable, Icon, Sizable, WindowExt,
     alert::Alert,
     button::{Button, ButtonVariants},
     label::Label,
@@ -13,7 +14,6 @@ use gpui_kit::component::{
         NumberFieldOptions, SelectIndex, SettingField, SettingGroup, SettingItem, SettingPage,
         Settings as SettingsView,
     },
-    status_bar::StatusBar,
 };
 
 use semver::Version;
@@ -36,7 +36,6 @@ use crate::{
 };
 
 pub const SETTINGS_BUTTON: &str = "settings";
-pub const SITES_BUTTON: &str = "sites";
 pub const CHECK_FOR_UPDATES_BUTTON: &str = "check-for-updates";
 pub const RELEASES_LINK: &str = "releases";
 pub const UPDATE_FROM_SETTINGS_BUTTON: &str = "update-and-reopen-from-settings";
@@ -73,18 +72,16 @@ pub struct SettingsAccess {
 }
 
 impl SettingsAccess {
-    pub(crate) fn add_buttons_to(&self, bar: StatusBar) -> StatusBar {
-        bar.right(self.button(SITES_BUTTON, "站台", FirstShown::Sites))
-            .right(self.button(SETTINGS_BUTTON, "設定", FirstShown::Appearance))
-    }
-
-    fn button(&self, id: &'static str, label: &'static str, first_shown: FirstShown) -> Button {
+    pub(crate) fn settings_button(&self) -> Button {
         let access = self.clone();
-        Button::new(id)
+        Button::new(SETTINGS_BUTTON)
             .small()
-            .label(label)
-            .debug_selector(|| id.to_owned())
-            .on_click(move |_, window, cx| access.open(first_shown, window, cx))
+            .ghost()
+            .icon(Icon::new(AssetIconName::Settings))
+            .accessibility_label("設定")
+            .tooltip("設定…")
+            .debug_selector(|| SETTINGS_BUTTON.to_owned())
+            .on_click(move |_, window, cx| access.open(FirstShown::Appearance, window, cx))
     }
 
     pub(crate) fn update_button(&self, id: &'static str, cx: &App) -> Option<Button> {
@@ -92,7 +89,8 @@ impl SettingsAccess {
         let version = self.update.read(cx).waiting()?;
         Some(
             Button::new(id)
-                .small()
+                .xsmall()
+                .ghost()
                 .label(format!("更新至 v{version}"))
                 .debug_selector(|| id.to_owned())
                 .on_click(move |_, window, cx| reopen(window, cx)),
@@ -107,7 +105,6 @@ impl SettingsAccess {
             dialog
                 .title("設定")
                 .w(px(WIDTH))
-                .font_family(bundled_font::FAMILY)
                 .on_ok(|_, _, _| false)
                 .child(div().h(px(height)).child(page.clone()))
         });

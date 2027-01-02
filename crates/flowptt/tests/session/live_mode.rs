@@ -1,5 +1,5 @@
 use flowptt::article_page::text_in;
-use flowptt::comment_list_view::COMMENT_LIST;
+use flowptt::comment_list_view::{COMMENT_LIST, COMMENT_SCROLLBAR};
 use flowptt::glide::GLIDE_TIME;
 use flowptt::grid_placement::GridPlacement;
 use flowptt::grid_view::{GRID, PATIENCE, PATIENCE_WITH_A_KEY};
@@ -75,7 +75,7 @@ impl Client<'_> {
     }
 
     pub(crate) fn leave_room_for_one_page_of_comments(&mut self) {
-        self.resize_the_window(1000.0, 518.0);
+        self.resize_the_window(1000.0, 510.0);
     }
 
     pub(crate) fn resize_the_window(&mut self, width: f32, height: f32) {
@@ -259,6 +259,7 @@ fn keys_and_the_wheel_scroll_the_list(cx: &mut TestAppContext) {
     let first = |client: &mut Client| client.listed()[0].clone();
     let comment = |number: usize| format!("推 somebody: comment {number}");
     assert_eq!(first(&mut client), comment(51));
+    assert!(!client.shows(COMMENT_SCROLLBAR));
     for (key, expected) in [
         ("up", 50),
         ("down", 51),
@@ -272,6 +273,7 @@ fn keys_and_the_wheel_scroll_the_list(cx: &mut TestAppContext) {
     ] {
         client.key(key);
         assert_eq!(first(&mut client), comment(expected), "{key}");
+        assert_eq!(client.shows(COMMENT_SCROLLBAR), expected < 51, "{key}");
     }
     client.turn_the_wheel_over_the_list(3.0);
     assert_eq!(first(&mut client), comment(48));
