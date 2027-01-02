@@ -18,13 +18,14 @@ use flowptt::picture_store::{LARGEST_WITHOUT_ASKING, MOST_BYTES_KEPT, Seen};
 use flowptt::settings::PictureSettings;
 use flowptt::titled_window::TITLE_BAR_HEIGHT;
 use flowptt::zoomed_picture::{
-    BAR, CLOSE, COPY_ZOOMED_ADDRESS, DECODING, OPEN_ZOOMED_IN_BROWSER, ZOOMED_IMAGE, ZOOMED_PICTURE,
+    COPY_ZOOMED_ADDRESS, DECODING, OPEN_ZOOMED_IN_BROWSER, STOP_ZOOMING, ZOOMED_BAR, ZOOMED_IMAGE,
+    ZOOMED_PICTURE,
 };
 use futures::{AsyncRead, AsyncReadExt, io::Cursor};
 use gpui::http_client::{AsyncBody, FakeHttpClient, Response};
 use gpui::{
     EntityInputHandler, Modifiers, MouseDownEvent, MouseUpEvent, PlatformInput, TestAppContext,
-    point, px,
+    point, px, size,
 };
 use image::codecs::png::{CompressionType, FilterType, PngEncoder};
 use image::{ExtendedColorType, Frame, ImageEncoder, Rgba, RgbaImage, codecs::gif::GifEncoder};
@@ -33,6 +34,7 @@ use crate::Client;
 use crate::long_page::{Pager, Site};
 
 pub(crate) const PICTURE_ROW: usize = 5;
+const NARROWEST: f32 = 240.0;
 const ROWS_OF_A_NOTICE: usize = 2;
 
 #[derive(Clone)]
@@ -418,6 +420,7 @@ fn a_large_picture_is_loaded_only_after_a_click(cx: &mut TestAppContext) {
     client.settle();
     assert!(client.shows(PICTURE) && !client.shows(LOAD_ANYWAY));
     assert_eq!(host.asked(), [ONE, ONE]);
+    assert_eq!(site.server.upstream(), b"");
 }
 
 #[gpui::test]
@@ -691,8 +694,8 @@ fn a_zoomed_picture_leaves_room_for_its_bar_and_says_how_large_it_is(cx: &mut Te
         client.click(PICTURE);
         client.settle();
         assert!(client.shows(told) && !client.shows(DECODING));
-        let [cover, image, bar] =
-            [ZOOMED_PICTURE, ZOOMED_IMAGE, BAR].map(|name| client.cx.debug_bounds(name).unwrap());
+        let [cover, image, bar] = [ZOOMED_PICTURE, ZOOMED_IMAGE, ZOOMED_BAR]
+            .map(|name| client.cx.debug_bounds(name).unwrap());
         let least = px(16.0);
         assert!(image.left() - cover.left() >= least && cover.right() - image.right() >= least);
         assert!(image.top() - cover.top() >= least && bar.top() - image.bottom() >= least);
@@ -702,6 +705,55 @@ fn a_zoomed_picture_leaves_room_for_its_bar_and_says_how_large_it_is(cx: &mut Te
         let scale = client.cx.update(|window, _| window.scale_factor());
         assert!(f32::from(image.size.width) * scale <= width as f32 + 0.5);
     }
+}
+
+#[gpui::test]
+fn the_bar_of_a_zoomed_picture_fits_the_narrowest_window(cx: &mut TestAppContext) {
+    Host::serving(&[(ONE, png(6000, 3000))], cx);
+    let site = article(&[(PICTURE_ROW, ONE)], 100);
+    let mut client = site.reader(cx);
+    client.settle();
+    client.click(PICTURE);
+    client.settle();
+    for width in [460.0, 440.0, 300.0, NARROWEST] {
+        client.cx.simulate_resize(size(px(width), px(400.0)));
+        client.settle();
+        let cover = client.cx.debug_bounds(ZOOMED_PICTURE).unwrap();
+        for part in [ZOOMED_BAR, "6000 × 3000", STOP_ZOOMING] {
+            let part = client.cx.debug_bounds(part).unwrap();
+            assert!(
+                cover.left() <= part.left() && part.right() <= cover.right(),
+                "{width}"
+            );
+        }
+    }
+    client.click(STOP_ZOOMING);
+    assert!(!client.shows(ZOOMED_PICTURE));
+}
+
+#[gpui::test]
+fn the_button_of_a_notice_fits_a_small_window(cx: &mut TestAppContext) {
+    let host = Host::serving(&[], cx);
+    let site = article(&[(PICTURE_ROW, ONE)], 100);
+    let mut client = site.reader(cx);
+    for width in [480.0, 300.0, NARROWEST] {
+        client.cx.simulate_resize(size(px(width), px(width)));
+        client.settle();
+        let notice = client.cx.debug_bounds(NOTICE).unwrap();
+        let button = client.cx.debug_bounds(TRY_AGAIN).unwrap();
+        assert!(
+            notice.left() < button.left() && button.right() <= notice.right(),
+            "{width}"
+        );
+        assert!(
+            notice.top() <= button.top() && button.bottom() <= notice.bottom(),
+            "{width}"
+        );
+    }
+    host.answer(ONE, png(100, 100));
+    client.click(TRY_AGAIN);
+    client.settle();
+    assert!(client.shows(PICTURE));
 }
 
 #[gpui::test]
@@ -727,9 +779,9 @@ fn a_zoomed_picture_says_that_it_is_being_decoded(cx: &mut TestAppContext) {
         window.draw(cx).clear(cx);
     });
     assert!(client.cx.debug_bounds(DECODING).is_some());
-    assert!(client.cx.debug_bounds(BAR).is_none());
+    assert!(client.cx.debug_bounds(ZOOMED_BAR).is_none());
     client.settle();
-    assert!(client.shows(ZOOMED_IMAGE) && client.shows(BAR) && !client.shows(DECODING));
+    assert!(client.shows(ZOOMED_IMAGE) && client.shows(ZOOMED_BAR) && !client.shows(DECODING));
 }
 
 #[gpui::test]
@@ -751,7 +803,7 @@ fn only_the_backdrop_and_the_close_button_close_a_zoomed_picture(cx: &mut TestAp
     assert_eq!(client.cx.opened_url().as_deref(), Some(ONE));
     assert!(client.shows(ZOOMED_PICTURE));
     client.key("space");
-    client.click(CLOSE);
+    client.click(STOP_ZOOMING);
     assert!(!client.shows(ZOOMED_PICTURE));
     client.settle();
     assert_eq!(client.first_line(), "line 1");

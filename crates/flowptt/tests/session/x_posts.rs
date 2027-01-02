@@ -226,9 +226,11 @@ fn a_card_has_its_whole_height_before_its_pictures_arrive(cx: &mut TestAppContex
     host.answer(&address, png(1600, 900));
     client.click(TRY_AGAIN);
     client.settle();
-    assert!(!client.shows(TRY_AGAIN));
-    assert_eq!(client.cx.opened_url(), None);
     assert_eq!(client.rows_of_the_card(), waiting);
+    client.click(POST_PICTURE);
+    client.settle();
+    assert!(client.shows(ZOOMED_PICTURE));
+    assert_eq!(client.cx.opened_url(), None);
 }
 
 #[gpui::test]

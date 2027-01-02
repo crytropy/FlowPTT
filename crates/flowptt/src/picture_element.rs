@@ -3,8 +3,8 @@ use std::sync::Arc;
 use gpui::{
     AnyElement, App, Bounds, ClipboardItem, Div, Entity, Hsla, InteractiveElement, IntoElement,
     MouseButton, ParentElement, PathBuilder, Pixels, Rems, RenderImage, SharedString, Size,
-    StatefulInteractiveElement, StyleRefinement, Styled, Window, canvas, div, img, point,
-    prelude::FluentBuilder, rems, rgba,
+    StatefulInteractiveElement, Styled, Window, canvas, div, img, point, prelude::FluentBuilder,
+    px, rems, rgba,
 };
 use gpui_kit::{
     assets::IconName,
@@ -22,13 +22,13 @@ use crate::{
 };
 
 pub const PICTURE: &str = "picture";
-pub const VIDEO: &str = "video";
 pub const COPY_ADDRESS: &str = "copy-picture-address";
 pub const OPEN_IN_BROWSER: &str = "open-picture-in-browser";
 
 const BEHIND_THE_PLAY_ICON: u32 = 0x0000_00b0;
 const TEXT: u32 = 0xffff_ffff;
 const BUTTONS_OPACITY: f32 = 0.92;
+const SMALLEST_SIDE_WITH_AN_OUTLINE: Pixels = px(8.0);
 const BORDER_LEFT_WHEN_LIT: f32 = 0.7;
 const ROOM_FOR_THE_BUTTONS: Size<Rems> = Size {
     width: rems(4.5),
@@ -62,7 +62,9 @@ impl PlacedPicture {
         let image = match self.shown {
             Shown::Nothing => return None,
             Shown::Picture(image) => image,
-            Shown::Notice(why) => return Some(why.across_the_grid(self.order, address, grid, cx)),
+            Shown::Notice(why) => {
+                return Some(why.across_the_grid(self.order, address, size, grid, window, cx));
+            }
         };
         let group = SharedString::from(format!("{PICTURE}-{}", self.order));
         let radius = cx.theme().radius;
@@ -82,21 +84,20 @@ impl PlacedPicture {
                     .size_full()
                     .rounded(radius),
             );
-        let outline = outline_lit_with(&group, cx, |outline| outline)
-            .border_1()
-            .rounded(radius);
+        let outline = has_room_for_an_outline(size)
+            .then(|| outline_lit_with(&group, cx).border_1().rounded(radius));
         let element = match video {
             Some(video) => picture
                 .cursor_pointer()
                 .child(play_icon(self.line_height))
-                .child(outline)
+                .children(outline)
                 .on_click(move |_, _, cx| cx.open_url(&video)),
             None => {
                 let room = ROOM_FOR_THE_BUTTONS.map(|side| side.to_pixels(window.rem_size()));
                 let has_room = size.width >= room.width && size.height >= room.height;
                 picture
                     .cursor_default()
-                    .child(outline)
+                    .children(outline)
                     .when(has_room, |picture| {
                         picture.child(buttons_over_a_picture(&address, &group, cx))
                     })
@@ -109,15 +110,15 @@ impl PlacedPicture {
     }
 }
 
+pub(crate) fn has_room_for_an_outline(size: Size<Pixels>) -> bool {
+    size.width.min(size.height) >= SMALLEST_SIDE_WITH_AN_OUTLINE
+}
+
 pub(crate) fn lit(color: Hsla, cx: &App) -> Hsla {
     color.mix_oklab(cx.theme().foreground, BORDER_LEFT_WHEN_LIT)
 }
 
-pub(crate) fn outline_lit_with(
-    group: &SharedString,
-    cx: &App,
-    under_the_mouse: impl FnOnce(StyleRefinement) -> StyleRefinement,
-) -> Div {
+pub(crate) fn outline_lit_with(group: &SharedString, cx: &App) -> Div {
     let color = lit(cx.theme().border, cx);
     div()
         .absolute()
@@ -125,9 +126,7 @@ pub(crate) fn outline_lit_with(
         .left_0()
         .size_full()
         .border_color(cx.theme().border)
-        .group_hover(group.clone(), |outline| {
-            under_the_mouse(outline.border_color(color))
-        })
+        .group_hover(group.clone(), |outline| outline.border_color(color))
 }
 
 fn buttons_over_a_picture(

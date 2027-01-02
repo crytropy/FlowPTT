@@ -9,26 +9,30 @@ use gpui_kit::{
     assets::IconName,
     component::{
         ActiveTheme, Icon, Sizable,
-        button::{Button, ButtonVariants},
+        button::{Button, ButtonCustomVariant, ButtonVariants},
         spinner::Spinner,
     },
 };
 
 use crate::{
-    download::ListedAddress, grid_view::GridView, picture_address::PictureAddress,
-    picture_element::copy_address, picture_size::PixelSize,
+    download::ListedAddress,
+    grid_view::GridView,
+    picture_address::PictureAddress,
+    picture_element::{copy_address, has_room_for_an_outline},
+    picture_size::PixelSize,
 };
 
 pub const ZOOMED_PICTURE: &str = "zoomed-picture";
 pub const ZOOMED_IMAGE: &str = "zoomed-image";
 pub const DECODING: &str = "decoding-the-zoomed-picture";
-pub const BAR: &str = "bar-of-the-zoomed-picture";
+pub const ZOOMED_BAR: &str = "bar-of-the-zoomed-picture";
 pub const COPY_ZOOMED_ADDRESS: &str = "copy-address-of-the-zoomed-picture";
 pub const OPEN_ZOOMED_IN_BROWSER: &str = "open-zoomed-picture-in-browser";
-pub const CLOSE: &str = "close-the-zoomed-picture";
+pub const STOP_ZOOMING: &str = "close-the-zoomed-picture";
 
 const AROUND_THE_PICTURE: Rems = rems(1.5);
 const BELOW_THE_PICTURE: Rems = rems(4.5);
+const ROOM_FOR_THE_LABELS: Rems = rems(30.0);
 const BACKDROP_OPACITY: f32 = 0.9;
 const BAR_OPACITY: f32 = 0.95;
 
@@ -82,7 +86,7 @@ impl ZoomedPicture {
         let cover = match self.image.clone() {
             Some(image) => cover
                 .child(framed(image, height_above, window, cx))
-                .child(self.bar(grid, cx)),
+                .child(self.bar(grid, window, cx)),
             None => cover.child(decoding(cx)),
         };
         deferred(
@@ -93,26 +97,35 @@ impl ZoomedPicture {
         .with_priority(1)
     }
 
-    fn bar(&self, grid: Entity<GridView>, cx: &App) -> impl IntoElement + use<> {
+    fn bar(&self, grid: Entity<GridView>, window: &Window, cx: &App) -> impl IntoElement + use<> {
         let told = format!("{} × {}", self.original.width, self.original.height);
         let (copied, opened) = (self.address.clone(), self.address.clone());
+        let has_labels =
+            window.viewport_size().width >= ROOM_FOR_THE_LABELS.to_pixels(window.rem_size());
+        let close = ButtonCustomVariant::new(cx)
+            .foreground(cx.theme().danger)
+            .hover(cx.theme().accent)
+            .active(cx.theme().accent);
         let button = |id: &'static str, icon: IconName, label: &'static str| {
             Button::new(id)
                 .debug_selector(move || id.to_owned())
                 .ghost()
                 .small()
                 .icon(Icon::new(icon))
-                .label(label)
+                .map(|button| match has_labels {
+                    true => button.label(label),
+                    false => button.tooltip(label),
+                })
         };
         let line = || div().w_px().h_4().bg(cx.theme().border);
         let bar = div()
-            .id(BAR)
-            .debug_selector(|| BAR.to_owned())
+            .id(ZOOMED_BAR)
+            .debug_selector(|| ZOOMED_BAR.to_owned())
             .h_10()
             .px_2()
             .flex()
             .items_center()
-            .gap_2()
+            .map(|bar| if has_labels { bar.gap_2() } else { bar.gap_1() })
             .rounded(cx.theme().radius_lg)
             .border_1()
             .border_color(cx.theme().border)
@@ -122,7 +135,7 @@ impl ZoomedPicture {
             .occlude()
             .child(
                 div()
-                    .px_2()
+                    .when(has_labels, |size| size.px_2())
                     .font_family(cx.theme().mono_font_family.clone())
                     .text_color(cx.theme().muted_foreground)
                     .map(|size| {
@@ -141,8 +154,8 @@ impl ZoomedPicture {
             )
             .child(line())
             .child(
-                button(CLOSE, IconName::Close, "關閉")
-                    .text_color(cx.theme().danger)
+                button(STOP_ZOOMING, IconName::Close, "關閉")
+                    .custom(close)
                     .on_click(move |_, _, cx| grid.update(cx, |grid, cx| grid.stop_zooming(cx))),
             );
         div()
@@ -188,16 +201,18 @@ fn framed(
                 .size_full()
                 .rounded(radius),
         )
-        .child(
-            div()
-                .absolute()
-                .top_0()
-                .left_0()
-                .size_full()
-                .rounded(radius)
-                .border_1()
-                .border_color(cx.theme().border),
-        )
+        .when(has_room_for_an_outline(shown), |frame| {
+            frame.child(
+                div()
+                    .absolute()
+                    .top_0()
+                    .left_0()
+                    .size_full()
+                    .rounded(radius)
+                    .border_1()
+                    .border_color(cx.theme().border),
+            )
+        })
 }
 
 fn decoding(cx: &App) -> impl IntoElement {

@@ -15,7 +15,7 @@ use crate::{
     grid_placement::GridPlacement,
     grid_view::GridView,
     paint_plan::PixelRect,
-    picture_element::{Shown, outline_lit_with, play_icon},
+    picture_element::{Shown, lit, outline_lit_with, play_icon},
     picture_size::PictureSize,
     x_post::{MediaKind, length_as_told, views_as_told},
     x_post_card::{Corners, FONT, Tile, XPostCard},
@@ -29,7 +29,8 @@ pub const LENGTH_OF_A_VIDEO: &str = "x-post-video-length";
 
 const ON_A_PICTURE: u32 = 0xff_ffff;
 const OVER_A_PICTURE: u32 = 0x0000_00b0;
-const SURFACE_TINT: f32 = 0.5;
+const SURFACE_LEFT_AT_REST: f32 = 0.5;
+const NO_PICTURE_YET: f32 = 0.2;
 const TIME_TO_FADE_IN: Duration = Duration::from_millis(150);
 
 const LOGO_SIDE: f32 = 24.0;
@@ -85,7 +86,6 @@ impl PlacedPost {
         let font_size = px(card.font_size) * (length(1) / px(1.0));
         let small = font_size * 0.88;
         let theme = cx.theme();
-        let surface = |tint| theme.secondary.mix_oklab(theme.background, tint);
         let under_the_mouse = theme.secondary;
         let group = SharedString::from(format!("{POST}-{order}"));
         let on_the_page = at(card.outline, placement);
@@ -100,7 +100,9 @@ impl PlacedPost {
         let mut content = on_the_page
             .id((POST, order))
             .debug_selector(|| POST.to_owned())
-            .bg(surface(SURFACE_TINT))
+            .bg(theme
+                .secondary
+                .mix_oklab(theme.background, SURFACE_LEFT_AT_REST))
             .group(group.clone())
             .hover(|card| card.bg(under_the_mouse))
             .rounded(theme.radius_lg)
@@ -134,9 +136,16 @@ impl PlacedPost {
                 index, tile, shown, radius, placement, &grid, cx,
             ));
         }
-        let footer = card
-            .footer
-            .map(|place| footer(&card, at(place, placement), small, is_under_the_mouse, cx));
+        let footer = card.footer.map(|place| {
+            footer(
+                &card,
+                at(place, placement),
+                small,
+                &group,
+                is_under_the_mouse,
+                cx,
+            )
+        });
         div()
             .id(("around-an-x-post", order))
             .relative()
@@ -144,7 +153,7 @@ impl PlacedPost {
             .h(bounds.size.height)
             .child(
                 content.children(footer).child(
-                    outline_lit_with(&group, cx, |outline| outline)
+                    outline_lit_with(&group, cx)
                         .border_1()
                         .rounded(theme.radius_lg),
                 ),
@@ -180,7 +189,7 @@ fn avatar_of(
                 .object_fit(ObjectFit::Cover),
         ),
         None => place
-            .bg(cx.theme().muted)
+            .bg(cx.theme().muted_foreground.opacity(NO_PICTURE_YET))
             .flex()
             .items_center()
             .justify_center()
@@ -275,22 +284,23 @@ fn tile_element(
 ) -> AnyElement {
     let row = placement.length(placement.metrics.line_height);
     let place = rounded(at(tile.place, placement), tile.corners, radius)
-        .bg(cx.theme().muted)
+        .bg(cx.theme().muted_foreground.opacity(NO_PICTURE_YET))
         .overflow_hidden();
+    let group = SharedString::from(format!("{POST_PICTURE}-{index}"));
+    let outline = rounded(outline_lit_with(&group, cx), tile.corners, radius);
+    let outline = edges_outside(outline, tile.corners);
+    let lit_outline = lit(cx.theme().border, cx);
+    let outline = outline.group_hover(group.clone(), |outline| {
+        outline.border_1().border_color(lit_outline)
+    });
     let image = match shown {
         Shown::Notice(why) => {
+            let place = place.group(group).child(outline);
             return why.over_a_tile(place, index, tile.picture.clone(), grid.clone(), cx);
         }
         Shown::Picture(image) => Some(image),
         Shown::Nothing => None,
     };
-    let group = SharedString::from(format!("{POST_PICTURE}-{index}"));
-    let outline = rounded(
-        outline_lit_with(&group, cx, |outline| outline.border_1()),
-        tile.corners,
-        radius,
-    );
-    let outline = edges_outside(outline, tile.corners);
     let place = place
         .id((POST_PICTURE, index))
         .debug_selector(|| POST_PICTURE.to_owned())
@@ -364,13 +374,12 @@ fn footer(
     card: &XPostCard,
     place: Div,
     small: Pixels,
+    group: &SharedString,
     is_under_the_mouse: bool,
     cx: &App,
 ) -> impl IntoElement {
     let mut told = div()
-        .flex_1()
-        .min_w_0()
-        .overflow_hidden()
+        .flex_none()
         .flex()
         .items_center()
         .children(card.posted_at.clone());
@@ -399,7 +408,13 @@ fn footer(
             footer.child(
                 div()
                     .debug_selector(|| LEADS_TO_THE_POST.to_owned())
-                    .flex_none()
+                    .flex_1()
+                    .min_w_0()
+                    .overflow_hidden()
+                    .flex()
+                    .justify_end()
+                    .invisible()
+                    .group_hover(group.clone(), |told| told.visible())
                     .text_color(cx.theme().foreground)
                     .child("在 X 開啟 ↗")
                     .with_animation(

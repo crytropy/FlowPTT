@@ -1,6 +1,7 @@
 use gpui::{
     AnyElement, App, Div, Entity, InteractiveElement, IntoElement, MouseButton, ParentElement,
-    StatefulInteractiveElement, Styled, div, prelude::FluentBuilder,
+    Pixels, Rems, Size, StatefulInteractiveElement, Styled, Window, div, prelude::FluentBuilder,
+    px, rems,
 };
 use gpui_kit::{
     assets::IconName,
@@ -17,6 +18,10 @@ pub const TRY_AGAIN: &str = "try-picture-again";
 pub const LOAD_ANYWAY: &str = "load-large-picture";
 pub const FAR_TOO_LARGE: &str = "picture-far-too-large";
 pub const ROWS: usize = 2;
+
+const HEIGHT: Rems = rems(2.5);
+const BUTTON: Rems = rems(1.5);
+const ROOM_FOR_THE_LABELS: Rems = rems(16.0);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum WhyNot {
@@ -86,18 +91,25 @@ impl WhyNot {
         self,
         order: usize,
         address: PictureAddress,
+        room: Size<Pixels>,
         grid: Entity<GridView>,
+        window: &Window,
         cx: &App,
     ) -> AnyElement {
         let tone = self.tone();
+        let length = |rems: Rems| rems.to_pixels(window.rem_size());
+        let has_labels = room.width >= length(ROOM_FOR_THE_LABELS);
+        let inside = room.height.min(length(HEIGHT)) - px(2.0);
+        let text_size = length(if has_labels { rems(0.875) } else { rems(0.75) });
         let card = div()
             .id((NOTICE, order))
+            .relative()
             .debug_selector(|| NOTICE.to_owned())
             .w_full()
             .max_w_96()
-            .h_10()
+            .h(HEIGHT)
             .max_h_full()
-            .px_2()
+            .map(|card| if has_labels { card.px_2() } else { card.px_1() })
             .flex()
             .items_center()
             .gap_2()
@@ -107,22 +119,30 @@ impl WhyNot {
             .border_color(tone.border(cx))
             .bg(tone.background(cx))
             .font_family(cx.theme().font_family.clone())
-            .text_sm()
+            .text_size(text_size.min(inside * 0.7))
+            .line_height(inside)
             .text_color(tone.foreground(cx))
             .cursor_default()
             .block_mouse_except_scroll()
-            .child(Icon::new(self.icon()).small())
+            .child(Icon::new(self.icon()).with_size(text_size.min(inside * 0.7)))
             .child(div().flex_1().min_w_0().truncate().child(self.told()))
             .map(|card| match self.way_out() {
                 Some((icon, label)) => card.child(
                     Button::new((self.selector(), order))
                         .debug_selector(move || self.selector().to_owned())
-                        .small()
                         .icon(Icon::new(icon))
-                        .label(label)
+                        .map(|button| match has_labels && inside >= length(BUTTON) {
+                            true => button.small().label(label),
+                            false => button.with_size(length(BUTTON).min(inside)).tooltip(label),
+                        })
                         .on_click(move |_, _, cx| self.take_the_way_out(&address, &grid, cx)),
                 ),
-                None => card.debug_selector(move || self.selector().to_owned()),
+                None => card.child(
+                    div()
+                        .debug_selector(move || self.selector().to_owned())
+                        .absolute()
+                        .size_full(),
+                ),
             });
         div()
             .size_full()
